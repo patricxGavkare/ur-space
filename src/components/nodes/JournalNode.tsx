@@ -24,6 +24,7 @@ import {
   loadJournalStoreAsync,
   scheduleJournalSave,
 } from '../../services/journalStorage';
+import { JournalHistoryModal } from '../JournalHistoryModal';
 import {
   computeConsistency30Days,
   computeCurrentStreak,
@@ -108,6 +109,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   });
   const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -477,8 +479,19 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
 
-        {/* Save + Delete */}
+        {/* History + Save + Delete */}
         <div className="nodrag flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsHistoryOpen(true)}
+            disabled={!journalStore}
+            className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition disabled:opacity-50"
+            title="Journal History & Report"
+            aria-label="Journal History & Report"
+          >
+            <History className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={handleSaveEntry}
@@ -1066,6 +1079,14 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           selected ? '!opacity-100' : ''
         }`}
       />
+
+      {isHistoryOpen && journalStore && (
+        <JournalHistoryModal
+          store={journalStore}
+          onClose={() => setIsHistoryOpen(false)}
+          onOpenDateInCard={(dateKey) => selectDateAndSyncMonth(dateKey)}
+        />
+      )}
     </div>
   );
 };
