@@ -11,12 +11,14 @@ import {
   ChevronRight,
   Flame,
   History,
+  Plus,
   RefreshCw,
   Save,
   Sparkles,
   Target,
   Trash2,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
 import type { JournalConfig, JournalEntry, JournalStore } from '../../types/journal';
@@ -26,6 +28,7 @@ import {
 } from '../../services/journalStorage';
 import { JournalHistoryModal } from '../JournalHistoryModal';
 import {
+  applyHabitsForDateForward,
   computeConsistency30Days,
   computeCurrentStreak,
   computeLongestStreak,
@@ -33,6 +36,7 @@ import {
   formatMonthYearLabel,
   formatReadableDate,
   formatShortDate,
+  getHabitsForDate,
   getLast7DaysTrend,
   getMonthCalendarCells,
   getRecentLoggedEntries,
@@ -72,8 +76,16 @@ function entryToDraft(entry?: JournalEntry): JournalDraft {
   };
 }
 
+function createHabitItem(name: string) {
+  return {
+    id: `h-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    name,
+  };
+}
+
 function isDraftDifferent(
   config: JournalConfig,
+  dateKey: string,
   savedEntry: JournalEntry | undefined,
   draft: JournalDraft | undefined
 ): boolean {
@@ -84,7 +96,8 @@ function isDraftDifferent(
     const b = savedEntry?.answers[q.id] ?? '';
     if (a !== b) return true;
   }
-  for (const h of config.habits) {
+  const activeHabits = getHabitsForDate(config, dateKey);
+  for (const h of activeHabits) {
     const a = Boolean(draft.habits[h.id]);
     const b = Boolean(savedEntry?.habits[h.id]);
     if (a !== b) return true;
@@ -108,6 +121,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
+  const [newHabitName, setNewHabitName] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
@@ -169,8 +183,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const savedEntry = journalStore?.entries[selectedDate];
   const activeDraft: JournalDraft = draftsByDate[selectedDate] ?? entryToDraft(savedEntry);
+  const habitsForDate = journalStore ? getHabitsForDate(journalStore.config, selectedDate) : [];
   const hasUnsavedChanges = journalStore
-    ? isDraftDifferent(journalStore.config, savedEntry, draftsByDate[selectedDate])
+    ? isDraftDifferent(journalStore.config, selectedDate, savedEntry, draftsByDate[selectedDate])
     : false;
 
   const updateCurrentDraft = (updater: (prev: JournalDraft) => JournalDraft) => {
@@ -262,6 +277,40 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }));
   };
 
+  const handleRenameHabit = (habitId: string, nextName: string) => {
+    if (!journalStore) return;
+    const nextHabits = habitsForDate.map((h) =>
+      h.id === habitId ? { ...h, name: nextName } : h
+    );
+    const nextStore = applyHabitsForDateForward(journalStore, selectedDate, nextHabits);
+    setJournalStore(nextStore);
+    scheduleJournalSave(nextStore, (status) => setSaveState(status));
+  };
+
+  const handleAddHabit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!journalStore) return;
+    const trimmed = newHabitName.trim();
+    if (!trimmed) return;
+    const createdHabit = createHabitItem(trimmed);
+    const nextStore = applyHabitsForDateForward(journalStore, selectedDate, [
+      ...habitsForDate,
+      createdHabit,
+    ]);
+    setJournalStore(nextStore);
+    setNewHabitName('');
+    scheduleJournalSave(nextStore, (status) => setSaveState(status));
+    nodeData.onToast?.(`Added habit "${trimmed}" from ${selectedDate} onward`);
+  };
+
+  const handleRemoveHabit = (habitId: string) => {
+    if (!journalStore) return;
+    const nextHabits = habitsForDate.filter((h) => h.id !== habitId);
+    const nextStore = applyHabitsForDateForward(journalStore, selectedDate, nextHabits);
+    setJournalStore(nextStore);
+    scheduleJournalSave(nextStore, (status) => setSaveState(status));
+  };
+
   const handleTogglePillar = (pillarId: string) => {
     updateCurrentDraft((prev) => {
       const wasChecked = Boolean(prev.pillars[pillarId]);
@@ -335,7 +384,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     ? journalStore.config.pillars.filter((p) => Boolean(activeDraft.pillars[p.id])).length
     : 0;
   const habitsDone = journalStore
-    ? journalStore.config.habits.filter((h) => Boolean(activeDraft.habits[h.id])).length
+    ? habitsForDate.filter((h) => Boolean(activeDraft.habits[h.id])).length
     : 0;
 
   // SVG progress ring geometry (r = 30)
@@ -624,46 +673,94 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Dashboard */}
             <div className="col-span-7 min-h-0 flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-3 h-[300px] shrink-0">
-                {/* Habit Tracker (Today) */}
+                {/* Habit Tracker (Today) — typeable inline & addable (applies selectedDate -> forward) */}
                 <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
                     <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
                       <Flame className="w-4 h-4 text-orange-500" />
                       Habit Tracker (Today)
                     </h4>
                     <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      {habitsDone}/{journalStore.config.habits.length} done
+                      {habitsDone}/{habitsForDate.length} done
                     </span>
                   </div>
 
-                  <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-                    {journalStore.config.habits.map((habit) => {
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                    {habitsForDate.map((habit) => {
                       const checked = Boolean(activeDraft.habits[habit.id]);
                       return (
-                        <button
+                        <div
                           key={habit.id}
-                          type="button"
-                          onClick={() => handleToggleHabit(habit.id)}
-                          className={`nodrag w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition ${
+                          className={`group/habit flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition ${
                             checked
                               ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
                               : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
                           }`}
                         >
-                          <span
-                            className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHabit(habit.id)}
+                            aria-label={`Toggle ${habit.name || 'habit'}`}
+                            className={`nodrag w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
                               checked
                                 ? 'bg-emerald-500 border-emerald-500 text-white'
                                 : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
                             }`}
                           >
                             {checked && <Check className="w-3 h-3 stroke-[3]" />}
-                          </span>
-                          <span className="text-xs font-medium leading-snug">{habit.name}</span>
-                        </button>
+                          </button>
+
+                          <input
+                            type="text"
+                            value={habit.name}
+                            onChange={(e) => handleRenameHabit(habit.id, e.target.value)}
+                            onBlur={(e) => {
+                              const trimmed = e.target.value.trim();
+                              if (!trimmed) {
+                                handleRenameHabit(habit.id, 'Untitled Habit');
+                              } else if (trimmed !== e.target.value) {
+                                handleRenameHabit(habit.id, trimmed);
+                              }
+                            }}
+                            placeholder="Habit name..."
+                            className="nodrag flex-1 min-w-0 bg-transparent text-xs font-medium leading-snug outline-none placeholder:text-slate-400"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveHabit(habit.id)}
+                            title={`Remove habit from ${selectedDate} onward`}
+                            aria-label={`Remove ${habit.name || 'habit'}`}
+                            className="nodrag opacity-0 group-hover/habit:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-500 transition shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
+
+                  <form
+                    onSubmit={handleAddHabit}
+                    className="nodrag flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0"
+                  >
+                    <input
+                      type="text"
+                      value={newHabitName}
+                      onChange={(e) => setNewHabitName(e.target.value)}
+                      placeholder="Add new habit..."
+                      className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-indigo-400 dark:focus:border-indigo-500 transition"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newHabitName.trim() || !journalStore}
+                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1 transition shrink-0"
+                      title={`Add habit from ${selectedDate} onward`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add
+                    </button>
+                  </form>
                 </section>
 
                 {/* Today at a Glance (Ring + Pillar Checklist) */}

@@ -2,6 +2,8 @@ import {
   DEFAULT_JOURNAL_CONFIG,
   type JournalConfig,
   type JournalEntry,
+  type JournalHabitConfig,
+  type JournalHabitVersion,
   type JournalPillarConfig,
   type JournalStore,
 } from '../types/journal';
@@ -362,6 +364,84 @@ export function detectMatchingPillarIds(
   return matchedIds;
 }
 
+/**
+ * Resolves the active habit list for a given calendar date (YYYY-MM-DD).
+ * Versions apply on and after their `effectiveFrom` date; dates earlier than any version
+ * fall back to the earliest baseline version so past logs keep their original habit names.
+ */
+export function getHabitsForDate(
+  config: JournalConfig,
+  dateKey: string
+): JournalHabitConfig[] {
+  const versions = config.habitVersions;
+  if (!versions || versions.length === 0) {
+    return config.habits;
+  }
+
+  let matched = versions[0];
+  for (const version of versions) {
+    if (version.effectiveFrom <= dateKey) {
+      matched = version;
+    } else {
+      break;
+    }
+  }
+  return matched.habits;
+}
+
+/**
+ * Updates habits effective from `effectiveFrom` forward (affecting `effectiveFrom`,
+ * tomorrow, and all future dates) while preserving snapshots for earlier dates (< effectiveFrom).
+ */
+export function applyHabitsForDateForward(
+  store: JournalStore,
+  effectiveFrom: string,
+  nextHabits: JournalHabitConfig[]
+): JournalStore {
+  const clonedNext = nextHabits.map((h) => ({ ...h }));
+  const existingVersions = store.config.habitVersions;
+
+  let priorVersions: JournalHabitVersion[];
+  if (!existingVersions || existingVersions.length === 0) {
+    priorVersions = [
+      {
+        effectiveFrom: '0000-01-01',
+        habits: store.config.habits.map((h) => ({ ...h })),
+      },
+    ];
+  } else {
+    priorVersions = existingVersions
+      .filter((v) => v.effectiveFrom < effectiveFrom)
+      .map((v) => ({
+        effectiveFrom: v.effectiveFrom,
+        habits: v.habits.map((h) => ({ ...h })),
+      }));
+
+    if (priorVersions.length === 0) {
+      priorVersions = [
+        {
+          effectiveFrom: '0000-01-01',
+          habits: existingVersions[0].habits.map((h) => ({ ...h })),
+        },
+      ];
+    }
+  }
+
+  const nextVersions: JournalHabitVersion[] = [
+    ...priorVersions,
+    { effectiveFrom, habits: clonedNext },
+  ].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+
+  return {
+    ...store,
+    config: {
+      ...store.config,
+      habits: clonedNext,
+      habitVersions: nextVersions,
+    },
+  };
+}
+
 function getDaysBetweenInclusive(startKey: string, endKey: string): number {
   const start = parseDateKey(startKey);
   const end = parseDateKey(endKey);
@@ -421,7 +501,19 @@ export function computeHistoryReport(
         ? Math.min(100, Math.round((loggedCount / totalDaysInRange) * 100))
         : 0;
 
-  const habitStats: HabitCompletionStat[] = store.config.habits.map((habit) => {
+  const habitMap = new Map<string, JournalHabitConfig>();
+  for (const h of getHabitsForDate(store.config, todayKey)) {
+    habitMap.set(h.id, h);
+  }
+  for (const entry of entriesInRange) {
+    for (const h of getHabitsForDate(store.config, entry.date)) {
+      if (!habitMap.has(h.id) && entry.habits?.[h.id]) {
+        habitMap.set(h.id, h);
+      }
+    }
+  }
+
+  const habitStats: HabitCompletionStat[] = Array.from(habitMap.values()).map((habit) => {
     const completedCount = entriesInRange.filter((e) => Boolean(e.habits?.[habit.id])).length;
     const pct =
       totalDaysInRange > 0 ? Math.min(100, Math.round((completedCount / totalDaysInRange) * 100)) : 0;
@@ -506,7 +598,7 @@ export function buildJournalMarkdownReport(
       lines.push('');
       lines.push(`### ${entry.date} (${pillarsDone}/${store.config.pillars.length} pillars)`);
 
-      const tickedHabits = store.config.habits
+      const tickedHabits = getHabitsForDate(store.config, entry.date)
         .filter((h) => entry.habits?.[h.id])
         .map((h) => h.name);
       const tickedPillars = store.config.pillars
@@ -609,12 +701,12 @@ export function runJournalAnalyticsSanityChecks(): { passed: boolean; failures: 
 
   // 3. Whole-word auto-detect matching
   const partialMatches = detectMatchingPillarIds(
-    { 'q-accomplish': 'I was already thread-safe' },
+    { 'q-accomplish': 'Discussed debugging strategies' },
     DEFAULT_JOURNAL_CONFIG.pillars
   );
   check(
-    !partialMatches.includes('p-reading'),
-    'Keyword "read" must not match "already" or "thread"'
+    !partialMatches.includes('p-core-cs'),
+    'Keyword "os" must not match unrelated words like "strategies"'
   );
   const directMatches = detectMatchingPillarIds(
     { 'q-accomplish': 'Solved 3 LeetCode trees, then hit the Gym and built a feature' },
@@ -622,9 +714,37 @@ export function runJournalAnalyticsSanityChecks(): { passed: boolean; failures: 
   );
   check(
     directMatches.includes('p-dsa') &&
-      directMatches.includes('p-fitness') &&
+      directMatches.includes('p-perf') &&
       directMatches.includes('p-project'),
     'Case-insensitive whole-word detection missed expected pillars'
+  );
+
+  // 4. Date-forward habit edits preserve past days and apply to edited day + future days
+  const baseHabitsStore = applyHabitsForDateForward(
+    emptyStore,
+    '2026-12-01',
+    [
+      ...DEFAULT_JOURNAL_CONFIG.habits.map((h, i) =>
+        i === 0 ? { ...h, name: 'DSA 2 hrs' } : h
+      ),
+      { id: 'h-meditate', name: 'Meditate 10 mins' },
+    ]
+  );
+  const nov30Habits = getHabitsForDate(baseHabitsStore.config, '2026-11-30');
+  const dec01Habits = getHabitsForDate(baseHabitsStore.config, '2026-12-01');
+  const dec02Habits = getHabitsForDate(baseHabitsStore.config, '2026-12-02');
+  const dec20Habits = getHabitsForDate(baseHabitsStore.config, '2026-12-20');
+  check(
+    nov30Habits[0]?.name === 'DSA >= 1 hr' && !nov30Habits.some((h) => h.id === 'h-meditate'),
+    'Past date before change should retain original habits'
+  );
+  check(
+    dec01Habits[0]?.name === 'DSA 2 hrs' && dec01Habits.some((h) => h.id === 'h-meditate'),
+    'Edited date should use updated habits'
+  );
+  check(
+    dec02Habits[0]?.name === 'DSA 2 hrs' && dec20Habits.some((h) => h.id === 'h-meditate'),
+    'Tomorrow and future dates should inherit updated habits'
   );
 
   return { passed: failures.length === 0, failures };

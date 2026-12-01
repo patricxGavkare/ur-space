@@ -21,6 +21,7 @@ import {
   countPillarsDone,
   formatReadableDate,
   getEntryOneLineSummary,
+  getHabitsForDate,
   getTodayDateKey,
   getTotalLoggedEntriesCount,
   type HistoryRange,
@@ -337,7 +338,9 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
                       const isExpanded = expandedDate === entry.date;
                       const pillarsDone = countPillarsDone(entry, store.config);
                       const summary = getEntryOneLineSummary(entry, store.config);
-                      const tickedHabits = store.config.habits.filter((h) => entry.habits?.[h.id]);
+                      const tickedHabits = getHabitsForDate(store.config, entry.date).filter(
+                        (h) => entry.habits?.[h.id]
+                      );
                       const tickedPillars = store.config.pillars.filter(
                         (p) => entry.pillars?.[p.id]
                       );
