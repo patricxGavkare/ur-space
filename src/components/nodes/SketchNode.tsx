@@ -83,7 +83,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             value={title}
             placeholder="Sketch title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-            className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:opacity-50"
+            className="nodrag font-hand font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:opacity-50"
           />
         </div>
         <div className="flex items-center gap-1 nodrag shrink-0">
