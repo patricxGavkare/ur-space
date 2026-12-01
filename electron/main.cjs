@@ -4,9 +4,6 @@ const fs = require('fs');
 const path = require('path');
 
 let mainWindow = null;
-let saveQueue = Promise.resolve();
-let lastBackupTime = 0;
-let hasLoadedStore = false;
 
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -14,10 +11,8 @@ function getUserDataPaths() {
   const userData = app.getPath('userData');
   return {
     userData,
-    workspacesFile: path.join(userData, 'workspaces.json'),
     secretsFile: path.join(userData, 'secrets.json'),
     thumbsDir: path.join(userData, 'thumbs'),
-    backupFile: (index) => path.join(userData, `workspaces.bak${index}.json`),
   };
 }
 
@@ -29,47 +24,140 @@ async function atomicWriteFile(targetPath, content) {
   await fs.promises.rename(tmpPath, targetPath);
 }
 
-async function rotateBackupsIfDue(paths) {
-  try {
-    await fs.promises.access(paths.workspacesFile, fs.constants.F_OK);
-  } catch {
-    return;
-  }
+/**
+ * Registers `<channelPrefix>:load`, `<channelPrefix>:save`, and `<channelPrefix>:save-sync`
+ * with atomic writes, 3 rolling 10-minute backups, and corrupted-file recovery.
+ */
+function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
+  let saveQueue = Promise.resolve();
+  let lastBackupTime = 0;
+  let hasLoaded = false;
 
-  if (lastBackupTime === 0) {
+  const getStorePaths = () => {
+    const userData = app.getPath('userData');
+    return {
+      userData,
+      mainFile: path.join(userData, `${filePrefix}.json`),
+      backupFile: (index) => path.join(userData, `${filePrefix}.bak${index}.json`),
+    };
+  };
+
+  const rotateBackupsIfDue = async (storePaths) => {
     try {
-      const stat = await fs.promises.stat(paths.backupFile(1));
-      lastBackupTime = stat.mtimeMs;
+      await fs.promises.access(storePaths.mainFile, fs.constants.F_OK);
     } catch {
-      lastBackupTime = 0;
+      return;
     }
-  }
 
-  const now = Date.now();
-  if (now - lastBackupTime < BACKUP_INTERVAL_MS) {
-    return;
-  }
+    if (lastBackupTime === 0) {
+      try {
+        const stat = await fs.promises.stat(storePaths.backupFile(1));
+        lastBackupTime = stat.mtimeMs;
+      } catch {
+        lastBackupTime = 0;
+      }
+    }
 
-  const bak1 = paths.backupFile(1);
-  const bak2 = paths.backupFile(2);
-  const bak3 = paths.backupFile(3);
+    const now = Date.now();
+    if (now - lastBackupTime < BACKUP_INTERVAL_MS) {
+      return;
+    }
 
-  try {
-    await fs.promises.access(bak2, fs.constants.F_OK);
-    await fs.promises.copyFile(bak2, bak3);
-  } catch {
-    // bak2 does not exist yet
-  }
+    const bak1 = storePaths.backupFile(1);
+    const bak2 = storePaths.backupFile(2);
+    const bak3 = storePaths.backupFile(3);
 
-  try {
-    await fs.promises.access(bak1, fs.constants.F_OK);
-    await fs.promises.copyFile(bak1, bak2);
-  } catch {
-    // bak1 does not exist yet
-  }
+    try {
+      await fs.promises.access(bak2, fs.constants.F_OK);
+      await fs.promises.copyFile(bak2, bak3);
+    } catch {
+      // bak2 does not exist yet
+    }
 
-  await fs.promises.copyFile(paths.workspacesFile, bak1);
-  lastBackupTime = now;
+    try {
+      await fs.promises.access(bak1, fs.constants.F_OK);
+      await fs.promises.copyFile(bak1, bak2);
+    } catch {
+      // bak1 does not exist yet
+    }
+
+    await fs.promises.copyFile(storePaths.mainFile, bak1);
+    lastBackupTime = now;
+  };
+
+  ipcMain.handle(`${channelPrefix}:load`, async () => {
+    const storePaths = getStorePaths();
+    try {
+      const raw = await fs.promises.readFile(storePaths.mainFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!isValid(parsed)) {
+        throw new Error(`Invalid ${filePrefix} store structure`);
+      }
+      hasLoaded = true;
+      return parsed;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        hasLoaded = true;
+        return null;
+      }
+
+      for (const idx of [1, 2, 3]) {
+        const bakPath = storePaths.backupFile(idx);
+        try {
+          const bakRaw = await fs.promises.readFile(bakPath, 'utf8');
+          const bakParsed = JSON.parse(bakRaw);
+          if (isValid(bakParsed)) {
+            hasLoaded = true;
+            return {
+              ...bakParsed,
+              recoveredFrom: `${filePrefix}.bak${idx}.json`,
+            };
+          }
+        } catch {
+          // Try next backup
+        }
+      }
+
+      hasLoaded = false;
+      return { error: true, filePath: storePaths.mainFile };
+    }
+  });
+
+  ipcMain.handle(`${channelPrefix}:save`, async (_event, payload) => {
+    if (!hasLoaded) {
+      return false;
+    }
+    const storePaths = getStorePaths();
+    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+
+    saveQueue = saveQueue
+      .catch(() => undefined)
+      .then(async () => {
+        await rotateBackupsIfDue(storePaths);
+        await atomicWriteFile(storePaths.mainFile, serialized);
+      });
+
+    await saveQueue;
+    return true;
+  });
+
+  ipcMain.on(`${channelPrefix}:save-sync`, (event, payload) => {
+    if (!hasLoaded) {
+      event.returnValue = false;
+      return;
+    }
+    const storePaths = getStorePaths();
+    try {
+      const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+      fs.mkdirSync(storePaths.userData, { recursive: true });
+      const tmpPath = `${storePaths.mainFile}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, 'utf8');
+      fs.renameSync(tmpPath, storePaths.mainFile);
+      event.returnValue = true;
+    } catch {
+      event.returnValue = false;
+    }
+  });
 }
 
 function createWindow() {
@@ -163,80 +251,32 @@ function isValidWorkspaceStoreObject(parsed) {
   return Boolean(parsed && typeof parsed === 'object' && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0);
 }
 
-// 4. File-based Workspace Store
-ipcMain.handle('store:load', async () => {
-  const paths = getUserDataPaths();
-  try {
-    const raw = await fs.promises.readFile(paths.workspacesFile, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!isValidWorkspaceStoreObject(parsed)) {
-      throw new Error('Invalid workspace store structure');
-    }
-    hasLoadedStore = true;
-    return parsed;
-  } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      hasLoadedStore = true;
-      return null;
-    }
+function isValidJournalStoreObject(parsed) {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      parsed.config &&
+      typeof parsed.config === 'object' &&
+      Array.isArray(parsed.config.questions) &&
+      Array.isArray(parsed.config.habits) &&
+      Array.isArray(parsed.config.pillars) &&
+      parsed.entries &&
+      typeof parsed.entries === 'object' &&
+      !Array.isArray(parsed.entries)
+  );
+}
 
-    // Read or parse error: try rolling backups workspaces.bak1..3.json in order
-    for (const idx of [1, 2, 3]) {
-      const bakPath = paths.backupFile(idx);
-      try {
-        const bakRaw = await fs.promises.readFile(bakPath, 'utf8');
-        const bakParsed = JSON.parse(bakRaw);
-        if (isValidWorkspaceStoreObject(bakParsed)) {
-          hasLoadedStore = true;
-          return {
-            ...bakParsed,
-            recoveredFrom: `workspaces.bak${idx}.json`,
-          };
-        }
-      } catch {
-        // Try next backup
-      }
-    }
-
-    hasLoadedStore = false;
-    return { error: true, filePath: paths.workspacesFile };
-  }
+// 4. File-based Workspace & Journal Stores
+registerJsonFileStore({
+  channelPrefix: 'store',
+  filePrefix: 'workspaces',
+  isValid: isValidWorkspaceStoreObject,
 });
 
-ipcMain.handle('store:save', async (_event, payload) => {
-  if (!hasLoadedStore) {
-    return false;
-  }
-  const paths = getUserDataPaths();
-  const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-
-  saveQueue = saveQueue
-    .catch(() => undefined)
-    .then(async () => {
-      await rotateBackupsIfDue(paths);
-      await atomicWriteFile(paths.workspacesFile, serialized);
-    });
-
-  await saveQueue;
-  return true;
-});
-
-ipcMain.on('store:save-sync', (event, payload) => {
-  if (!hasLoadedStore) {
-    event.returnValue = false;
-    return;
-  }
-  const paths = getUserDataPaths();
-  try {
-    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-    fs.mkdirSync(paths.userData, { recursive: true });
-    const tmpPath = `${paths.workspacesFile}.tmp`;
-    fs.writeFileSync(tmpPath, serialized, 'utf8');
-    fs.renameSync(tmpPath, paths.workspacesFile);
-    event.returnValue = true;
-  } catch {
-    event.returnValue = false;
-  }
+registerJsonFileStore({
+  channelPrefix: 'journal',
+  filePrefix: 'journal',
+  isValid: isValidJournalStoreObject,
 });
 
 // 5. Encrypted Secret Store via Electron safeStorage

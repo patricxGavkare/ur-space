@@ -1,4 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
+import type { JournalLoadResponse, JournalStore } from './journal';
 
 export type NodeType =
   | 'sticky'
@@ -6,7 +7,8 @@ export type NodeType =
   | 'habit'
   | 'fileLink'
   | 'groupZone'
-  | 'sketch';
+  | 'sketch'
+  | 'journal';
 
 export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
 
@@ -78,6 +80,11 @@ export interface SketchData extends Record<string, unknown> {
   updatedAt?: string;
 }
 
+export interface JournalNodeData extends Record<string, unknown> {
+  title?: string;
+  updatedAt?: string;
+}
+
 export interface ActivityLog {
   id: string;
   timestamp: string;
@@ -135,6 +142,9 @@ export interface ElectronBridge {
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore) => Promise<boolean>;
   storeSaveSync?: (data: WorkspaceStore) => boolean;
+  journalLoad?: () => Promise<JournalLoadResponse>;
+  journalSave?: (data: JournalStore) => Promise<boolean>;
+  journalSaveSync?: (data: JournalStore) => boolean;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;
