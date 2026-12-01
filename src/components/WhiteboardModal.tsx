@@ -38,10 +38,15 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
   const [isEraser, setIsEraser] = useState(false);
   const [displaySize, setDisplaySize] = useState({ width: canvasW, height: canvasH });
 
+  const strokesRef = useRef<SketchStroke[]>(strokes);
   const activePointerIdRef = useRef<number | null>(null);
   const activeStrokeRef = useRef<SketchStroke | null>(null);
   const erasedInGestureRef = useRef(false);
   const lastErasePointRef = useRef<[number, number] | null>(null);
+
+  useEffect(() => {
+    strokesRef.current = strokes;
+  }, [strokes]);
 
   // Measure modal canvas body
   useEffect(() => {
@@ -91,15 +96,15 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
   };
 
   const eraseSegment = (fromPt: [number, number], toPt: [number, number]) => {
-    setStrokes((prev) => {
-      const remaining = prev.filter((s) => !isSegmentTouchingStroke(s, fromPt, toPt, 10));
-      if (remaining.length === prev.length) return prev;
-      if (!erasedInGestureRef.current) {
-        erasedInGestureRef.current = true;
-        setUndoStack((hist) => [...hist.slice(-39), prev]);
-      }
-      return remaining;
-    });
+    const current = strokesRef.current;
+    const remaining = current.filter((s) => !isSegmentTouchingStroke(s, fromPt, toPt, 10));
+    if (remaining.length === current.length) return;
+    if (!erasedInGestureRef.current) {
+      erasedInGestureRef.current = true;
+      setUndoStack((hist) => [...hist.slice(-39), current]);
+    }
+    strokesRef.current = remaining;
+    setStrokes(remaining);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -123,10 +128,12 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
       points: [pt],
     };
     activeStrokeRef.current = newStroke;
-    setStrokes((prev) => {
-      setUndoStack((hist) => [...hist.slice(-39), prev]);
-      return [...prev, newStroke];
-    });
+
+    const beforeDraw = strokesRef.current;
+    setUndoStack((hist) => [...hist.slice(-39), beforeDraw]);
+    const next = [...beforeDraw, newStroke];
+    strokesRef.current = next;
+    setStrokes(next);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -155,10 +162,11 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     };
     activeStrokeRef.current = updatedStroke;
 
-    setStrokes((prev) => {
-      if (prev.length === 0) return [updatedStroke];
-      return [...prev.slice(0, prev.length - 1), updatedStroke];
-    });
+    const curr = strokesRef.current;
+    const next =
+      curr.length === 0 ? [updatedStroke] : [...curr.slice(0, curr.length - 1), updatedStroke];
+    strokesRef.current = next;
+    setStrokes(next);
   };
 
   const endPointerGesture = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -176,11 +184,14 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     if (undoStack.length > 0) {
       const previous = undoStack[undoStack.length - 1];
       setUndoStack((hist) => hist.slice(0, hist.length - 1));
+      strokesRef.current = previous;
       setStrokes(previous);
-    } else if (strokes.length > 0) {
-      setStrokes((prev) => prev.slice(0, prev.length - 1));
+    } else if (strokesRef.current.length > 0) {
+      const next = strokesRef.current.slice(0, strokesRef.current.length - 1);
+      strokesRef.current = next;
+      setStrokes(next);
     }
-  }, [undoStack, strokes.length]);
+  }, [undoStack]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -200,8 +211,10 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
   }, [handleUndoLast, onCancel]);
 
   const handleClear = () => {
-    if (strokes.length === 0) return;
-    setUndoStack((hist) => [...hist.slice(-39), strokes]);
+    const current = strokesRef.current;
+    if (current.length === 0) return;
+    setUndoStack((hist) => [...hist.slice(-39), current]);
+    strokesRef.current = [];
     setStrokes([]);
   };
 
