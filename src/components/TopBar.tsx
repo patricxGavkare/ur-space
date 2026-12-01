@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
   PenTool, BookOpen, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
-  Download, Upload, LayoutGrid, Edit2, Check, Grid3x3
+  Download, Upload, Edit2, Check, Grid3x3
 } from 'lucide-react';
 import type { NodeType, Workspace } from '../types/canvas';
 
@@ -22,7 +22,6 @@ interface TopBarProps {
   onCreateWorkspace: (name: string, withStarter: boolean) => void;
   onRenameWorkspace: (id: string, name: string) => void;
   onDeleteWorkspace: (id: string) => void;
-  onAutoArrange: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
   saveStatus: 'saved' | 'saving';
@@ -46,7 +45,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onCreateWorkspace,
   onRenameWorkspace,
   onDeleteWorkspace,
-  onAutoArrange,
   onExportBackup,
   onImportBackup,
   saveStatus,
@@ -333,16 +331,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div className="w-[1px] h-6 bg-slate-200 dark:bg-slate-800 mx-0.5" />
-
-        <button
-          type="button"
-          onClick={onAutoArrange}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition whitespace-nowrap"
-          title="Auto-arrange & tidy cards"
-        >
-          <LayoutGrid className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Tidy</span>
-        </button>
 
         <button
           type="button"

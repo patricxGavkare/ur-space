@@ -1008,7 +1008,6 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         onCreateWorkspace={handleCreateWorkspace}
         onRenameWorkspace={handleRenameWorkspace}
         onDeleteWorkspace={handleDeleteWorkspace}
-        onAutoArrange={handleAutoArrange}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
         saveStatus={saveStatus}
