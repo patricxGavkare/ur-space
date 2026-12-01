@@ -25,6 +25,7 @@ import { HabitTrackerNode } from './components/nodes/HabitTrackerNode';
 import { FileLinkNode } from './components/nodes/FileLinkNode';
 import { GroupZoneNode } from './components/nodes/GroupZoneNode';
 import { SketchNode } from './components/nodes/SketchNode';
+import { JournalNode } from './components/nodes/JournalNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import type {
@@ -76,6 +77,7 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onUpdate;
     delete data.onActivity;
     delete data.onEditSketch;
+    delete data.onToast;
     return { ...n, data };
   });
 }
@@ -488,8 +490,20 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
           }}
         />
       ),
+      journal: (props: React.ComponentProps<typeof JournalNode>) => (
+        <JournalNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+            onToast: showToast,
+          }}
+        />
+      ),
     }),
-    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch]
+    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast]
   );
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
@@ -639,6 +653,19 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             data: { title: 'Sketch', strokes: [], canvasW: 900, canvasH: 560 },
           };
           logActivity('Added Sketch card', id);
+          break;
+        case 'journal':
+          newNode = {
+            id,
+            type: 'journal',
+            position: {
+              x: Math.round(center.x - 550),
+              y: Math.round(center.y - 380),
+            },
+            style: { width: 1100, height: 760 },
+            data: { title: 'Daily Journal' },
+          };
+          logActivity('Added Daily Journal card', id);
           break;
         default:
           return;

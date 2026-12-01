@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
-  PenTool, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
+  PenTool, BookOpen, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
   Download, Upload, LayoutGrid, Edit2, Check, Grid3x3
 } from 'lucide-react';
 import type { NodeType, Workspace } from '../types/canvas';
@@ -365,6 +365,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <PenTool className="w-3.5 h-3.5" />
           <span>Sketch</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onAddNode('journal')}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition whitespace-nowrap"
+          title="Add Daily Journal Dashboard"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Journal</span>
         </button>
       </div>
 

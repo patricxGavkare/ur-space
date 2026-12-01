@@ -17,6 +17,7 @@ export interface NodeCallbacks {
   onUpdate?: (id: string, patch: Record<string, unknown>, recordHistory?: boolean) => void;
   onActivity?: (action: string, targetNodeId?: string) => void;
   onEditSketch?: (id: string) => void;
+  onToast?: (message: string) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {
