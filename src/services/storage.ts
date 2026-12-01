@@ -212,6 +212,15 @@ export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<vo
   saveWorkspaceStore(store);
 }
 
+export function saveWorkspaceStoreSync(store: WorkspaceStore): void {
+  const electron = getElectronBridge();
+  if (electron?.storeSaveSync) {
+    electron.storeSaveSync(store);
+    return;
+  }
+  saveWorkspaceStore(store);
+}
+
 export function loadThemePreference(): boolean {
   const saved = safeParse<boolean>(localStorage.getItem(STORAGE_KEY_THEME));
   return saved !== null ? saved : true;

@@ -133,6 +133,7 @@ export interface ElectronBridge {
   getPathForFile?: (file: File) => string;
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore) => Promise<boolean>;
+  storeSaveSync?: (data: WorkspaceStore) => boolean;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;

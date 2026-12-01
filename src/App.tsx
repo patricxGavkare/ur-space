@@ -44,6 +44,7 @@ import {
   parseImportedWorkspaceStore,
   saveThemePreference,
   saveWorkspaceStoreAsync,
+  saveWorkspaceStoreSync,
 } from './services/storage';
 import { generateWorkspacePlan } from './services/gemini';
 import {
@@ -178,6 +179,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
 
   const saveTimerRef = useRef<number | null>(null);
   const hasPendingSaveRef = useRef(false);
+  const isSaveInFlightRef = useRef(false);
   const isFirstRenderRef = useRef(true);
 
   useEffect(() => {
@@ -196,7 +198,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     }
 
     const statusTimer = window.setTimeout(() => {
-      if (hasPendingSaveRef.current) {
+      if (hasPendingSaveRef.current || isSaveInFlightRef.current) {
         setSaveStatus('saving');
       }
     }, 0);
@@ -204,13 +206,17 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
       hasPendingSaveRef.current = false;
+      isSaveInFlightRef.current = true;
       const synced = mergeActiveCanvasIntoStore(
         storeRef.current,
         nodesRef.current,
         edgesRef.current
       );
-      void saveWorkspaceStoreAsync(synced).then(() => {
-        setSaveStatus('saved');
+      void saveWorkspaceStoreAsync(synced).finally(() => {
+        isSaveInFlightRef.current = false;
+        if (!hasPendingSaveRef.current) {
+          setSaveStatus('saved');
+        }
       });
     }, 800);
 
@@ -219,21 +225,21 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     };
   }, [nodes, edges, store]);
 
-  // Flush pending debounced save on window beforeunload
+  // Flush pending or in-flight save synchronously on window beforeunload
   useEffect(() => {
     const handleBeforeUnload = () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (hasPendingSaveRef.current) {
+      if (hasPendingSaveRef.current || isSaveInFlightRef.current) {
         hasPendingSaveRef.current = false;
         const synced = mergeActiveCanvasIntoStore(
           storeRef.current,
           nodesRef.current,
           edgesRef.current
         );
-        void saveWorkspaceStoreAsync(synced);
+        saveWorkspaceStoreSync(synced);
       }
     };
 

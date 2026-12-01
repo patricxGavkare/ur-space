@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electron', {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   storeLoad: () => ipcRenderer.invoke('store:load'),
   storeSave: (data) => ipcRenderer.invoke('store:save', data),
+  storeSaveSync: (data) => ipcRenderer.sendSync('store:save-sync', data),
   secretSet: (name, value) => ipcRenderer.invoke('secret:set', name, value),
   secretGet: (name) => ipcRenderer.invoke('secret:get', name),
   fileExists: (filePath) => ipcRenderer.invoke('file:exists', filePath),

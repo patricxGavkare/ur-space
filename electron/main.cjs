@@ -221,6 +221,24 @@ ipcMain.handle('store:save', async (_event, payload) => {
   return true;
 });
 
+ipcMain.on('store:save-sync', (event, payload) => {
+  if (!hasLoadedStore) {
+    event.returnValue = false;
+    return;
+  }
+  const paths = getUserDataPaths();
+  try {
+    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+    fs.mkdirSync(paths.userData, { recursive: true });
+    const tmpPath = `${paths.workspacesFile}.tmp`;
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
+    fs.renameSync(tmpPath, paths.workspacesFile);
+    event.returnValue = true;
+  } catch {
+    event.returnValue = false;
+  }
+});
+
 // 5. Encrypted Secret Store via Electron safeStorage
 ipcMain.handle('secret:set', async (_event, name, value) => {
   if (!name || typeof name !== 'string') return false;
