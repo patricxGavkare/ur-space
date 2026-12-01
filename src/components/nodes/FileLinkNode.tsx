@@ -1,13 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
-import { FileText, FileCode, File, Image, ExternalLink, FolderOpen, Trash2, Edit3, Check } from 'lucide-react';
+import {
+  FileText,
+  FileCode,
+  File,
+  Image,
+  ExternalLink,
+  FolderOpen,
+  Trash2,
+  Edit3,
+  Check,
+  AlertCircle,
+  Link2,
+} from 'lucide-react';
 import type { FileLinkData, NodeCallbacks } from '../../types/canvas';
-
-interface ElectronBridge {
-  openPath?: (p: string) => Promise<{ success: boolean; error?: string }>;
-  showItemInFolder?: (p: string) => Promise<void>;
-  selectFile?: () => Promise<{ fileName: string; filePath: string; fileType: FileLinkData['fileType'] } | null>;
-}
+import { getElectronBridge } from '../../services/storage';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
 
@@ -15,12 +22,53 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as FileLinkNodeData;
   const [isEditing, setIsEditing] = useState(!nodeData.filePath);
   const [copied, setCopied] = useState(false);
+  const [isMissing, setIsMissing] = useState(false);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 
   const fileName = nodeData.fileName ?? '';
   const filePath = nodeData.filePath ?? '';
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
+  const note = nodeData.note ?? '';
 
-  const electronApi = (window as unknown as { electron?: ElectronBridge }).electron;
+  const electronApi = getElectronBridge();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const inspectFile = async () => {
+      if (!filePath || !electronApi?.fileExists) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setIsMissing(false);
+          setThumbnailUrl(null);
+        }
+        return;
+      }
+
+      const exists = await electronApi.fileExists(filePath);
+      if (cancelled) return;
+
+      setIsMissing(!exists);
+
+      const supportsThumbnail =
+        fileType === 'image' || fileType === 'pdf' || fileType === 'word';
+
+      if (exists && supportsThumbnail && electronApi.fileThumbnail) {
+        const thumb = await electronApi.fileThumbnail(filePath);
+        if (!cancelled) {
+          setThumbnailUrl(thumb);
+        }
+      } else {
+        setThumbnailUrl(null);
+      }
+    };
+
+    void inspectFile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filePath, fileType, electronApi]);
 
   const getFileIcon = () => {
     switch (fileType) {
@@ -48,6 +96,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
   };
 
+  const handleRelink = async () => {
+    if (!electronApi?.selectFile) return;
+    const selectedFile = await electronApi.selectFile();
+    if (selectedFile) {
+      nodeData.onUpdate?.(id, { filePath: selectedFile.filePath }, true);
+      nodeData.onActivity?.(`Relinked "${fileName || selectedFile.fileName}"`, id);
+    }
+  };
+
   const handleOpen = () => {
     if (!filePath) {
       setIsEditing(true);
@@ -55,9 +112,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
     nodeData.onActivity?.(`Opened file link: "${fileName || filePath}"`, id);
     if (electronApi?.openPath) {
-      electronApi.openPath(filePath);
+      void electronApi.openPath(filePath);
     } else {
-      navigator.clipboard.writeText(filePath);
+      void navigator.clipboard.writeText(filePath);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -65,15 +122,17 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handleRevealInFolder = () => {
     if (filePath && electronApi?.showItemInFolder) {
-      electronApi.showItemInFolder(filePath);
+      void electronApi.showItemInFolder(filePath);
     }
   };
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[150px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
-        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
-      }`}
+      className={`bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[150px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
+        isMissing
+          ? 'border-red-400/80 dark:border-red-500/70'
+          : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
+      } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
     >
       <NodeResizer
         minWidth={220}
@@ -85,12 +144,30 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-indigo-500" />
 
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-          <FolderOpen className="w-3 h-3" />
+      {/* Thumbnail Banner at Top of Card when available */}
+      {!isEditing && !isMissing && thumbnailUrl && (
+        <div className="mb-2.5 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/60 shrink-0">
+          <img
+            src={thumbnailUrl}
+            alt={fileName || 'File thumbnail'}
+            className="w-full h-24 object-cover block"
+          />
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 shrink-0 gap-1">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 truncate">
+          <FolderOpen className="w-3 h-3 shrink-0" />
           Personal Storage Link
         </span>
-        <div className="flex items-center gap-1 nodrag">
+        <div className="flex items-center gap-1 nodrag shrink-0">
+          {isMissing && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[9px] font-bold">
+              <AlertCircle className="w-2.5 h-2.5" />
+              File missing
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setIsEditing((prev) => !prev)}
@@ -159,6 +236,16 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               <option value="generic">Other File</option>
             </select>
           </div>
+          <div>
+            <label className="text-[10px] text-slate-400">Note</label>
+            <input
+              type="text"
+              value={note}
+              placeholder="Optional note..."
+              onChange={(e) => nodeData.onUpdate?.(id, { note: e.target.value }, true)}
+              className="w-full p-1 bg-slate-100 dark:bg-slate-800 rounded outline-none"
+            />
+          </div>
           <button
             type="button"
             onClick={() => setIsEditing(false)}
@@ -169,30 +256,48 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       ) : (
         <div className="flex items-center gap-3 mb-3 flex-1 overflow-hidden">
-          <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
-            {getFileIcon()}
-          </div>
-          <div className="overflow-hidden">
+          {!thumbnailUrl && (
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
+              {getFileIcon()}
+            </div>
+          )}
+          <div className="overflow-hidden flex-1">
             <h4 className="font-semibold text-xs truncate" title={fileName || 'Untitled File'}>
               {fileName || 'Untitled File'}
             </h4>
             <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate" title={filePath}>
               {filePath || 'Click edit to set file path'}
             </p>
+            {note && (
+              <p className="text-[10px] text-slate-500 dark:text-slate-300 mt-1 truncate" title={note}>
+                {note}
+              </p>
+            )}
           </div>
         </div>
       )}
 
       <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto">
-        <button
-          type="button"
-          onClick={handleOpen}
-          className="flex-1 py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-400 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
-        </button>
-        {electronApi?.showItemInFolder && filePath && (
+        {isMissing && electronApi?.selectFile ? (
+          <button
+            type="button"
+            onClick={handleRelink}
+            className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            Relink
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpen}
+            className="flex-1 py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-400 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+          </button>
+        )}
+        {!isMissing && electronApi?.showItemInFolder && filePath && (
           <button
             type="button"
             onClick={handleRevealInFolder}
