@@ -4,11 +4,11 @@ import { Trash2, Palette } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
 
 const colorStyles: Record<StickyColor, string> = {
-  yellow: 'bg-amber-100/90 border-amber-300 text-amber-900 dark:bg-amber-950/60 dark:border-amber-600/50 dark:text-amber-100',
-  blue: 'bg-sky-100/90 border-sky-300 text-sky-900 dark:bg-sky-950/60 dark:border-sky-600/50 dark:text-sky-100',
-  green: 'bg-emerald-100/90 border-emerald-300 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-600/50 dark:text-emerald-100',
-  purple: 'bg-purple-100/90 border-purple-300 text-purple-900 dark:bg-purple-950/60 dark:border-purple-600/50 dark:text-purple-100',
-  pink: 'bg-rose-100/90 border-rose-300 text-rose-900 dark:bg-rose-950/60 dark:border-rose-600/50 dark:text-rose-100',
+  yellow: 'bg-amber-100/90 border-amber-300 text-amber-900 dark:bg-amber-500/12 dark:border-amber-400/50 dark:text-amber-100',
+  blue: 'bg-sky-100/90 border-sky-300 text-sky-900 dark:bg-sky-500/12 dark:border-sky-400/50 dark:text-sky-100',
+  green: 'bg-emerald-100/90 border-emerald-300 text-emerald-900 dark:bg-emerald-500/12 dark:border-emerald-400/50 dark:text-emerald-100',
+  purple: 'bg-purple-100/90 border-purple-300 text-purple-900 dark:bg-purple-500/12 dark:border-purple-400/50 dark:text-purple-100',
+  pink: 'bg-rose-100/90 border-rose-300 text-rose-900 dark:bg-rose-500/12 dark:border-rose-400/50 dark:text-rose-100',
 };
 
 const swatchClasses: Record<StickyColor, string> = {
@@ -31,7 +31,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`group/card p-4 rounded-2xl shadow-xl border-2 w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
+      className={`group/card p-4 rounded-2xl shadow-xl border backdrop-blur-sm w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}
     >
