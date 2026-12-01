@@ -148,6 +148,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
   const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [toast, setToast] = useState<string | null>(() =>
     recoveredFrom ? `Recovered workspace from ${recoveredFrom}` : null
@@ -974,6 +975,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
         saveStatus={saveStatus}
+        snapToGrid={snapToGrid}
+        onToggleSnapToGrid={() => setSnapToGrid((s) => !s)}
       />
 
       <ReactFlow
@@ -985,6 +988,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         nodeTypes={nodeTypes}
+        snapToGrid={snapToGrid}
+        snapGrid={[20, 20]}
         fitView
         minZoom={0.2}
         maxZoom={2}
