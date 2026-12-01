@@ -96,6 +96,41 @@ function mergeActiveCanvasIntoStore(
   };
 }
 
+function inferFileType(fileName: string): FileLinkData['fileType'] {
+  const dotIdx = fileName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? fileName.slice(dotIdx).toLowerCase() : '';
+  if (ext === '.pdf') return 'pdf';
+  if (ext === '.doc' || ext === '.docx' || ext === '.rtf' || ext === '.odt') return 'word';
+  if (
+    ['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.bmp', '.heic', '.avif', '.ico'].includes(
+      ext
+    )
+  ) {
+    return 'image';
+  }
+  if (
+    [
+      '.c',
+      '.cpp',
+      '.h',
+      '.java',
+      '.py',
+      '.js',
+      '.ts',
+      '.tsx',
+      '.jsx',
+      '.html',
+      '.css',
+      '.json',
+      '.sql',
+      '.md',
+    ].includes(ext)
+  ) {
+    return 'code';
+  }
+  return 'generic';
+}
+
 function CanvasApp() {
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
   const [store, setStore] = useState<WorkspaceStore>(() => loadWorkspaceStore());
@@ -103,6 +138,7 @@ function CanvasApp() {
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const activeWorkspace = useMemo(
     () => store.workspaces.find((w) => w.id === store.activeWorkspaceId) || store.workspaces[0],
@@ -697,13 +733,95 @@ function CanvasApp() {
     [setNodes, setEdges, showToast, fitView]
   );
 
+  const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      setIsDraggingFile(true);
+    }
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) {
+      setIsDraggingFile(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      setIsDraggingFile(false);
+
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (files.length === 0) return;
+
+      flushPendingEditSnapshot();
+      const dropPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const electronApi = (
+        window as unknown as {
+          electron?: { getPathForFile?: (file: File) => string };
+        }
+      ).electron;
+
+      const stamp = Date.now();
+      const newFileNodes: Node[] = files.map((file, idx) => {
+        const resolvedPath =
+          electronApi?.getPathForFile?.(file) ||
+          (file as File & { path?: string }).path ||
+          file.name;
+
+        return {
+          id: `fileLink-drop-${stamp}-${idx}`,
+          type: 'fileLink',
+          position: {
+            x: Math.round(dropPos.x - 130 + idx * 28),
+            y: Math.round(dropPos.y - 85 + idx * 28),
+          },
+          style: { width: 260, height: 170 },
+          data: {
+            fileName: file.name,
+            filePath: resolvedPath,
+            fileType: inferFileType(file.name),
+          },
+        };
+      });
+
+      pushSnapshot();
+      setNodes((nds) => {
+        let next = sortZonesFirst([...nds, ...newFileNodes]);
+        for (const created of newFileNodes) {
+          next = applyZoneContainment(next, created.id);
+        }
+        return next;
+      });
+
+      const label =
+        files.length === 1 ? `Pinned "${files[0].name}"` : `Pinned ${files.length} files`;
+      logActivity(label);
+      showToast(label);
+    },
+    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
+  );
+
   const displayStore = useMemo(
     () => mergeActiveCanvasIntoStore(store, nodes, edges),
     [store, nodes, edges]
   );
 
   return (
-    <div className="w-full h-full relative bg-slate-50 dark:bg-slate-950 select-none">
+    <div
+      className="w-full h-full relative bg-slate-50 dark:bg-slate-950 select-none"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDraggingFile && (
+        <div className="fixed inset-4 z-50 pointer-events-none rounded-3xl border-4 border-dashed border-indigo-500 bg-indigo-500/10 backdrop-blur-[2px] flex items-center justify-center">
+          <div className="px-6 py-3 rounded-2xl bg-slate-900/90 text-white text-sm font-bold shadow-2xl border border-indigo-400/40">
+            Drop file(s) anywhere to pin to UR_SPACE
+          </div>
+        </div>
+      )}
       <TopBar
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
