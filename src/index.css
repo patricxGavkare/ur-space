@@ -20,6 +20,10 @@ body {
   letter-spacing: -0.011em;
 }
 
+img {
+  -webkit-user-drag: none;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

@@ -106,6 +106,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       <img
         src={activeSrc}
         alt={fileName || 'Full size preview'}
+        draggable={false}
         onClick={(e) => e.stopPropagation()}
         onError={() => {
           if (activeSrc !== fallbackUrl) {

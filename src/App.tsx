@@ -865,8 +865,13 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     [setNodes, setEdges, showToast, fitView]
   );
 
+  const isExternalFileDrag = (dataTransfer: DataTransfer | null | undefined): boolean => {
+    const types = Array.from(dataTransfer?.types ?? []);
+    return types.includes('Files') && !types.includes('text/html');
+  };
+
   const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    if (e.dataTransfer?.types.includes('Files')) {
+    if (isExternalFileDrag(e.dataTransfer)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
       setIsDraggingFile(true);
@@ -883,6 +888,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     (e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
       setIsDraggingFile(false);
+
+      if (!isExternalFileDrag(e.dataTransfer)) return;
 
       const files = Array.from(e.dataTransfer?.files || []);
       if (files.length === 0) return;

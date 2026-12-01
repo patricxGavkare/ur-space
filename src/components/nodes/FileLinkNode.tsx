@@ -287,8 +287,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <img
                   src={thumbnailUrl}
                   alt={fileName || 'Image preview'}
+                  draggable={false}
                   onError={() => setFailedThumbUrl(thumbnailUrl)}
-                  className="w-full h-full object-contain block"
+                  className="w-full h-full object-contain block select-none"
                 />
               </button>
             ) : (
@@ -296,8 +297,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <img
                   src={thumbnailUrl}
                   alt={fileName || 'File thumbnail'}
+                  draggable={false}
                   onError={() => setFailedThumbUrl(thumbnailUrl)}
-                  className="w-full h-full object-contain block"
+                  className="w-full h-full object-contain block select-none"
                 />
               </div>
             )
