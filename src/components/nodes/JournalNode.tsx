@@ -1,17 +1,111 @@
 import React, { useEffect, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, BookOpen, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  RefreshCw,
+  Save,
+  Target,
+  Trash2,
+} from 'lucide-react';
 import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
-import type { JournalStore } from '../../types/journal';
-import { loadJournalStoreAsync } from '../../services/journalStorage';
+import type { JournalConfig, JournalEntry, JournalStore } from '../../types/journal';
+import {
+  loadJournalStoreAsync,
+  scheduleJournalSave,
+} from '../../services/journalStorage';
 
 type JournalPropsData = JournalNodeData & NodeCallbacks;
+
+interface JournalDraft {
+  answers: Record<string, string>;
+  habits: Record<string, boolean>;
+  pillars: Record<string, boolean>;
+}
+
+function formatLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getTodayDateKey(): string {
+  return formatLocalDateKey(new Date());
+}
+
+function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [yStr, mStr, dStr] = dateKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!y || !m || !d) return getTodayDateKey();
+  return formatLocalDateKey(new Date(y, m - 1, d + deltaDays));
+}
+
+function formatReadableDate(dateKey: string): string {
+  const [yStr, mStr, dStr] = dateKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!y || !m || !d) return dateKey;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function entryToDraft(entry?: JournalEntry): JournalDraft {
+  return {
+    answers: { ...(entry?.answers ?? {}) },
+    habits: { ...(entry?.habits ?? {}) },
+    pillars: { ...(entry?.pillars ?? {}) },
+  };
+}
+
+function isDraftDifferent(
+  config: JournalConfig,
+  savedEntry: JournalEntry | undefined,
+  draft: JournalDraft | undefined
+): boolean {
+  if (!draft) return false;
+
+  for (const q of config.questions) {
+    const a = draft.answers[q.id] ?? '';
+    const b = savedEntry?.answers[q.id] ?? '';
+    if (a !== b) return true;
+  }
+  for (const h of config.habits) {
+    const a = Boolean(draft.habits[h.id]);
+    const b = Boolean(savedEntry?.habits[h.id]);
+    if (a !== b) return true;
+  }
+  for (const p of config.pillars) {
+    const a = Boolean(draft.pillars[p.id]);
+    const b = Boolean(savedEntry?.pillars[p.id]);
+    if (a !== b) return true;
+  }
+  return false;
+}
 
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as JournalPropsData;
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
+  const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+  const todayKey = getTodayDateKey();
+  const isToday = selectedDate === todayKey;
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +136,98 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     };
   }, [reloadTick, nodeData]);
 
+  const savedEntry = journalStore?.entries[selectedDate];
+  const activeDraft: JournalDraft = draftsByDate[selectedDate] ?? entryToDraft(savedEntry);
+  const hasUnsavedChanges = journalStore
+    ? isDraftDifferent(journalStore.config, savedEntry, draftsByDate[selectedDate])
+    : false;
+
+  const updateCurrentDraft = (updater: (prev: JournalDraft) => JournalDraft) => {
+    setDraftsByDate((prev) => {
+      const base = prev[selectedDate] ?? entryToDraft(journalStore?.entries[selectedDate]);
+      return {
+        ...prev,
+        [selectedDate]: updater(base),
+      };
+    });
+  };
+
+  const handleAnswerChange = (questionId: string, value: string, maxChars: number) => {
+    const clipped = value.slice(0, maxChars);
+    updateCurrentDraft((prev) => ({
+      ...prev,
+      answers: {
+        ...prev.answers,
+        [questionId]: clipped,
+      },
+    }));
+  };
+
+  const handleToggleHabit = (habitId: string) => {
+    updateCurrentDraft((prev) => ({
+      ...prev,
+      habits: {
+        ...prev.habits,
+        [habitId]: !prev.habits[habitId],
+      },
+    }));
+  };
+
+  const handleTogglePillar = (pillarId: string) => {
+    updateCurrentDraft((prev) => ({
+      ...prev,
+      pillars: {
+        ...prev.pillars,
+        [pillarId]: !prev.pillars[pillarId],
+      },
+    }));
+  };
+
+  const handleSaveEntry = () => {
+    if (!journalStore) return;
+
+    const nextEntry: JournalEntry = {
+      date: selectedDate,
+      answers: { ...activeDraft.answers },
+      habits: { ...activeDraft.habits },
+      pillars: { ...activeDraft.pillars },
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextStore: JournalStore = {
+      ...journalStore,
+      entries: {
+        ...journalStore.entries,
+        [selectedDate]: nextEntry,
+      },
+    };
+
+    setJournalStore(nextStore);
+    setDraftsByDate((prev) => {
+      const next = { ...prev };
+      delete next[selectedDate];
+      return next;
+    });
+
+    scheduleJournalSave(nextStore, (status) => setSaveState(status));
+    nodeData.onToast?.(`Saved journal entry for ${selectedDate}`);
+    nodeData.onActivity?.(`Saved journal entry (${selectedDate})`, id);
+  };
+
+  const totalPillars = journalStore?.config.pillars.length ?? 8;
+  const pillarsDone = journalStore
+    ? journalStore.config.pillars.filter((p) => Boolean(activeDraft.pillars[p.id])).length
+    : 0;
+  const habitsDone = journalStore
+    ? journalStore.config.habits.filter((h) => Boolean(activeDraft.habits[h.id])).length
+    : 0;
+
+  // SVG progress ring geometry (r = 36)
+  const ringRadius = 36;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringRatio = totalPillars > 0 ? pillarsDone / totalPillars : 0;
+  const ringDashOffset = ringCircumference * (1 - ringRatio);
+
   return (
     <div
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[1100px] h-[760px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
@@ -58,16 +244,32 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         }`}
       />
 
-      {/* Top Header */}
-      <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0 bg-slate-50/70 dark:bg-slate-900/90">
-        <div className="flex items-center gap-2.5">
+      {/* Top Header + Date Navigator + Save Button */}
+      <div className="flex items-center justify-between gap-4 px-5 py-3 border-b border-slate-100 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900/95">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <BookOpen className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="font-semibold tracking-[-0.02em] text-base leading-tight">
-              {nodeData.title || 'Daily Journal'}
-            </h3>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold tracking-[-0.02em] text-base leading-tight">
+                {nodeData.title || 'Daily Journal'}
+              </h3>
+              {hasUnsavedChanges && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold"
+                  title="Unsaved changes on this date"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                  Unsaved
+                </span>
+              )}
+              {!hasUnsavedChanges && saveState === 'saving' && (
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                  Saving...
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-300">
               {journalStore
                 ? `${Object.keys(journalStore.entries).length} saved ${
@@ -78,18 +280,86 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => nodeData.onDelete?.(id)}
-          className="nodrag p-1.5 hover:bg-red-500/10 text-red-500 rounded-lg transition"
-          title="Remove journal card (entries stay saved)"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
+        {/* Date Navigator */}
+        <div className="nodrag flex items-center gap-1.5 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
+            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+            title="Previous day"
+            aria-label="Previous day"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex items-center gap-1.5 px-2 min-w-[175px] justify-center">
+            <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="text-xs font-semibold tracking-tight">
+              {formatReadableDate(selectedDate)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
+            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+            title="Next day"
+            aria-label="Next day"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <div className="w-[1px] h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={() => setSelectedDate(todayKey)}
+            disabled={isToday}
+            className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+              isToday
+                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 cursor-default'
+                : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
+            }`}
+          >
+            Today
+          </button>
+        </div>
+
+        {/* Save + Delete */}
+        <div className="nodrag flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSaveEntry}
+            disabled={!journalStore}
+            className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-50 ${
+              hasUnsavedChanges
+                ? 'bg-indigo-600 hover:bg-indigo-700 text-white ring-2 ring-amber-400/70'
+                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+            }`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Today&apos;s Journal</span>
+            {hasUnsavedChanges && (
+              <span
+                className="w-2 h-2 rounded-full bg-amber-300 shrink-0"
+                aria-label="Unsaved changes"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => nodeData.onDelete?.(id)}
+            className="p-1.5 hover:bg-red-500/10 text-red-500 rounded-lg transition"
+            title="Remove journal card (entries stay saved)"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-h-0 p-5 overflow-hidden flex flex-col">
+      {/* Main Body */}
+      <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
         {loadError ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="max-w-md w-full rounded-2xl border-2 border-red-400/60 dark:border-red-500/50 bg-red-50/70 dark:bg-red-950/30 p-5 space-y-3">
@@ -124,9 +394,203 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             Loading journal entries...
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto text-xs text-slate-500 dark:text-slate-300">
-            Journal loaded ({journalStore.config.questions.length} prompts,{' '}
-            {journalStore.config.habits.length} habits, {journalStore.config.pillars.length} pillars).
+          <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
+            {/* Left Column (5 cols): Today's Journal Prompts */}
+            <section className="col-span-5 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+              <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 text-indigo-500" />
+                  Today&apos;s Journal
+                </h4>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                  {
+                    journalStore.config.questions.filter(
+                      (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
+                    ).length
+                  }
+                  /{journalStore.config.questions.length} answered
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+                {journalStore.config.questions.map((q, idx) => {
+                  const value = activeDraft.answers[q.id] ?? '';
+                  const count = value.length;
+                  const nearLimit = count >= q.maxChars * 0.9;
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={`journal-${id}-${q.id}`}
+                          className="text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          {idx + 1}. {q.title}
+                        </label>
+                        <span
+                          className={`text-[11px] font-mono shrink-0 ${
+                            count >= q.maxChars
+                              ? 'text-rose-500 font-semibold'
+                              : nearLimit
+                                ? 'text-amber-500 font-semibold'
+                                : 'text-slate-500 dark:text-slate-300'
+                          }`}
+                        >
+                          {count}/{q.maxChars}
+                        </span>
+                      </div>
+                      <textarea
+                        id={`journal-${id}-${q.id}`}
+                        rows={2}
+                        maxLength={q.maxChars}
+                        value={value}
+                        onChange={(e) => handleAnswerChange(q.id, e.target.value, q.maxChars)}
+                        placeholder="Write your reflection..."
+                        className="nodrag w-full resize-none bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:border-indigo-400 dark:focus:border-indigo-500 transition"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Right Column (7 cols): Habits + Today at a Glance */}
+            <div className="col-span-7 min-h-0 flex flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3.5 flex-1 min-h-0">
+                {/* Habit Tracker (Today) */}
+                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                      <Flame className="w-4 h-4 text-orange-500" />
+                      Habit Tracker (Today)
+                    </h4>
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {habitsDone}/{journalStore.config.habits.length} done
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+                    {journalStore.config.habits.map((habit) => {
+                      const checked = Boolean(activeDraft.habits[habit.id]);
+                      return (
+                        <button
+                          key={habit.id}
+                          type="button"
+                          onClick={() => handleToggleHabit(habit.id)}
+                          className={`nodrag w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition ${
+                            checked
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                              checked
+                                ? 'bg-emerald-500 border-emerald-500 text-white'
+                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                          <span className="text-xs font-medium leading-snug">{habit.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Today at a Glance (Ring + Pillar Checklist) */}
+                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-indigo-500" />
+                      Today at a Glance
+                    </h4>
+                    <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                      {pillarsDone}/{totalPillars} pillars
+                    </span>
+                  </div>
+
+                  {/* Ring summary */}
+                  <div className="flex items-center gap-3.5 mb-2.5 px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                    <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+                      <svg className="w-20 h-20 -rotate-90" viewBox="0 0 88 88">
+                        <circle
+                          cx="44"
+                          cy="44"
+                          r={ringRadius}
+                          fill="none"
+                          strokeWidth="7"
+                          className="stroke-slate-200 dark:stroke-slate-800"
+                        />
+                        <circle
+                          cx="44"
+                          cy="44"
+                          r={ringRadius}
+                          fill="none"
+                          strokeWidth="7"
+                          strokeLinecap="round"
+                          strokeDasharray={ringCircumference}
+                          strokeDashoffset={ringDashOffset}
+                          className="stroke-indigo-500 transition-all duration-300"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          {pillarsDone}/{totalPillars}
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300 mt-0.5">
+                          pillars
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        Daily Life Pillars
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-300 mt-0.5 leading-snug">
+                        {pillarsDone === totalPillars
+                          ? 'All pillars covered for this day!'
+                          : `Check off the pillars you invested time in on ${selectedDate}.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Pillar Checklist */}
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                    {journalStore.config.pillars.map((pillar) => {
+                      const checked = Boolean(activeDraft.pillars[pillar.id]);
+                      return (
+                        <button
+                          key={pillar.id}
+                          type="button"
+                          onClick={() => handleTogglePillar(pillar.id)}
+                          className={`nodrag w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
+                            checked
+                              ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300/80 dark:border-indigo-700/60 text-indigo-900 dark:text-indigo-200'
+                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition ${
+                              checked
+                                ? 'bg-indigo-500 border-indigo-500 text-white'
+                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                            }`}
+                          >
+                            {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                          <span className="text-xs font-medium truncate">{pillar.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </div>
           </div>
         )}
       </div>
