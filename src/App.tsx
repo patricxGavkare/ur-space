@@ -300,6 +300,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
   // Global Keyboard Shortcuts (Ctrl+Z / Ctrl+Y)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (editingSketchId) return;
+
       const target = e.target as HTMLElement | null;
       if (
         target?.tagName === 'INPUT' ||
@@ -322,7 +324,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [editingSketchId, handleUndo, handleRedo]);
 
   const logActivity = useCallback((action: string, targetNodeId?: string) => {
     const newLog: ActivityLog = {

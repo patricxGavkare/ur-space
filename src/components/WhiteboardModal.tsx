@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Eraser, Pen, Download, RotateCcw, Undo2, Check } from 'lucide-react';
 import type { SketchStroke } from '../types/canvas';
 import { isPointTouchingStroke, renderStrokesToCanvas } from '../utils/sketchRenderer';
@@ -167,7 +167,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     erasedInGestureRef.current = false;
   };
 
-  const handleUndoLast = () => {
+  const handleUndoLast = useCallback(() => {
     if (undoStack.length > 0) {
       const previous = undoStack[undoStack.length - 1];
       setUndoStack((hist) => hist.slice(0, hist.length - 1));
@@ -175,7 +175,24 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     } else if (strokes.length > 0) {
       setStrokes((prev) => prev.slice(0, prev.length - 1));
     }
-  };
+  }, [undoStack, strokes.length]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleUndoLast();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleUndoLast, onCancel]);
 
   const handleClear = () => {
     if (strokes.length === 0) return;
