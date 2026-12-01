@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/react';
 import type { GeneratedWorkspacePlan, StickyColor } from '../types/canvas';
+import { getJournalSummaryCounts } from './journalStorage';
 
 let cachedModelName: string | null = null;
 
@@ -112,6 +113,21 @@ export function summarizeCanvasForPrompt(nodes: Node[]): string {
             strokeCount: Array.isArray(d.strokes) ? d.strokes.length : 0,
             canvasW: d.canvasW || 900,
             canvasH: d.canvasH || 560,
+          },
+        };
+      }
+      if (n.type === 'journal') {
+        const counts = getJournalSummaryCounts();
+        return {
+          id: n.id,
+          type: n.type,
+          parentId: n.parentId,
+          data: {
+            title: 'Daily Journal',
+            entryCount: counts.entryCount,
+            questionCount: counts.questionCount,
+            habitCount: counts.habitCount,
+            pillarCount: counts.pillarCount,
           },
         };
       }

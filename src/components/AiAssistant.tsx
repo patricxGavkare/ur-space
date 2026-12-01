@@ -77,9 +77,10 @@ function buildLocalBoardSummary(nodes: Node[]): string {
   const files = nodes.filter((n) => n.type === 'fileLink').length;
   const habits = nodes.filter((n) => n.type === 'habit').length;
   const sketches = nodes.filter((n) => n.type === 'sketch').length;
+  const journals = nodes.filter((n) => n.type === 'journal').length;
 
   const lines = [
-    `Workspace overview: ${zones} zone(s), ${notes} note(s), ${todoNodes.length} checklist(s), ${habits} habit tracker(s), ${files} file link(s), ${sketches} sketch(es).`,
+    `Workspace overview: ${zones} zone(s), ${notes} note(s), ${todoNodes.length} checklist(s), ${habits} habit tracker(s), ${files} file link(s), ${sketches} sketch(es), ${journals} journal card(s).`,
   ];
   if (pendingTasks.length > 0) {
     lines.push(`Pending tasks (${pendingTasks.length}):\n• ${pendingTasks.slice(0, 5).join('\n• ')}`);

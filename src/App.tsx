@@ -47,6 +47,7 @@ import {
   saveWorkspaceStoreAsync,
   saveWorkspaceStoreSync,
 } from './services/storage';
+import { flushJournalSaveSync } from './services/journalStorage';
 import { generateWorkspacePlan } from './services/gemini';
 import {
   applyZoneContainment,
@@ -244,6 +245,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         );
         saveWorkspaceStoreSync(synced);
       }
+      flushJournalSaveSync();
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1056,6 +1058,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
                 return '#38bdf8';
               case 'sketch':
                 return '#c084fc';
+              case 'journal':
+                return '#10b981';
               case 'groupZone':
                 return darkMode ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.18)';
               default:
@@ -1084,7 +1088,9 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                   {nodeToDelete.type === 'groupZone'
                     ? 'The zone will be removed, while any cards inside it will stay safely on your canvas.'
-                    : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
+                    : nodeToDelete.type === 'journal'
+                      ? 'This removes the Journal card from your canvas, while your saved journal entries and history stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                      : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
                 </p>
               </div>
             </div>
