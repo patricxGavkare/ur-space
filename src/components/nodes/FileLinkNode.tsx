@@ -155,7 +155,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {getFileIcon('w-4 h-4')}
           <h4
-            className="font-semibold text-sm truncate"
+            className="font-semibold tracking-[-0.02em] text-sm truncate"
             title={fileName || 'Untitled File'}
           >
             {fileName || 'Untitled File'}

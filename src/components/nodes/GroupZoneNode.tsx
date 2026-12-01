@@ -32,7 +32,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             value={label}
             onChange={(e) => nodeData.onUpdate?.(id, { label: e.target.value }, true)}
             placeholder="Zone label (e.g. 2nd Year)..."
-            className="nodrag font-bold text-sm bg-transparent outline-none w-full text-indigo-900 dark:text-indigo-200 placeholder:opacity-50"
+            className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full text-indigo-900 dark:text-indigo-200 placeholder:opacity-50"
           />
         </div>
         <button

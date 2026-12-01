@@ -57,7 +57,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           value={title}
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
           placeholder="Note title..."
-          className="nodrag font-bold text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
+          className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
         />
         <div className="flex items-center gap-1 nodrag">
           <button

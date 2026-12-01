@@ -120,7 +120,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
             value={title}
             placeholder="Habit tracker title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-            className="nodrag font-bold text-sm bg-transparent outline-none w-full placeholder:opacity-50"
+            className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:opacity-50"
           />
         </div>
         <button

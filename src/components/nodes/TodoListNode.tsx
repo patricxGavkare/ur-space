@@ -74,7 +74,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           value={title}
           placeholder="Checklist title..."
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-          className="nodrag font-bold text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
+          className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
         />
         <button
           type="button"
