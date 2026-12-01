@@ -8,6 +8,8 @@ export interface JournalEntry {
   autoPillars?: Record<string, boolean>;
   /** Pillar IDs manually unticked by the user so auto-detect will not re-tick them for this day */
   dismissedAutoPillars?: Record<string, boolean>;
+  /** Once submitted & locked, this day becomes permanently read-only */
+  locked?: boolean;
   updatedAt: string;
 }
 

@@ -116,6 +116,7 @@ function normalizeJournalStore(candidate: unknown): JournalStore | null {
       dismissedAutoPillars: isRecord(rawEntry.dismissedAutoPillars)
         ? remapLegacyPillarBooleans(rawEntry.dismissedAutoPillars)
         : undefined,
+      locked: typeof rawEntry.locked === 'boolean' ? rawEntry.locked : undefined,
       updatedAt: typeof rawEntry.updatedAt === 'string' ? rawEntry.updatedAt : '',
     };
   }
