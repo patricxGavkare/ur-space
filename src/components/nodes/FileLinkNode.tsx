@@ -32,6 +32,10 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const filePath = nodeData.filePath ?? '';
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
+  const isImageCard = fileType === 'image';
+  const displayTitle =
+    fileName ||
+    (filePath ? filePath.split(/[/\\]/).pop() || filePath : 'Untitled File');
 
   const electronApi = getElectronBridge();
 
@@ -134,15 +138,19 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[240px] min-h-[220px] flex flex-col gap-2 overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-full h-full flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+        isImageCard
+          ? 'p-3 min-w-[260px] min-h-[260px] gap-1.5'
+          : 'p-3.5 min-w-[240px] min-h-[220px] gap-2'
+      } ${
         isMissing
           ? 'border-red-400/80 dark:border-red-500/70'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
       } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
     >
       <NodeResizer
-        minWidth={240}
-        minHeight={220}
+        minWidth={isImageCard ? 260 : 240}
+        minHeight={isImageCard ? 260 : 220}
         isVisible={selected}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
@@ -157,14 +165,18 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       />
 
       {/* 1. Header: File-type icon + File name title + actions */}
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0">
+      <div
+        className={`flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0 ${
+          isImageCard ? 'pb-1' : 'pb-1.5'
+        }`}
+      >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {getFileIcon('w-4 h-4')}
           <h4
             className="font-semibold tracking-[-0.02em] text-sm truncate"
-            title={fileName || 'Untitled File'}
+            title={displayTitle}
           >
-            {fileName || 'Untitled File'}
+            {displayTitle}
           </h4>
         </div>
 
@@ -315,34 +327,46 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       )}
 
       {/* 4. Action Buttons INSIDE the card */}
-      <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto pt-1">
+      <div
+        className={`nodrag flex items-center gap-1.5 shrink-0 mt-auto min-w-0 ${
+          isImageCard ? '' : 'pt-1'
+        }`}
+      >
         {isMissing && electronApi?.selectFile ? (
           <button
             type="button"
             onClick={handleRelink}
-            className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
           >
-            <Link2 className="w-3.5 h-3.5" />
+            <Link2 className="w-3.5 h-3.5 shrink-0" />
             Relink
           </button>
         ) : (
           <button
             type="button"
             onClick={handleOpen}
-            className="flex-1 py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            className="flex-1 min-w-0 py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+            </span>
           </button>
         )}
         {!isMissing && electronApi?.showItemInFolder && filePath && (
           <button
             type="button"
             onClick={handleRevealInFolder}
-            className="p-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition"
-            title="Show in Explorer"
+            className={`bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition shrink-0 flex items-center justify-center ${
+              isImageCard
+                ? 'py-1.5 px-2.5 text-xs font-semibold gap-1.5 whitespace-nowrap'
+                : 'p-1.5'
+            }`}
+            title={isImageCard ? 'Show in Folder' : 'Show in Explorer'}
+            aria-label="Show in Folder"
           >
-            <FolderOpen className="w-3.5 h-3.5" />
+            <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+            {isImageCard && <span>Show in Folder</span>}
           </button>
         )}
       </div>
@@ -355,10 +379,10 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         }`}
       />
 
-      {isLightboxOpen && !isMissing && fileType === 'image' && thumbnailUrl && (
+      {isLightboxOpen && !isMissing && isImageCard && thumbnailUrl && (
         <ImageLightbox
           filePath={filePath}
-          fileName={fileName}
+          fileName={displayTitle}
           fallbackUrl={thumbnailUrl}
           onClose={() => setIsLightboxOpen(false)}
           onOpenExternal={electronApi?.openPath ? handleOpen : undefined}
