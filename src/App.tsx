@@ -999,13 +999,30 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         />
         <Controls
           position="bottom-left"
-          className="!bg-white/90 dark:!bg-slate-900/90 !border-slate-200 dark:!border-slate-800 !rounded-xl !shadow-lg"
+          className="!bottom-4 !left-52 !bg-white/90 dark:!bg-slate-900/90 !border !border-slate-200 dark:!border-slate-700 !rounded-xl !shadow-lg"
         />
         <MiniMap
           position="bottom-left"
-          className="!bottom-16 !left-4 !bg-white/90 dark:!bg-slate-900/90 !border-slate-200 dark:!border-slate-800 !rounded-2xl !shadow-xl !w-44 !h-32"
-          nodeColor={darkMode ? '#475569' : '#94a3b8'}
-          maskColor={darkMode ? 'rgba(15, 23, 42, 0.7)' : 'rgba(248, 250, 252, 0.7)'}
+          className="!bottom-4 !left-4 !bg-white/90 dark:!bg-slate-900/90 !border !border-slate-200 dark:!border-slate-700 !rounded-2xl !shadow-xl !w-44 !h-28"
+          nodeColor={(n) => {
+            switch (n.type) {
+              case 'sticky':
+                return '#fcd34d';
+              case 'todo':
+                return '#818cf8';
+              case 'habit':
+                return '#34d399';
+              case 'fileLink':
+                return '#38bdf8';
+              case 'sketch':
+                return '#c084fc';
+              case 'groupZone':
+                return darkMode ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.18)';
+              default:
+                return '#cbd5e1';
+            }
+          }}
+          maskColor={darkMode ? 'rgba(15, 23, 42, 0.65)' : 'rgba(248, 250, 252, 0.65)'}
         />
       </ReactFlow>
 
