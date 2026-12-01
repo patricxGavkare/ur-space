@@ -8,6 +8,7 @@ import {
 import { getElectronBridge } from './storage';
 
 const STORAGE_KEY_JOURNAL = 'ur_space_journal_v1';
+const STORAGE_KEY_JOURNAL_DRAFTS = 'ur_space_journal_drafts_v1';
 const JOURNAL_SAVE_DEBOUNCE_MS = 800;
 
 export type LoadJournalResult =
@@ -234,18 +235,51 @@ export async function saveJournalStoreAsync(store: JournalStore): Promise<boolea
     return false;
   }
 
+  if (pendingSaveTimer !== null) {
+    window.clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  hasPendingSave = false;
   cachedStore = store;
+
   const electron = getElectronBridge();
   if (electron?.journalSave) {
     isSaveInFlight = true;
     try {
       return await electron.journalSave(store);
+    } catch (err) {
+      console.error('Failed to persist journal store via Electron IPC:', err);
+      return false;
     } finally {
       isSaveInFlight = false;
     }
   }
 
   return writeLocalStorageJournalStore(store);
+}
+
+export function loadSavedJournalDrafts<T extends Record<string, unknown>>(): T {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_JOURNAL_DRAFTS);
+    if (!raw) return {} as T;
+    const parsed = JSON.parse(raw) as unknown;
+    return isRecord(parsed) ? (parsed as T) : ({} as T);
+  } catch {
+    return {} as T;
+  }
+}
+
+export function persistJournalDrafts(drafts: Record<string, unknown>): void {
+  try {
+    const keys = Object.keys(drafts);
+    if (keys.length === 0) {
+      localStorage.removeItem(STORAGE_KEY_JOURNAL_DRAFTS);
+      return;
+    }
+    localStorage.setItem(STORAGE_KEY_JOURNAL_DRAFTS, JSON.stringify(drafts));
+  } catch (err) {
+    console.warn('Failed to persist unsaved journal draft backup:', err);
+  }
 }
 
 export function scheduleJournalSave(

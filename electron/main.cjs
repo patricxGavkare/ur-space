@@ -4,8 +4,10 @@ const fs = require('fs');
 const path = require('path');
 
 let mainWindow = null;
+let tempWriteCounter = 0;
 
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
+const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 function getUserDataPaths() {
   const userData = app.getPath('userData');
@@ -16,22 +18,47 @@ function getUserDataPaths() {
   };
 }
 
+async function renameWithRetry(tmpPath, targetPath) {
+  const delays = [25, 50, 100];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      await fs.promises.rename(tmpPath, targetPath);
+      return;
+    } catch (err) {
+      if (!err || !RETRYABLE_RENAME_CODES.has(err.code) || attempt === delays.length) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 async function atomicWriteFile(targetPath, content) {
   const dir = path.dirname(targetPath);
   await fs.promises.mkdir(dir, { recursive: true });
-  const tmpPath = `${targetPath}.tmp`;
-  await fs.promises.writeFile(tmpPath, content, 'utf8');
-  await fs.promises.rename(tmpPath, targetPath);
+  const tmpPath = `${targetPath}.${process.pid}.${++tempWriteCounter}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpPath, content, 'utf8');
+    await renameWithRetry(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      await fs.promises.unlink(tmpPath);
+    } catch {
+      // Ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 /**
  * Registers `<channelPrefix>:load`, `<channelPrefix>:save`, and `<channelPrefix>:save-sync`
- * with atomic writes, 3 rolling 10-minute backups, and corrupted-file recovery.
+ * with atomic writes, 3 rolling 10-minute backups, write-sequence ordering, and corrupted-file recovery.
  */
 function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
   let saveQueue = Promise.resolve();
   let lastBackupTime = 0;
   let hasLoaded = false;
+  let latestWriteSeq = 0;
 
   const getStorePaths = () => {
     const userData = app.getPath('userData');
@@ -85,6 +112,29 @@ function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
     lastBackupTime = now;
   };
 
+  const rotateBackupsSyncIfDue = (storePaths) => {
+    if (!fs.existsSync(storePaths.mainFile)) return;
+    const bak1 = storePaths.backupFile(1);
+    const bak2 = storePaths.backupFile(2);
+    const bak3 = storePaths.backupFile(3);
+
+    if (lastBackupTime === 0 && fs.existsSync(bak1)) {
+      try {
+        lastBackupTime = fs.statSync(bak1).mtimeMs;
+      } catch {
+        lastBackupTime = 0;
+      }
+    }
+
+    const now = Date.now();
+    if (now - lastBackupTime < BACKUP_INTERVAL_MS) return;
+
+    if (fs.existsSync(bak2)) fs.copyFileSync(bak2, bak3);
+    if (fs.existsSync(bak1)) fs.copyFileSync(bak1, bak2);
+    fs.copyFileSync(storePaths.mainFile, bak1);
+    lastBackupTime = now;
+  };
+
   ipcMain.handle(`${channelPrefix}:load`, async () => {
     const storePaths = getStorePaths();
     try {
@@ -129,16 +179,26 @@ function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
     }
     const storePaths = getStorePaths();
     const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+    const writeSeq = ++latestWriteSeq;
+    let writeSucceeded = true;
 
     saveQueue = saveQueue
       .catch(() => undefined)
       .then(async () => {
-        await rotateBackupsIfDue(storePaths);
-        await atomicWriteFile(storePaths.mainFile, serialized);
+        if (writeSeq !== latestWriteSeq) {
+          return;
+        }
+        try {
+          await rotateBackupsIfDue(storePaths);
+          await atomicWriteFile(storePaths.mainFile, serialized);
+        } catch (err) {
+          console.error(`[UR_SPACE] Failed to save ${filePrefix}:`, err);
+          writeSucceeded = false;
+        }
       });
 
     await saveQueue;
-    return true;
+    return writeSucceeded;
   });
 
   ipcMain.on(`${channelPrefix}:save-sync`, (event, payload) => {
@@ -147,14 +207,22 @@ function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
       return;
     }
     const storePaths = getStorePaths();
+    ++latestWriteSeq;
+    const tmpPath = `${storePaths.mainFile}.${process.pid}.${++tempWriteCounter}.tmp`;
     try {
       const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
       fs.mkdirSync(storePaths.userData, { recursive: true });
-      const tmpPath = `${storePaths.mainFile}.tmp`;
+      rotateBackupsSyncIfDue(storePaths);
       fs.writeFileSync(tmpPath, serialized, 'utf8');
       fs.renameSync(tmpPath, storePaths.mainFile);
       event.returnValue = true;
-    } catch {
+    } catch (err) {
+      console.error(`[UR_SPACE] Failed sync save for ${filePrefix}:`, err);
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure
+      }
       event.returnValue = false;
     }
   });

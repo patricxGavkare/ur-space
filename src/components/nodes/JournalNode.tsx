@@ -25,6 +25,9 @@ import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
 import type { JournalConfig, JournalEntry, JournalStore } from '../../types/journal';
 import {
   loadJournalStoreAsync,
+  loadSavedJournalDrafts,
+  persistJournalDrafts,
+  saveJournalStoreAsync,
   scheduleJournalSave,
 } from '../../services/journalStorage';
 import { JournalHistoryModal } from '../JournalHistoryModal';
@@ -121,12 +124,18 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
-  const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
+  const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>(() =>
+    loadSavedJournalDrafts<Record<string, JournalDraft>>()
+  );
   const [newHabitName, setNewHabitName] = useState('');
   const [habitToDelete, setHabitToDelete] = useState<{ id: string; name: string } | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    persistJournalDrafts(draftsByDate);
+  }, [draftsByDate]);
 
   useEffect(() => {
     return () => {
@@ -363,11 +372,12 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     });
   };
 
-  const handleSaveEntry = () => {
+  const handleSaveEntry = async () => {
     if (!journalStore) return;
+    const targetDate = selectedDate;
 
     const nextEntry: JournalEntry = {
-      date: selectedDate,
+      date: targetDate,
       answers: { ...activeDraft.answers },
       habits: { ...activeDraft.habits },
       pillars: { ...activeDraft.pillars },
@@ -380,20 +390,28 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       ...journalStore,
       entries: {
         ...journalStore.entries,
-        [selectedDate]: nextEntry,
+        [targetDate]: nextEntry,
       },
     };
 
+    setSaveState('saving');
+    const ok = await saveJournalStoreAsync(nextStore);
+    if (!ok) {
+      setSaveState('error');
+      nodeData.onToast?.('Error: Failed to save journal entry to disk!');
+      return;
+    }
+
+    setSaveState('saved');
     setJournalStore(nextStore);
     setDraftsByDate((prev) => {
       const next = { ...prev };
-      delete next[selectedDate];
+      delete next[targetDate];
       return next;
     });
 
-    scheduleJournalSave(nextStore, (status) => setSaveState(status));
-    nodeData.onToast?.(`Saved journal entry for ${selectedDate}`);
-    nodeData.onActivity?.(`Saved journal entry (${selectedDate})`, id);
+    nodeData.onToast?.(`Saved journal entry for ${targetDate}`);
+    nodeData.onActivity?.(`Saved journal entry (${targetDate})`, id);
   };
 
   const totalPillars = journalStore?.config.pillars.length ?? 8;
@@ -486,11 +504,15 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   Unsaved
                 </span>
               )}
-              {!hasUnsavedChanges && saveState === 'saving' && (
+              {saveState === 'error' ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-[11px] font-semibold">
+                  Save Error
+                </span>
+              ) : !hasUnsavedChanges && saveState === 'saving' ? (
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
                   Saving...
                 </span>
-              )}
+              ) : null}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-300">
               {journalStore

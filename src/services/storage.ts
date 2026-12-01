@@ -148,11 +148,13 @@ export function loadWorkspaceStore(): WorkspaceStore {
   return store;
 }
 
-export function saveWorkspaceStore(store: WorkspaceStore): void {
+export function saveWorkspaceStore(store: WorkspaceStore): boolean {
   try {
     localStorage.setItem(STORAGE_KEY_WORKSPACES, JSON.stringify(store));
+    return true;
   } catch (err) {
     console.warn('Failed to persist workspace store to localStorage:', err);
+    return false;
   }
 }
 
@@ -203,13 +205,17 @@ export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
   return { store: loadWorkspaceStore() };
 }
 
-export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<void> {
+export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<boolean> {
   const electron = getElectronBridge();
   if (electron?.storeSave) {
-    await electron.storeSave(store);
-    return;
+    try {
+      return await electron.storeSave(store);
+    } catch (err) {
+      console.error('Failed to persist workspace store via Electron IPC:', err);
+      return false;
+    }
   }
-  saveWorkspaceStore(store);
+  return saveWorkspaceStore(store);
 }
 
 export function saveWorkspaceStoreSync(store: WorkspaceStore): void {

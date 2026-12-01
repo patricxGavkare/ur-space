@@ -148,7 +148,7 @@ interface CanvasAppProps {
 
 function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: CanvasAppProps) {
   const [store, setStore] = useState<WorkspaceStore>(initialStore);
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
@@ -216,12 +216,23 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         nodesRef.current,
         edgesRef.current
       );
-      void saveWorkspaceStoreAsync(synced).finally(() => {
-        isSaveInFlightRef.current = false;
-        if (!hasPendingSaveRef.current) {
-          setSaveStatus('saved');
-        }
-      });
+      void saveWorkspaceStoreAsync(synced)
+        .then((ok) => {
+          isSaveInFlightRef.current = false;
+          if (!hasPendingSaveRef.current) {
+            setSaveStatus(ok ? 'saved' : 'error');
+            if (!ok) {
+              setToast('Warning: Failed to save workspace changes to disk.');
+            }
+          }
+        })
+        .catch(() => {
+          isSaveInFlightRef.current = false;
+          if (!hasPendingSaveRef.current) {
+            setSaveStatus('error');
+            setToast('Warning: Failed to save workspace changes to disk.');
+          }
+        });
     }, 800);
 
     return () => {
