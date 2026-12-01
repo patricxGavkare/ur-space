@@ -130,10 +130,10 @@ ipcMain.handle('select-file', async () => {
     title: 'Select a document to pin to UR_SPACE',
     properties: ['openFile'],
     filters: [
-      { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp', 'zip'] },
+      { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif', 'ico', 'heic', 'zip'] },
       { name: 'PDF Files', extensions: ['pdf'] },
       { name: 'Word Documents', extensions: ['doc', 'docx'] },
-      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] },
+      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'heic'] },
       { name: 'All Files', extensions: ['*'] },
     ],
   });
@@ -150,7 +150,7 @@ ipcMain.handle('select-file', async () => {
   if (ext === '.pdf') fileType = 'pdf';
   else if (ext === '.doc' || ext === '.docx') fileType = 'word';
   else if (['.c', '.cpp', '.java', '.py', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.json', '.sql', '.md'].includes(ext)) fileType = 'code';
-  else if (['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.bmp', '.heic', '.avif'].includes(ext)) fileType = 'image';
+  else if (['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.bmp', '.heic', '.avif', '.ico'].includes(ext)) fileType = 'image';
 
   return {
     fileName,
@@ -296,13 +296,55 @@ ipcMain.handle('file:exists', async (_event, filePath) => {
   }
 });
 
-ipcMain.handle('file:thumbnail', async (_event, filePath) => {
+const MAX_IMAGE_FALLBACK_BYTES = 15 * 1024 * 1024;
+
+const IMAGE_FALLBACK_MIME_TYPES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+};
+
+async function readImageAsDataUrl(filePath) {
   if (!filePath || typeof filePath !== 'string') return null;
+  try {
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = IMAGE_FALLBACK_MIME_TYPES[ext];
+    if (!mime) return null; // Skips non-images and .heic
+
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_FALLBACK_BYTES) {
+      return null;
+    }
+
+    const buf = await fs.promises.readFile(filePath);
+    if (!buf || buf.length === 0) return null;
+    return `data:${mime};base64,${buf.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle('file:read-image', async (_event, filePath) => {
+  return readImageAsDataUrl(filePath);
+});
+
+ipcMain.handle('file:thumbnail', async (_event, filePath, size = 256) => {
+  if (!filePath || typeof filePath !== 'string') return null;
+  const targetSize = typeof size === 'number' && Number.isFinite(size) && size > 0
+    ? Math.round(size)
+    : 256;
+
   try {
     const stat = await fs.promises.stat(filePath);
     const hash = crypto
       .createHash('sha256')
-      .update(`${filePath}|${stat.mtimeMs}`)
+      .update(`${filePath}|${stat.mtimeMs}|${targetSize}`)
       .digest('hex');
 
     const paths = getUserDataPaths();
@@ -317,23 +359,24 @@ ipcMain.handle('file:thumbnail', async (_event, filePath) => {
       // Cache miss; generate below
     }
 
-    const image = await nativeImage.createThumbnailFromPath(filePath, {
-      width: 256,
-      height: 256,
-    });
-    if (!image || image.isEmpty()) {
-      return null;
+    try {
+      const image = await nativeImage.createThumbnailFromPath(filePath, {
+        width: targetSize,
+        height: targetSize,
+      });
+      if (image && !image.isEmpty()) {
+        const pngBuf = image.toPNG();
+        if (pngBuf && pngBuf.length > 0) {
+          await fs.promises.mkdir(paths.thumbsDir, { recursive: true });
+          await fs.promises.writeFile(cachedPngPath, pngBuf);
+          return `data:image/png;base64,${pngBuf.toString('base64')}`;
+        }
+      }
+    } catch {
+      // Fall through to raw image data URL fallback if eligible
     }
 
-    const pngBuf = image.toPNG();
-    if (!pngBuf || pngBuf.length === 0) {
-      return null;
-    }
-
-    await fs.promises.mkdir(paths.thumbsDir, { recursive: true });
-    await fs.promises.writeFile(cachedPngPath, pngBuf);
-
-    return `data:image/png;base64,${pngBuf.toString('base64')}`;
+    return await readImageAsDataUrl(filePath);
   } catch {
     return null;
   }

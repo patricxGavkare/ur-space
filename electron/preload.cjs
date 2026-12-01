@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('electron', {
   secretSet: (name, value) => ipcRenderer.invoke('secret:set', name, value),
   secretGet: (name) => ipcRenderer.invoke('secret:get', name),
   fileExists: (filePath) => ipcRenderer.invoke('file:exists', filePath),
-  fileThumbnail: (filePath) => ipcRenderer.invoke('file:thumbnail', filePath),
+  fileThumbnail: (filePath, size) => ipcRenderer.invoke('file:thumbnail', filePath, size),
+  fileReadImage: (filePath) => ipcRenderer.invoke('file:read-image', filePath),
   isDesktop: true,
 });

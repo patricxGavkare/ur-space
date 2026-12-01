@@ -138,7 +138,8 @@ export interface ElectronBridge {
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;
-  fileThumbnail?: (filePath: string) => Promise<string | null>;
+  fileThumbnail?: (filePath: string, size?: number) => Promise<string | null>;
+  fileReadImage?: (filePath: string) => Promise<string | null>;
   isDesktop?: boolean;
 }
 
