@@ -1,15 +1,20 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { ActivityLog, Workspace, WorkspaceStore } from '../types/canvas';
+import type { ActivityLog, ElectronBridge, Workspace, WorkspaceStore } from '../types/canvas';
 
 const STORAGE_KEY_WORKSPACES = 'ur_space_workspaces_v1';
 const STORAGE_KEY_THEME = 'ur_space_dark_mode';
 const STORAGE_KEY_GEMINI_KEY = 'ur_space_gemini_key';
 const STORAGE_KEY_USER_NAME = 'ur_space_user_name';
+const SECRET_GEMINI_KEY_NAME = 'gemini_api_key';
 
 // Legacy v1/v2 keys for seamless one-time migration
 const LEGACY_NODES_KEY = 'ur_space_nodes_v2';
 const LEGACY_EDGES_KEY = 'ur_space_edges_v2';
 const LEGACY_LOGS_KEY = 'ur_space_logs_v1';
+
+export function getElectronBridge(): ElectronBridge | undefined {
+  return (window as unknown as { electron?: ElectronBridge }).electron;
+}
 
 export function createStarterNodes(): Node[] {
   return [
@@ -90,17 +95,23 @@ function safeParse<T>(raw: string | null): T | null {
   }
 }
 
-export function loadWorkspaceStore(): WorkspaceStore {
-  const existing = safeParse<WorkspaceStore>(localStorage.getItem(STORAGE_KEY_WORKSPACES));
-  if (existing && Array.isArray(existing.workspaces) && existing.workspaces.length > 0) {
-    const hasActive = existing.workspaces.some((w) => w.id === existing.activeWorkspaceId);
-    return {
-      activeWorkspaceId: hasActive ? existing.activeWorkspaceId : existing.workspaces[0].id,
-      workspaces: existing.workspaces,
-    };
+function normalizeStore(candidate: WorkspaceStore | null): WorkspaceStore | null {
+  if (!candidate || !Array.isArray(candidate.workspaces) || candidate.workspaces.length === 0) {
+    return null;
   }
+  const hasActive = candidate.workspaces.some((w) => w.id === candidate.activeWorkspaceId);
+  return {
+    activeWorkspaceId: hasActive ? candidate.activeWorkspaceId : candidate.workspaces[0].id,
+    workspaces: candidate.workspaces,
+  };
+}
 
-  // Migrate legacy single-board storage if present
+function readLocalStorageWorkspaceStore(): WorkspaceStore | null {
+  const existing = normalizeStore(
+    safeParse<WorkspaceStore>(localStorage.getItem(STORAGE_KEY_WORKSPACES))
+  );
+  if (existing) return existing;
+
   const legacyNodes = safeParse<Node[]>(localStorage.getItem(LEGACY_NODES_KEY));
   const legacyEdges = safeParse<Edge[]>(localStorage.getItem(LEGACY_EDGES_KEY));
   const legacyLogs = safeParse<ActivityLog[]>(localStorage.getItem(LEGACY_LOGS_KEY));
@@ -115,15 +126,19 @@ export function loadWorkspaceStore(): WorkspaceStore {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    const store: WorkspaceStore = {
+    return {
       activeWorkspaceId: migrated.id,
       workspaces: [migrated],
     };
-    saveWorkspaceStore(store);
-    return store;
   }
 
-  // Fresh install starter workspace
+  return null;
+}
+
+export function loadWorkspaceStore(): WorkspaceStore {
+  const fromLocal = readLocalStorageWorkspaceStore();
+  if (fromLocal) return fromLocal;
+
   const starter = createWorkspace('My Space', true);
   const store: WorkspaceStore = {
     activeWorkspaceId: starter.id,
@@ -137,8 +152,45 @@ export function saveWorkspaceStore(store: WorkspaceStore): void {
   try {
     localStorage.setItem(STORAGE_KEY_WORKSPACES, JSON.stringify(store));
   } catch (err) {
-    console.warn('Failed to persist workspace store:', err);
+    console.warn('Failed to persist workspace store to localStorage:', err);
   }
+}
+
+export async function loadWorkspaceStoreAsync(): Promise<WorkspaceStore> {
+  const electron = getElectronBridge();
+
+  if (electron?.storeLoad && electron?.storeSave) {
+    const fromFile = normalizeStore(await electron.storeLoad());
+    if (fromFile) {
+      return fromFile;
+    }
+
+    // First Electron run: migrate existing localStorage ur_space_workspaces_v1 (or legacy v2) into workspaces.json
+    const fromLocal = readLocalStorageWorkspaceStore();
+    if (fromLocal) {
+      await electron.storeSave(fromLocal);
+      return fromLocal;
+    }
+
+    const starter = createWorkspace('My Space', true);
+    const freshStore: WorkspaceStore = {
+      activeWorkspaceId: starter.id,
+      workspaces: [starter],
+    };
+    await electron.storeSave(freshStore);
+    return freshStore;
+  }
+
+  return loadWorkspaceStore();
+}
+
+export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<void> {
+  const electron = getElectronBridge();
+  if (electron?.storeSave) {
+    await electron.storeSave(store);
+    return;
+  }
+  saveWorkspaceStore(store);
 }
 
 export function loadThemePreference(): boolean {
@@ -156,6 +208,37 @@ export function loadGeminiApiKey(): string {
 
 export function saveGeminiApiKey(key: string): void {
   localStorage.setItem(STORAGE_KEY_GEMINI_KEY, key.trim());
+}
+
+export async function loadGeminiApiKeyAsync(): Promise<string> {
+  const electron = getElectronBridge();
+  if (electron?.secretGet && electron?.secretSet) {
+    const storedSecret = await electron.secretGet(SECRET_GEMINI_KEY_NAME);
+    const legacyLocalKey = localStorage.getItem(STORAGE_KEY_GEMINI_KEY);
+
+    if (legacyLocalKey) {
+      if (!storedSecret) {
+        await electron.secretSet(SECRET_GEMINI_KEY_NAME, legacyLocalKey.trim());
+      }
+      localStorage.removeItem(STORAGE_KEY_GEMINI_KEY);
+      return storedSecret || legacyLocalKey.trim();
+    }
+
+    return storedSecret || '';
+  }
+
+  return loadGeminiApiKey();
+}
+
+export async function saveGeminiApiKeyAsync(key: string): Promise<void> {
+  const trimmed = key.trim();
+  const electron = getElectronBridge();
+  if (electron?.secretSet) {
+    await electron.secretSet(SECRET_GEMINI_KEY_NAME, trimmed);
+    localStorage.removeItem(STORAGE_KEY_GEMINI_KEY);
+    return;
+  }
+  saveGeminiApiKey(trimmed);
 }
 
 export function loadUserName(): string {

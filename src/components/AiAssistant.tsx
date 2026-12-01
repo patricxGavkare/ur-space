@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bot, Sparkles, Send, MapPin, History, X, Key,
   Maximize2, Minimize2, Loader2, LayoutGrid, CheckSquare, Wand2
@@ -7,9 +7,9 @@ import type { Node } from '@xyflow/react';
 import type { ActivityLog } from '../types/canvas';
 import { askGemini, summarizeCanvasForPrompt } from '../services/gemini';
 import {
-  loadGeminiApiKey,
+  loadGeminiApiKeyAsync,
   loadUserName,
-  saveGeminiApiKey,
+  saveGeminiApiKeyAsync,
   saveUserName,
 } from '../services/storage';
 
@@ -103,15 +103,28 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
   const [loading, setLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
-  const [apiKey, setApiKey] = useState(() => loadGeminiApiKey());
-  const [tempKey, setTempKey] = useState(apiKey);
+  const [apiKey, setApiKey] = useState('');
+  const [tempKey, setTempKey] = useState('');
   const [userName, setUserName] = useState(() => loadUserName());
   const [tempName, setTempName] = useState(userName);
 
   const [messages, setMessages] = useState<Message[]>([]);
 
-  const saveSettings = () => {
-    saveGeminiApiKey(tempKey);
+  useEffect(() => {
+    let active = true;
+    loadGeminiApiKeyAsync().then((loadedKey) => {
+      if (active && loadedKey) {
+        setApiKey(loadedKey);
+        setTempKey(loadedKey);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const saveSettings = async () => {
+    await saveGeminiApiKeyAsync(tempKey);
     saveUserName(tempName);
     setApiKey(tempKey.trim());
     setUserName(tempName.trim());

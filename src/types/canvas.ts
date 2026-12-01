@@ -100,3 +100,22 @@ export interface GeneratedWorkspacePlan {
   habitTitle: string;
   habits: string[];
 }
+
+export interface ElectronBridge {
+  openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+  showItemInFolder?: (filePath: string) => Promise<void>;
+  selectFile?: () => Promise<{
+    fileName: string;
+    filePath: string;
+    fileType: FileLinkData['fileType'];
+  } | null>;
+  getPathForFile?: (file: File) => string;
+  storeLoad?: () => Promise<WorkspaceStore | null>;
+  storeSave?: (data: WorkspaceStore) => Promise<boolean>;
+  secretSet?: (name: string, value: string) => Promise<boolean>;
+  secretGet?: (name: string) => Promise<string | null>;
+  fileExists?: (filePath: string) => Promise<boolean>;
+  fileThumbnail?: (filePath: string) => Promise<string | null>;
+  isDesktop?: boolean;
+}
+
