@@ -1,132 +1,272 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { X, Eraser, Pen, Download, RotateCcw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Eraser, Pen, Download, RotateCcw, Undo2, Check } from 'lucide-react';
+import type { SketchStroke } from '../types/canvas';
+import { isPointTouchingStroke, renderStrokesToCanvas } from '../utils/sketchRenderer';
 
 interface WhiteboardModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+  title: string;
+  initialStrokes: SketchStroke[];
+  canvasW: number;
+  canvasH: number;
+  onSave: (payload: { strokes: SketchStroke[]; canvasW: number; canvasH: number }) => void;
+  onCancel: () => void;
 }
 
-export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({ isOpen, onClose }) => {
+const PALETTE = ['#6366f1', '#ef4444', '#10b981', '#f59e0b', '#0f172a', '#ffffff'];
+
+export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
+  title,
+  initialStrokes,
+  canvasW,
+  canvasH,
+  onSave,
+  onCancel,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
+
+  const [strokes, setStrokes] = useState<SketchStroke[]>(() =>
+    initialStrokes.map((s) => ({
+      color: s.color,
+      width: s.width,
+      points: s.points.map(([x, y]) => [x, y] as [number, number]),
+    }))
+  );
+  const [undoStack, setUndoStack] = useState<SketchStroke[][]>([]);
   const [color, setColor] = useState('#6366f1');
-  const [lineWidth, setLineWidth] = useState(3);
+  const [lineWidth, setLineWidth] = useState(4);
   const [isEraser, setIsEraser] = useState(false);
+  const [displaySize, setDisplaySize] = useState({ width: canvasW, height: canvasH });
 
+  const activePointerIdRef = useRef<number | null>(null);
+  const activeStrokeRef = useRef<SketchStroke | null>(null);
+  const erasedInGestureRef = useRef(false);
+
+  // Measure modal canvas body
   useEffect(() => {
-    if (!isOpen) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(200, Math.round(entry.contentRect.width));
+        const h = Math.max(160, Math.round(entry.contentRect.height));
+        setDisplaySize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    });
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Re-render strokes whenever strokes or canvas dimensions change
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    
-    // Resize canvas to match display size
-    canvas.width = canvas.parentElement?.clientWidth || 900;
-    canvas.height = canvas.parentElement?.clientHeight || 600;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-  }, [isOpen]);
 
-  if (!isOpen) return null;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(displaySize.width * dpr);
+    canvas.height = Math.round(displaySize.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    renderStrokesToCanvas(ctx, strokes, canvasW, canvasH, displaySize.width, displaySize.height);
+  }, [strokes, canvasW, canvasH, displaySize]);
+
+  const toLogicalPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] | null => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    ctx.beginPath();
-    ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
-    setIsDrawing(true);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const scale = Math.min(rect.width / canvasW, rect.height / canvasH);
+    const offsetX = (rect.width - canvasW * scale) / 2;
+    const offsetY = (rect.height - canvasH * scale) / 2;
+
+    const x = Math.round(((e.clientX - rect.left - offsetX) / scale) * 10) / 10;
+    const y = Math.round(((e.clientY - rect.top - offsetY) / scale) * 10) / 10;
+    return [x, y];
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+  const eraseAtPoint = (px: number, py: number) => {
+    setStrokes((prev) => {
+      const remaining = prev.filter((s) => !isPointTouchingStroke(s, px, py, 10));
+      if (remaining.length === prev.length) return prev;
+      if (!erasedInGestureRef.current) {
+        erasedInGestureRef.current = true;
+        setUndoStack((hist) => [...hist.slice(-39), prev]);
+      }
+      return remaining;
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const pt = toLogicalPoint(e);
+    if (!pt) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerIdRef.current = e.pointerId;
+
+    if (isEraser) {
+      erasedInGestureRef.current = false;
+      eraseAtPoint(pt[0], pt[1]);
+      return;
+    }
+
+    const newStroke: SketchStroke = {
+      color,
+      width: lineWidth,
+      points: [pt],
+    };
+    activeStrokeRef.current = newStroke;
+    setStrokes((prev) => {
+      setUndoStack((hist) => [...hist.slice(-39), prev]);
+      return [...prev, newStroke];
+    });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    const pt = toLogicalPoint(e);
+    if (!pt) return;
+
+    if (isEraser) {
+      eraseAtPoint(pt[0], pt[1]);
+      return;
+    }
+
+    const currentStroke = activeStrokeRef.current;
+    if (!currentStroke) return;
+
+    const lastPt = currentStroke.points[currentStroke.points.length - 1];
+    if (lastPt && Math.hypot(pt[0] - lastPt[0], pt[1] - lastPt[1]) < 1.5) {
+      return;
+    }
+
+    const updatedStroke: SketchStroke = {
+      ...currentStroke,
+      points: [...currentStroke.points, pt],
+    };
+    activeStrokeRef.current = updatedStroke;
+
+    setStrokes((prev) => {
+      if (prev.length === 0) return [updatedStroke];
+      return [...prev.slice(0, prev.length - 1), updatedStroke];
+    });
+  };
+
+  const endPointerGesture = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    activePointerIdRef.current = null;
+    activeStrokeRef.current = null;
+    erasedInGestureRef.current = false;
+  };
+
+  const handleUndoLast = () => {
+    if (undoStack.length > 0) {
+      const previous = undoStack[undoStack.length - 1];
+      setUndoStack((hist) => hist.slice(0, hist.length - 1));
+      setStrokes(previous);
+    } else if (strokes.length > 0) {
+      setStrokes((prev) => prev.slice(0, prev.length - 1));
+    }
+  };
+
+  const handleClear = () => {
+    if (strokes.length === 0) return;
+    setUndoStack((hist) => [...hist.slice(-39), strokes]);
+    setStrokes([]);
+  };
+
+  const handleDownloadPng = () => {
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = canvasW;
+    exportCanvas.height = canvasH;
+    const ctx = exportCanvas.getContext('2d');
     if (!ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    
-    ctx.strokeStyle = isEraser ? '#ffffff' : color;
-    ctx.lineWidth = isEraser ? lineWidth * 3 : lineWidth;
-    ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
-    ctx.stroke();
-  };
 
-  const stopDrawing = () => {
-    setIsDrawing(false);
-  };
-
-  const clearCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-  };
-
-  const downloadCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    renderStrokesToCanvas(ctx, strokes, canvasW, canvasH, canvasW, canvasH);
     const link = document.createElement('a');
     link.download = `UR_SPACE_sketch_${Date.now()}.png`;
-    link.href = canvas.toDataURL();
+    link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl h-[80vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden">
         {/* Toolbar Header */}
-        <div className="flex items-center justify-between p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
               <Pen className="w-4 h-4 text-indigo-500" />
-              Excalidraw / Sketch Pad
+              <span className="truncate max-w-[160px]">{title || 'Sketch Pad'}</span>
             </span>
 
-            {/* Colors */}
-            <div className="flex items-center gap-1.5 ml-4">
-              {['#6366f1', '#ef4444', '#10b981', '#f59e0b', '#000000'].map((c) => (
+            <div className="flex items-center gap-1.5 ml-1">
+              {PALETTE.map((c) => (
                 <button
                   key={c}
-                  onClick={() => { setColor(c); setIsEraser(false); }}
-                  className={`w-6 h-6 rounded-full border-2 transition ${
-                    color === c && !isEraser ? 'scale-110 border-indigo-400' : 'border-transparent'
+                  type="button"
+                  onClick={() => {
+                    setColor(c);
+                    setIsEraser(false);
+                  }}
+                  className={`w-5 h-5 rounded-full border-2 transition ${
+                    color === c && !isEraser
+                      ? 'scale-110 border-indigo-500 ring-2 ring-indigo-300'
+                      : 'border-slate-300 dark:border-slate-600'
                   }`}
                   style={{ backgroundColor: c }}
+                  title={`Color ${c}`}
                 />
               ))}
             </div>
 
-            {/* Stroke size */}
             <input
               type="range"
               min="1"
-              max="15"
+              max="18"
               value={lineWidth}
               onChange={(e) => setLineWidth(Number(e.target.value))}
               className="w-20 accent-indigo-500"
               title="Stroke thickness"
             />
 
-            {/* Eraser */}
             <button
-              onClick={() => setIsEraser(!isEraser)}
-              className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition ${
-                isEraser 
-                  ? 'bg-indigo-600 text-white border-indigo-600' 
+              type="button"
+              onClick={() => setIsEraser((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1 transition ${
+                isEraser
+                  ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
               }`}
+              title="Erase strokes touched by pointer"
             >
               <Eraser className="w-3.5 h-3.5" /> Eraser
             </button>
 
-            {/* Clear */}
             <button
-              onClick={clearCanvas}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1 transition"
+              type="button"
+              onClick={handleUndoLast}
+              disabled={undoStack.length === 0 && strokes.length === 0}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-40 text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1 transition"
+              title="Undo last stroke"
+            >
+              <Undo2 className="w-3.5 h-3.5" /> Undo
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={strokes.length === 0}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-40 text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1 transition"
+              title="Clear all strokes"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Clear
             </button>
@@ -134,29 +274,54 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({ isOpen, onClos
 
           <div className="flex items-center gap-2">
             <button
-              onClick={downloadCanvas}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition"
+              type="button"
+              onClick={handleDownloadPng}
+              className="px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition"
+              title="Download transparent PNG"
             >
-              <Download className="w-3.5 h-3.5" /> Save PNG
+              <Download className="w-3.5 h-3.5" /> PNG
             </button>
+
             <button
-              onClick={onClose}
+              type="button"
+              onClick={onCancel}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSave({ strokes, canvasW, canvasH })}
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition shadow-sm"
+            >
+              <Check className="w-3.5 h-3.5" /> Save
+            </button>
+
+            <button
+              type="button"
+              onClick={onCancel}
               className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg text-slate-500 transition"
+              title="Close without saving"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Canvas Body */}
-        <div className="flex-1 bg-white relative cursor-crosshair">
+        {/* Drawing Surface */}
+        <div
+          ref={containerRef}
+          className="flex-1 bg-slate-100 dark:bg-slate-950 relative flex items-center justify-center overflow-hidden"
+        >
           <canvas
             ref={canvasRef}
-            onMouseDown={startDrawing}
-            onMouseMove={draw}
-            onMouseUp={stopDrawing}
-            onMouseLeave={stopDrawing}
-            className="w-full h-full block"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endPointerGesture}
+            onPointerCancel={endPointerGesture}
+            style={{ touchAction: 'none' }}
+            className={`w-full h-full block ${isEraser ? 'cursor-cell' : 'cursor-crosshair'}`}
           />
         </div>
       </div>
