@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -122,6 +123,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   });
   const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
   const [newHabitName, setNewHabitName] = useState('');
+  const [habitToDelete, setHabitToDelete] = useState<{ id: string; name: string } | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
@@ -133,6 +135,19 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!habitToDelete) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setHabitToDelete(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [habitToDelete]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -303,12 +318,14 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     nodeData.onToast?.(`Added habit "${trimmed}" from ${selectedDate} onward`);
   };
 
-  const handleRemoveHabit = (habitId: string) => {
-    if (!journalStore) return;
-    const nextHabits = habitsForDate.filter((h) => h.id !== habitId);
+  const handleConfirmRemoveHabit = () => {
+    if (!journalStore || !habitToDelete) return;
+    const nextHabits = habitsForDate.filter((h) => h.id !== habitToDelete.id);
     const nextStore = applyHabitsForDateForward(journalStore, selectedDate, nextHabits);
     setJournalStore(nextStore);
     scheduleJournalSave(nextStore, (status) => setSaveState(status));
+    nodeData.onToast?.(`Removed "${habitToDelete.name || 'habit'}" from ${selectedDate} onward`);
+    setHabitToDelete(null);
   };
 
   const handleTogglePillar = (pillarId: string) => {
@@ -728,7 +745,12 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
                           <button
                             type="button"
-                            onClick={() => handleRemoveHabit(habit.id)}
+                            onClick={() =>
+                              setHabitToDelete({
+                                id: habit.id,
+                                name: habit.name.trim() || 'Untitled Habit',
+                              })
+                            }
                             title={`Remove habit from ${selectedDate} onward`}
                             aria-label={`Remove ${habit.name || 'habit'}`}
                             className="nodrag opacity-0 group-hover/habit:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-500 transition shrink-0"
@@ -1184,6 +1206,60 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           onOpenDateInCard={(dateKey) => selectDateAndSyncMonth(dateKey)}
         />
       )}
+
+      {habitToDelete &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm remove habit"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setHabitToDelete(null);
+              }
+            }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-sm w-full text-slate-800 dark:text-slate-100"
+            >
+              <div className="flex items-start gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">Delete this habit?</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">
+                    Are you sure you want to remove{' '}
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      &ldquo;{habitToDelete.name}&rdquo;
+                    </span>{' '}
+                    from {selectedDate} and future days? Earlier saved days will keep it untouched.
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHabitToDelete(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmRemoveHabit}
+                  className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Yes, Delete
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
