@@ -2,16 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   Calendar,
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
   Flame,
+  History,
   RefreshCw,
   Save,
   Target,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
 import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
 import type { JournalConfig, JournalEntry, JournalStore } from '../../types/journal';
@@ -94,6 +98,13 @@ function isDraftDifferent(
   }
   return false;
 }
+
+const PHASE_B_PLACEHOLDERS = [
+  { id: 'monthly-overview', title: 'Monthly Overview', subtitle: 'Heatmap', icon: CalendarDays },
+  { id: 'streaks-stats', title: 'Streaks & Stats', subtitle: 'Summary', icon: BarChart3 },
+  { id: 'trend', title: 'Trend', subtitle: 'Timeline', icon: TrendingUp },
+  { id: 'recent-entries', title: 'Recent Entries', subtitle: 'Log', icon: History },
+] as const;
 
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as JournalPropsData;
@@ -456,9 +467,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
             </section>
 
-            {/* Right Column (7 cols): Habits + Today at a Glance */}
+            {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Placeholders */}
             <div className="col-span-7 min-h-0 flex flex-col gap-3.5">
-              <div className="grid grid-cols-2 gap-3.5 flex-1 min-h-0">
+              <div className="grid grid-cols-2 gap-3.5 h-[360px] shrink-0">
                 {/* Habit Tracker (Today) */}
                 <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
                   <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
@@ -589,6 +600,32 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     })}
                   </div>
                 </section>
+              </div>
+
+              {/* Phase B Placeholder Panels (empty containers with titles, no logic) */}
+              <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-3.5">
+                {PHASE_B_PLACEHOLDERS.map((panel) => {
+                  const Icon = panel.icon;
+                  return (
+                    <section
+                      key={panel.id}
+                      className="min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
+                        <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                          <Icon className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                          {panel.title}
+                        </h4>
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-300">
+                          {panel.subtitle}
+                        </span>
+                      </div>
+                      <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
+                        {panel.title} panel (Phase B)
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             </div>
           </div>
