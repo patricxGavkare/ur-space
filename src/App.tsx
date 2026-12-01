@@ -24,6 +24,7 @@ import { TodoListNode } from './components/nodes/TodoListNode';
 import { HabitTrackerNode } from './components/nodes/HabitTrackerNode';
 import { FileLinkNode } from './components/nodes/FileLinkNode';
 import { GroupZoneNode } from './components/nodes/GroupZoneNode';
+import { SketchNode } from './components/nodes/SketchNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import type {
@@ -31,6 +32,8 @@ import type {
   CanvasSnapshot,
   FileLinkData,
   NodeType,
+  SketchData,
+  SketchStroke,
   WorkspaceStore,
 } from './types/canvas';
 import {
@@ -71,6 +74,7 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onDelete;
     delete data.onUpdate;
     delete data.onActivity;
+    delete data.onEditSketch;
     return { ...n, data };
   });
 }
@@ -140,7 +144,7 @@ interface CanvasAppProps {
 function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps) {
   const [store, setStore] = useState<WorkspaceStore>(initialStore);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
-  const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
+  const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -334,6 +338,10 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
     if (target) setNodeToDelete(target);
   }, []);
 
+  const handleEditSketch = useCallback((nodeId: string) => {
+    setEditingSketchId(nodeId);
+  }, []);
+
   const confirmDelete = useCallback(() => {
     if (!nodeToDelete) return;
     flushPendingEditSnapshot();
@@ -456,8 +464,20 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
           }}
         />
       ),
+      sketch: (props: React.ComponentProps<typeof SketchNode>) => (
+        <SketchNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+            onEditSketch: handleEditSketch,
+          }}
+        />
+      ),
     }),
-    [requestDeleteNode, handleUpdateNode, logActivity]
+    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch]
   );
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
@@ -590,6 +610,19 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
             style: { zIndex: -1, width: 600, height: 420 },
           };
           logActivity('Created Group Zone', id);
+          break;
+        case 'sketch':
+          newNode = {
+            id,
+            type: 'sketch',
+            position: {
+              x: Math.round(center.x - 160 + jitter()),
+              y: Math.round(center.y - 120 + jitter()),
+            },
+            style: { width: 320, height: 240 },
+            data: { title: 'Sketch', strokes: [], canvasW: 900, canvasH: 560 },
+          };
+          logActivity('Added Sketch card', id);
           break;
         default:
           return;
@@ -862,6 +895,40 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
     [store, nodes, edges]
   );
 
+  const editingSketchNode = useMemo(
+    () => (editingSketchId ? nodes.find((n) => n.id === editingSketchId && n.type === 'sketch') || null : null),
+    [editingSketchId, nodes]
+  );
+
+  const handleSaveSketch = useCallback(
+    (payload: { strokes: SketchStroke[]; canvasW: number; canvasH: number }) => {
+      if (!editingSketchNode) return;
+      flushPendingEditSnapshot();
+      pushSnapshot();
+
+      const currentTitle = String((editingSketchNode.data as SketchData).title || 'Sketch');
+      setNodes((nds) =>
+        nds.map((n) =>
+          n.id === editingSketchNode.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  strokes: payload.strokes,
+                  canvasW: payload.canvasW,
+                  canvasH: payload.canvasH,
+                  updatedAt: new Date().toISOString(),
+                },
+              }
+            : n
+        )
+      );
+      logActivity(`Updated sketch "${currentTitle}"`, editingSketchNode.id);
+      setEditingSketchId(null);
+    },
+    [editingSketchNode, flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity]
+  );
+
   return (
     <div
       className="w-full h-full relative bg-slate-50 dark:bg-slate-950 select-none"
@@ -880,7 +947,6 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
         darkMode={darkMode}
         onToggleDarkMode={onToggleDarkMode}
         onAddNode={handleAddNode}
-        onOpenWhiteboard={() => setIsWhiteboardOpen(true)}
         canUndo={past.length > 0}
         canRedo={future.length > 0}
         onUndo={handleUndo}
@@ -975,10 +1041,21 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
         </div>
       )}
 
-      <WhiteboardModal
-        isOpen={isWhiteboardOpen}
-        onClose={() => setIsWhiteboardOpen(false)}
-      />
+      {editingSketchNode && (
+        <WhiteboardModal
+          key={editingSketchNode.id}
+          title={String((editingSketchNode.data as SketchData).title || 'Sketch')}
+          initialStrokes={
+            Array.isArray((editingSketchNode.data as SketchData).strokes)
+              ? (editingSketchNode.data as SketchData).strokes
+              : []
+          }
+          canvasW={Number((editingSketchNode.data as SketchData).canvasW) || 900}
+          canvasH={Number((editingSketchNode.data as SketchData).canvasH) || 560}
+          onSave={handleSaveSketch}
+          onCancel={() => setEditingSketchId(null)}
+        />
+      )}
 
       <AiAssistant
         nodes={nodes}

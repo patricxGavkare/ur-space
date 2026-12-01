@@ -100,12 +100,28 @@ async function callGemini(
 
 export function summarizeCanvasForPrompt(nodes: Node[]): string {
   return JSON.stringify(
-    nodes.map((n) => ({
-      id: n.id,
-      type: n.type,
-      parentId: n.parentId,
-      data: n.data,
-    }))
+    nodes.map((n) => {
+      if (n.type === 'sketch') {
+        const d = n.data as { title?: string; strokes?: unknown[]; canvasW?: number; canvasH?: number };
+        return {
+          id: n.id,
+          type: n.type,
+          parentId: n.parentId,
+          data: {
+            title: d.title || 'Sketch',
+            strokeCount: Array.isArray(d.strokes) ? d.strokes.length : 0,
+            canvasW: d.canvasW || 900,
+            canvasH: d.canvasH || 560,
+          },
+        };
+      }
+      return {
+        id: n.id,
+        type: n.type,
+        parentId: n.parentId,
+        data: n.data,
+      };
+    })
   );
 }
 

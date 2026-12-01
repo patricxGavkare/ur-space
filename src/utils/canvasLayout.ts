@@ -11,6 +11,7 @@ const DEFAULT_SIZES: Record<string, Size> = {
   todo: { width: 288, height: 270 },
   habit: { width: 340, height: 250 },
   fileLink: { width: 260, height: 170 },
+  sketch: { width: 320, height: 240 },
   groupZone: { width: 620, height: 440 },
 };
 

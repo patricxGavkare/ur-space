@@ -10,7 +10,6 @@ interface TopBarProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onAddNode: (type: NodeType) => void;
-  onOpenWhiteboard: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -33,7 +32,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   darkMode,
   onToggleDarkMode,
   onAddNode,
-  onOpenWhiteboard,
   canUndo,
   canRedo,
   onUndo,
@@ -344,9 +342,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          onClick={onOpenWhiteboard}
+          onClick={() => onAddNode('sketch')}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 text-xs font-semibold transition whitespace-nowrap"
-          title="Open Sketch Pad"
+          title="Add Sketch Card"
         >
           <PenTool className="w-3.5 h-3.5" />
           <span>Sketch</span>
