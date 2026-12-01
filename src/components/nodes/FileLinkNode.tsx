@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { FileLinkData, NodeCallbacks } from '../../types/canvas';
 import { getElectronBridge } from '../../services/storage';
+import { ImageLightbox } from '../ImageLightbox';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
 
@@ -25,6 +26,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [isMissing, setIsMissing] = useState(false);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   const fileName = nodeData.fileName ?? '';
   const filePath = nodeData.filePath ?? '';
@@ -264,14 +266,19 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           {/* 2. Preview: large fill for image cards, 16:9 max-45% for other types, fallback icon on error/missing */}
           {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
             fileType === 'image' ? (
-              <div className="flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setIsLightboxOpen(true)}
+                title="Click to view full size"
+                className="nodrag flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center cursor-zoom-in hover:border-indigo-400/70 transition"
+              >
                 <img
                   src={thumbnailUrl}
                   alt={fileName || 'Image preview'}
                   onError={() => setFailedThumbUrl(thumbnailUrl)}
                   className="w-full h-full object-contain block"
                 />
-              </div>
+              </button>
             ) : (
               <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
                 <img
@@ -347,6 +354,16 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           selected ? '!opacity-100' : ''
         }`}
       />
+
+      {isLightboxOpen && !isMissing && fileType === 'image' && thumbnailUrl && (
+        <ImageLightbox
+          filePath={filePath}
+          fileName={fileName}
+          fallbackUrl={thumbnailUrl}
+          onClose={() => setIsLightboxOpen(false)}
+          onOpenExternal={electronApi?.openPath ? handleOpen : undefined}
+        />
+      )}
     </div>
   );
 };
