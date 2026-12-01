@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -24,8 +24,12 @@ import {
   scheduleJournalSave,
 } from '../../services/journalStorage';
 import {
+  computeConsistency30Days,
+  computeCurrentStreak,
+  computeLongestStreak,
   formatMonthYearLabel,
   formatReadableDate,
+  getLast7DaysTrend,
   getMonthCalendarCells,
   getTodayDateKey,
   getTotalLoggedEntriesCount,
@@ -236,10 +240,44 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const ringRatio = totalPillars > 0 ? pillarsDone / totalPillars : 0;
   const ringDashOffset = ringCircumference * (1 - ringRatio);
 
+  const gradientId = useId();
   const monthCells = journalStore
     ? getMonthCalendarCells(viewMonth.year, viewMonth.month, journalStore, todayKey)
     : [];
   const totalLoggedEntries = journalStore ? getTotalLoggedEntriesCount(journalStore) : 0;
+  const currentStreak = journalStore ? computeCurrentStreak(journalStore, todayKey) : 0;
+  const longestStreak = journalStore ? computeLongestStreak(journalStore) : 0;
+  const consistencyPct = journalStore ? computeConsistency30Days(journalStore, todayKey) : 0;
+  const trendPoints = journalStore ? getLast7DaysTrend(journalStore, todayKey) : [];
+
+  // SVG 7-day trend geometry (260 x 118 coordinate space)
+  const chartW = 260;
+  const chartH = 118;
+  const padL = 18;
+  const padR = 14;
+  const padT = 12;
+  const padB = 22;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+  const maxTrendY = Math.max(1, totalPillars);
+  const svgPoints = trendPoints.map((pt, idx) => {
+    const x =
+      trendPoints.length > 1
+        ? padL + (idx / (trendPoints.length - 1)) * plotW
+        : padL + plotW / 2;
+    const y = padT + plotH - (pt.pillarsDone / maxTrendY) * plotH;
+    return { ...pt, x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+  });
+  const linePath =
+    svgPoints.length > 0
+      ? svgPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
+      : '';
+  const areaPath =
+    svgPoints.length > 1
+      ? `${linePath} L ${svgPoints[svgPoints.length - 1].x} ${padT + plotH} L ${svgPoints[0].x} ${
+          padT + plotH
+        } Z`
+      : '';
 
   return (
     <div
@@ -718,20 +756,150 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </section>
                 </div>
 
-                {/* Right Bottom Column: Streaks & Stats + Trend placeholder (filled in item 2) */}
-                <section className="min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3">
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                      <BarChart3 className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                {/* Right Bottom Column: Streaks & Stats + Trend (Last 7 Days) */}
+                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                      <BarChart3 className="w-3.5 h-3.5 text-indigo-500" />
                       Streaks &amp; Stats
                     </h4>
-                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-300 flex items-center gap-1">
-                      <TrendingUp className="w-3 h-3" />
-                      Trend
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                      Best: {longestStreak}d
                     </span>
                   </div>
-                  <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
-                    Streaks &amp; Trend panel (loading next...)
+
+                  {/* Three KPI tiles: Day Streak, Entries (total), Consistency % */}
+                  <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                        Day Streak
+                      </p>
+                      <p className="text-base font-bold text-orange-500 leading-tight mt-0.5">
+                        {currentStreak}d
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                        Entries
+                      </p>
+                      <p className="text-base font-bold text-indigo-600 dark:text-indigo-400 leading-tight mt-0.5">
+                        {totalLoggedEntries}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                        Consistency
+                      </p>
+                      <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
+                        {consistencyPct}%
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Trend (Last 7 Days) SVG line/area chart */}
+                  <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <TrendingUp className="w-3.5 h-3.5 text-indigo-500" />
+                        Trend (Last 7 Days)
+                      </span>
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                        Pillars / {totalPillars}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 min-h-0 flex items-center justify-center">
+                      <svg
+                        viewBox={`0 0 ${chartW} ${chartH}`}
+                        className="w-full h-full overflow-visible"
+                        role="img"
+                        aria-label="Pillars trend over last 7 days"
+                      >
+                        <defs>
+                          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.32" />
+                            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                          </linearGradient>
+                        </defs>
+
+                        {/* Horizontal guide lines */}
+                        {[0, 0.5, 1].map((frac) => {
+                          const gy = Number((padT + plotH * (1 - frac)).toFixed(1));
+                          const labelVal = Math.round(maxTrendY * frac);
+                          return (
+                            <g key={frac}>
+                              <line
+                                x1={padL}
+                                y1={gy}
+                                x2={chartW - padR}
+                                y2={gy}
+                                className="stroke-slate-200 dark:stroke-slate-800"
+                                strokeWidth="1"
+                                strokeDasharray={frac === 0 ? undefined : '3 3'}
+                              />
+                              <text
+                                x={padL - 5}
+                                y={gy + 3}
+                                textAnchor="end"
+                                className="fill-slate-400 dark:fill-slate-400 text-[9px] font-mono"
+                              >
+                                {labelVal}
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+                        {linePath && (
+                          <path
+                            d={linePath}
+                            fill="none"
+                            stroke="#6366f1"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+
+                        {svgPoints.map((pt) => {
+                          const active = pt.dateKey === selectedDate;
+                          return (
+                            <g key={pt.dateKey}>
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={active ? 4.2 : 3}
+                                className={`cursor-pointer transition-all ${
+                                  active
+                                    ? 'fill-amber-400 stroke-indigo-600'
+                                    : pt.isLogged
+                                      ? 'fill-indigo-500 stroke-white dark:stroke-slate-900'
+                                      : 'fill-slate-300 dark:fill-slate-700 stroke-white dark:stroke-slate-900'
+                                }`}
+                                strokeWidth="1.5"
+                                onClick={() => selectDateAndSyncMonth(pt.dateKey)}
+                              >
+                                <title>
+                                  {pt.dayLabel} ({pt.dateKey}): {pt.pillarsDone}/{pt.totalPillars} pillars
+                                </title>
+                              </circle>
+                              <text
+                                x={pt.x}
+                                y={chartH - 5}
+                                textAnchor="middle"
+                                className={`text-[9px] font-semibold ${
+                                  active
+                                    ? 'fill-indigo-600 dark:fill-indigo-400'
+                                    : 'fill-slate-500 dark:fill-slate-300'
+                                }`}
+                              >
+                                {pt.dayLabel}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
                   </div>
                 </section>
               </div>
