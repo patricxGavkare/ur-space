@@ -601,9 +601,9 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             type: 'fileLink',
             position: {
               x: Math.round(center.x - 130 + jitter()),
-              y: Math.round(center.y - 85 + jitter()),
+              y: Math.round(center.y - 115 + jitter()),
             },
-            style: { width: 260, height: 170 },
+            style: { width: 260, height: 230 },
             data: fileData,
           };
           logActivity(
@@ -873,9 +873,9 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
           type: 'fileLink',
           position: {
             x: Math.round(dropPos.x - 130 + idx * 28),
-            y: Math.round(dropPos.y - 85 + idx * 28),
+            y: Math.round(dropPos.y - 115 + idx * 28),
           },
-          style: { width: 260, height: 170 },
+          style: { width: 260, height: 230 },
           data: {
             fileName: file.name,
             filePath: resolvedPath,

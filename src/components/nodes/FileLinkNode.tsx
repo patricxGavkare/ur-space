@@ -70,18 +70,18 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     };
   }, [filePath, fileType, electronApi]);
 
-  const getFileIcon = () => {
+  const getFileIcon = (sizeClass = 'w-4 h-4') => {
     switch (fileType) {
       case 'pdf':
-        return <FileText className="w-8 h-8 text-rose-500" />;
+        return <FileText className={`${sizeClass} text-rose-500 shrink-0`} />;
       case 'word':
-        return <FileText className="w-8 h-8 text-blue-500" />;
+        return <FileText className={`${sizeClass} text-blue-500 shrink-0`} />;
       case 'code':
-        return <FileCode className="w-8 h-8 text-emerald-500" />;
+        return <FileCode className={`${sizeClass} text-emerald-500 shrink-0`} />;
       case 'image':
-        return <Image className="w-8 h-8 text-amber-500" />;
+        return <Image className={`${sizeClass} text-amber-500 shrink-0`} />;
       default:
-        return <File className="w-8 h-8 text-slate-500" />;
+        return <File className={`${sizeClass} text-slate-500 dark:text-slate-300 shrink-0`} />;
     }
   };
 
@@ -128,15 +128,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[150px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[240px] min-h-[220px] flex flex-col gap-2 overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         isMissing
           ? 'border-red-400/80 dark:border-red-500/70'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
       } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
     >
       <NodeResizer
-        minWidth={220}
-        minHeight={150}
+        minWidth={240}
+        minHeight={220}
         isVisible={selected}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
@@ -144,37 +144,32 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-indigo-500" />
 
-      {/* Thumbnail Banner at Top of Card when available */}
-      {!isEditing && !isMissing && thumbnailUrl && (
-        <div className="mb-2.5 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/60 shrink-0">
-          <img
-            src={thumbnailUrl}
-            alt={fileName || 'File thumbnail'}
-            className="w-full h-24 object-cover block"
-          />
+      {/* 1. Header: File-type icon + File name title + actions */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {getFileIcon('w-4 h-4')}
+          <h4
+            className="font-semibold text-sm truncate"
+            title={fileName || 'Untitled File'}
+          >
+            {fileName || 'Untitled File'}
+          </h4>
         </div>
-      )}
 
-      {/* Header */}
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 shrink-0 gap-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1 truncate">
-          <FolderOpen className="w-3 h-3 shrink-0" />
-          Personal Storage Link
-        </span>
         <div className="flex items-center gap-1 nodrag shrink-0">
           {isMissing && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[9px] font-bold">
-              <AlertCircle className="w-2.5 h-2.5" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[11px] font-semibold">
+              <AlertCircle className="w-3 h-3" />
               File missing
             </span>
           )}
           <button
             type="button"
             onClick={() => setIsEditing((prev) => !prev)}
-            className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+            className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-500 dark:text-slate-300 transition"
             title="Edit file details"
           >
-            <Edit3 className="w-3 h-3" />
+            <Edit3 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -182,31 +177,31 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             className="p-1 hover:bg-red-500/10 text-red-500 rounded transition"
             title="Remove pin"
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
       {isEditing ? (
-        <div className="nodrag space-y-2 mb-2 text-xs flex-1 overflow-y-auto">
+        <div className="nodrag space-y-2 text-xs flex-1 overflow-y-auto pr-0.5">
           <div>
-            <label className="text-[10px] text-slate-400">File Name</label>
+            <label className="text-[11px] text-slate-500 dark:text-slate-300">File Name</label>
             <input
               type="text"
               value={fileName}
               placeholder="e.g. DBMS_Notes.pdf"
               onChange={(e) => nodeData.onUpdate?.(id, { fileName: e.target.value }, true)}
-              className="w-full p-1 bg-slate-100 dark:bg-slate-800 rounded outline-none"
+              className="w-full p-1.5 bg-slate-100 dark:bg-slate-800 rounded outline-none text-xs"
             />
           </div>
           <div>
             <div className="flex items-center justify-between">
-              <label className="text-[10px] text-slate-400">Full File Path on PC</label>
+              <label className="text-[11px] text-slate-500 dark:text-slate-300">File Path</label>
               {electronApi?.selectFile && (
                 <button
                   type="button"
                   onClick={handlePickFile}
-                  className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold"
+                  className="text-[11px] text-indigo-500 dark:text-indigo-400 hover:underline font-semibold"
                 >
                   Browse PC...
                 </button>
@@ -217,17 +212,17 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               value={filePath}
               placeholder="C:/path/to/file.pdf"
               onChange={(e) => nodeData.onUpdate?.(id, { filePath: e.target.value }, true)}
-              className="w-full p-1 bg-slate-100 dark:bg-slate-800 rounded outline-none font-mono text-[10px]"
+              className="w-full p-1.5 bg-slate-100 dark:bg-slate-800 rounded outline-none font-mono text-[11px]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-slate-400">Type</label>
+            <label className="text-[11px] text-slate-500 dark:text-slate-300">Type</label>
             <select
               value={fileType}
               onChange={(e) =>
                 nodeData.onUpdate?.(id, { fileType: e.target.value as FileLinkData['fileType'] }, true)
               }
-              className="w-full p-1 bg-slate-100 dark:bg-slate-800 rounded outline-none"
+              className="w-full p-1.5 bg-slate-100 dark:bg-slate-800 rounded outline-none text-xs"
             >
               <option value="pdf">PDF Document (.pdf)</option>
               <option value="word">Word Document (.docx)</option>
@@ -237,47 +232,61 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </select>
           </div>
           <div>
-            <label className="text-[10px] text-slate-400">Note</label>
+            <label className="text-[11px] text-slate-500 dark:text-slate-300">Note</label>
             <input
               type="text"
               value={note}
               placeholder="Optional note..."
               onChange={(e) => nodeData.onUpdate?.(id, { note: e.target.value }, true)}
-              className="w-full p-1 bg-slate-100 dark:bg-slate-800 rounded outline-none"
+              className="w-full p-1.5 bg-slate-100 dark:bg-slate-800 rounded outline-none text-xs"
             />
           </div>
           <button
             type="button"
             onClick={() => setIsEditing(false)}
-            className="w-full py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-medium text-xs flex items-center justify-center gap-1"
+            className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium text-xs flex items-center justify-center gap-1"
           >
-            <Check className="w-3 h-3" /> Done
+            <Check className="w-3.5 h-3.5" /> Done
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-3 mb-3 flex-1 overflow-hidden">
-          {!thumbnailUrl && (
-            <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
-              {getFileIcon()}
+        <>
+          {/* 2. Thumbnail (16:9, object-contain, max-height 45% of card) or Fallback Icon */}
+          {!isMissing && thumbnailUrl ? (
+            <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
+              <img
+                src={thumbnailUrl}
+                alt={fileName || 'File thumbnail'}
+                className="w-full h-full object-contain block"
+              />
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
+                {getFileIcon('w-8 h-8')}
+              </div>
             </div>
           )}
-          <div className="overflow-hidden flex-1">
-            <h4 className="font-semibold text-xs truncate" title={fileName || 'Untitled File'}>
-              {fileName || 'Untitled File'}
-            </h4>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate" title={filePath}>
+
+          {/* 3. Path & Note */}
+          <div className="min-w-0 shrink-0">
+            <p
+              className="text-[11px] text-slate-500 dark:text-slate-300 font-mono truncate"
+              title={filePath || 'Click edit to set file path'}
+            >
               {filePath || 'Click edit to set file path'}
             </p>
             {note && (
-              <p className="text-[10px] text-slate-500 dark:text-slate-300 mt-1 truncate" title={note}>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate" title={note}>
                 {note}
               </p>
             )}
           </div>
-        </div>
+        </>
       )}
 
-      <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto">
+      {/* 4. Action Buttons INSIDE the card */}
+      <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto pt-1">
         {isMissing && electronApi?.selectFile ? (
           <button
             type="button"
@@ -291,7 +300,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           <button
             type="button"
             onClick={handleOpen}
-            className="flex-1 py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-400 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            className="flex-1 py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
