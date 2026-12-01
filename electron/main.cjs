@@ -1,8 +1,75 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 let mainWindow = null;
+let saveQueue = Promise.resolve();
+let lastBackupTime = 0;
+
+const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
+
+function getUserDataPaths() {
+  const userData = app.getPath('userData');
+  return {
+    userData,
+    workspacesFile: path.join(userData, 'workspaces.json'),
+    secretsFile: path.join(userData, 'secrets.json'),
+    thumbsDir: path.join(userData, 'thumbs'),
+    backupFile: (index) => path.join(userData, `workspaces.bak${index}.json`),
+  };
+}
+
+async function atomicWriteFile(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const tmpPath = `${targetPath}.tmp`;
+  await fs.promises.writeFile(tmpPath, content, 'utf8');
+  await fs.promises.rename(tmpPath, targetPath);
+}
+
+async function rotateBackupsIfDue(paths) {
+  try {
+    await fs.promises.access(paths.workspacesFile, fs.constants.F_OK);
+  } catch {
+    return;
+  }
+
+  if (lastBackupTime === 0) {
+    try {
+      const stat = await fs.promises.stat(paths.backupFile(1));
+      lastBackupTime = stat.mtimeMs;
+    } catch {
+      lastBackupTime = 0;
+    }
+  }
+
+  const now = Date.now();
+  if (now - lastBackupTime < BACKUP_INTERVAL_MS) {
+    return;
+  }
+
+  const bak1 = paths.backupFile(1);
+  const bak2 = paths.backupFile(2);
+  const bak3 = paths.backupFile(3);
+
+  try {
+    await fs.promises.access(bak2, fs.constants.F_OK);
+    await fs.promises.copyFile(bak2, bak3);
+  } catch {
+    // bak2 does not exist yet
+  }
+
+  try {
+    await fs.promises.access(bak1, fs.constants.F_OK);
+    await fs.promises.copyFile(bak1, bak2);
+  } catch {
+    // bak1 does not exist yet
+  }
+
+  await fs.promises.copyFile(paths.workspacesFile, bak1);
+  lastBackupTime = now;
+}
 
 function createWindow() {
   const iconPath = path.join(__dirname, 'icon.ico');
@@ -36,7 +103,7 @@ function createWindow() {
   });
 }
 
-// 1. Open local PC file directly in native application (Acrobat, MS Word, Notepad, etc.)
+// 1. Open local PC file directly in native application
 ipcMain.handle('open-file-path', async (_event, filePath) => {
   if (!filePath) return { success: false, error: 'No path provided' };
   try {
@@ -62,11 +129,12 @@ ipcMain.handle('select-file', async () => {
     title: 'Select a document to pin to UR_SPACE',
     properties: ['openFile'],
     filters: [
-      { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'zip'] },
+      { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp', 'zip'] },
       { name: 'PDF Files', extensions: ['pdf'] },
       { name: 'Word Documents', extensions: ['doc', 'docx'] },
-      { name: 'All Files', extensions: ['*'] }
-    ]
+      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
   });
 
   if (result.canceled || result.filePaths.length === 0) {
@@ -76,18 +144,144 @@ ipcMain.handle('select-file', async () => {
   const selectedPath = result.filePaths[0];
   const fileName = path.basename(selectedPath);
   const ext = path.extname(selectedPath).toLowerCase();
-  
+
   let fileType = 'generic';
   if (ext === '.pdf') fileType = 'pdf';
   else if (ext === '.doc' || ext === '.docx') fileType = 'word';
-  else if (['.c', '.cpp', '.java', '.py', '.js', '.ts', '.html', '.css'].includes(ext)) fileType = 'code';
-  else if (['.png', '.jpg', '.jpeg', '.svg', '.gif'].includes(ext)) fileType = 'image';
+  else if (['.c', '.cpp', '.java', '.py', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.json', '.sql', '.md'].includes(ext)) fileType = 'code';
+  else if (['.png', '.jpg', '.jpeg', '.svg', '.gif', '.webp', '.bmp', '.heic', '.avif'].includes(ext)) fileType = 'image';
 
   return {
     fileName,
     filePath: selectedPath,
-    fileType
+    fileType,
   };
+});
+
+// 4. File-based Workspace Store
+ipcMain.handle('store:load', async () => {
+  const paths = getUserDataPaths();
+  try {
+    const raw = await fs.promises.readFile(paths.workspacesFile, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('store:save', async (_event, payload) => {
+  const paths = getUserDataPaths();
+  const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+
+  saveQueue = saveQueue
+    .catch(() => undefined)
+    .then(async () => {
+      await rotateBackupsIfDue(paths);
+      await atomicWriteFile(paths.workspacesFile, serialized);
+    });
+
+  await saveQueue;
+  return true;
+});
+
+// 5. Encrypted Secret Store via Electron safeStorage
+ipcMain.handle('secret:set', async (_event, name, value) => {
+  if (!name || typeof name !== 'string') return false;
+  const paths = getUserDataPaths();
+  let secrets = {};
+  try {
+    const raw = await fs.promises.readFile(paths.secretsFile, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') secrets = parsed;
+  } catch {
+    secrets = {};
+  }
+
+  if (!value) {
+    delete secrets[name];
+  } else if (safeStorage.isEncryptionAvailable()) {
+    const encryptedBuf = safeStorage.encryptString(String(value));
+    secrets[name] = { encrypted: true, data: encryptedBuf.toString('base64') };
+  } else {
+    secrets[name] = { encrypted: false, data: Buffer.from(String(value), 'utf8').toString('base64') };
+  }
+
+  await atomicWriteFile(paths.secretsFile, JSON.stringify(secrets, null, 2));
+  return true;
+});
+
+ipcMain.handle('secret:get', async (_event, name) => {
+  if (!name || typeof name !== 'string') return null;
+  const paths = getUserDataPaths();
+  try {
+    const raw = await fs.promises.readFile(paths.secretsFile, 'utf8');
+    const secrets = JSON.parse(raw);
+    const entry = secrets?.[name];
+    if (!entry || typeof entry.data !== 'string') return null;
+
+    const buf = Buffer.from(entry.data, 'base64');
+    if (entry.encrypted) {
+      if (!safeStorage.isEncryptionAvailable()) return null;
+      return safeStorage.decryptString(buf);
+    }
+    return buf.toString('utf8');
+  } catch {
+    return null;
+  }
+});
+
+// 6. File Existence & Cached Native Thumbnails
+ipcMain.handle('file:exists', async (_event, filePath) => {
+  if (!filePath || typeof filePath !== 'string') return false;
+  try {
+    await fs.promises.access(filePath, fs.constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('file:thumbnail', async (_event, filePath) => {
+  if (!filePath || typeof filePath !== 'string') return null;
+  try {
+    const stat = await fs.promises.stat(filePath);
+    const hash = crypto
+      .createHash('sha256')
+      .update(`${filePath}|${stat.mtimeMs}`)
+      .digest('hex');
+
+    const paths = getUserDataPaths();
+    const cachedPngPath = path.join(paths.thumbsDir, `${hash}.png`);
+
+    try {
+      const cachedBuf = await fs.promises.readFile(cachedPngPath);
+      if (cachedBuf.length > 0) {
+        return `data:image/png;base64,${cachedBuf.toString('base64')}`;
+      }
+    } catch {
+      // Cache miss; generate below
+    }
+
+    const image = await nativeImage.createThumbnailFromPath(filePath, {
+      width: 256,
+      height: 256,
+    });
+    if (!image || image.isEmpty()) {
+      return null;
+    }
+
+    const pngBuf = image.toPNG();
+    if (!pngBuf || pngBuf.length === 0) {
+      return null;
+    }
+
+    await fs.promises.mkdir(paths.thumbsDir, { recursive: true });
+    await fs.promises.writeFile(cachedPngPath, pngBuf);
+
+    return `data:image/png;base64,${pngBuf.toString('base64')}`;
+  } catch {
+    return null;
+  }
 });
 
 app.whenReady().then(() => {

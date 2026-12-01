@@ -5,5 +5,11 @@ contextBridge.exposeInMainWorld('electron', {
   showItemInFolder: (filePath) => ipcRenderer.invoke('show-item-in-folder', filePath),
   selectFile: () => ipcRenderer.invoke('select-file'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  storeLoad: () => ipcRenderer.invoke('store:load'),
+  storeSave: (data) => ipcRenderer.invoke('store:save', data),
+  secretSet: (name, value) => ipcRenderer.invoke('secret:set', name, value),
+  secretGet: (name) => ipcRenderer.invoke('secret:get', name),
+  fileExists: (filePath) => ipcRenderer.invoke('file:exists', filePath),
+  fileThumbnail: (filePath) => ipcRenderer.invoke('file:thumbnail', filePath),
   isDesktop: true,
 });
