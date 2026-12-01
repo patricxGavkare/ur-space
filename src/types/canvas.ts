@@ -5,7 +5,8 @@ export type NodeType =
   | 'todo'
   | 'habit'
   | 'fileLink'
-  | 'groupZone';
+  | 'groupZone'
+  | 'sketch';
 
 export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
 
@@ -13,6 +14,7 @@ export interface NodeCallbacks {
   onDelete?: (id: string) => void;
   onUpdate?: (id: string, patch: Record<string, unknown>, recordHistory?: boolean) => void;
   onActivity?: (action: string, targetNodeId?: string) => void;
+  onEditSketch?: (id: string) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {
@@ -59,6 +61,20 @@ export interface GroupZoneData extends Record<string, unknown> {
   label: string;
   description?: string;
   color: string;
+}
+
+export interface SketchStroke {
+  color: string;
+  width: number;
+  points: [number, number][];
+}
+
+export interface SketchData extends Record<string, unknown> {
+  title: string;
+  strokes: SketchStroke[];
+  canvasW: number;
+  canvasH: number;
+  updatedAt?: string;
 }
 
 export interface ActivityLog {
