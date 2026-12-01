@@ -117,6 +117,7 @@ export function summarizeCanvasForPrompt(nodes: Node[]): string {
         };
       }
       if (n.type === 'journal') {
+        // Privacy: NEVER include journal answers, entry dates, or personal text in Gemini prompts.
         const counts = getJournalSummaryCounts();
         return {
           id: n.id,
