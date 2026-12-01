@@ -1,18 +1,20 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  ReactFlow, 
-  Background, 
-  Controls, 
-  MiniMap, 
-  useNodesState, 
-  useEdgesState, 
-  addEdge, 
-  type Connection, 
-  type Edge, 
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  MiniMap,
+  useNodesState,
+  useEdgesState,
+  addEdge,
+  type Connection,
+  type Edge,
   type Node,
+  type OnNodeDrag,
+  type OnNodesChange,
   BackgroundVariant,
   useReactFlow,
-  ReactFlowProvider
+  ReactFlowProvider,
 } from '@xyflow/react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 
@@ -24,179 +26,191 @@ import { FileLinkNode } from './components/nodes/FileLinkNode';
 import { GroupZoneNode } from './components/nodes/GroupZoneNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
-import type { NodeType, ActivityLog } from './types/canvas';
+import type {
+  ActivityLog,
+  CanvasSnapshot,
+  FileLinkData,
+  NodeType,
+  WorkspaceStore,
+} from './types/canvas';
+import {
+  createWorkspace,
+  exportWorkspaceStoreJson,
+  loadThemePreference,
+  loadWorkspaceStore,
+  parseImportedWorkspaceStore,
+  saveThemePreference,
+  saveWorkspaceStore,
+} from './services/storage';
+import { generateWorkspacePlan } from './services/gemini';
+import {
+  applyZoneContainment,
+  autoArrangeNodes,
+  buildNodesFromPlan,
+  findOpenCanvasOrigin,
+  getAbsolutePosition,
+  getNodeDimensions,
+  sortZonesFirst,
+} from './utils/canvasLayout';
 
-const STORAGE_KEY_NODES = 'ur_space_nodes_v2';
-const STORAGE_KEY_EDGES = 'ur_space_edges_v2';
-const STORAGE_KEY_LOGS = 'ur_space_logs_v1';
-const STORAGE_KEY_THEME = 'ur_space_dark_mode';
+function cloneSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
+  return {
+    nodes: nodes.map((n) => ({
+      ...n,
+      position: { ...n.position },
+      style: n.style ? { ...n.style } : undefined,
+      data: JSON.parse(JSON.stringify(n.data ?? {})),
+    })),
+    edges: edges.map((e) => ({ ...e })),
+  };
+}
 
-const loadSavedNodes = (): Node[] => {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY_NODES);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to load saved nodes', e);
-  }
-  return initialDefaultNodes;
-};
+function stripCallbacksFromNodes(nodes: Node[]): Node[] {
+  return nodes.map((n) => {
+    const data = { ...(n.data as Record<string, unknown>) };
+    delete data.onDelete;
+    delete data.onUpdate;
+    delete data.onActivity;
+    return { ...n, data };
+  });
+}
 
-const loadSavedEdges = (): Edge[] => {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY_EDGES);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch (e) {
-    console.warn('Failed to load saved edges', e);
-  }
-  return [];
-};
-
-const initialDefaultNodes: Node[] = [
-  {
-    id: 'zone-2nd-year',
-    type: 'groupZone',
-    position: { x: 50, y: 100 },
-    data: { label: '2nd Year', color: '#6366f1' },
-    style: { zIndex: -1, width: 600, height: 420 }
-  },
-  {
-    id: 'sticky-notes',
-    type: 'sticky',
-    position: { x: 80, y: 180 },
-    data: {
-      title: 'Operating Systems Formulas',
-      content: 'CPU Scheduling:\n• Round Robin (Time quantum = 2ms)\n• Shortest Job First\n• Banker\'s Algorithm for Deadlock',
-      color: 'yellow'
-    }
-  },
-  {
-    id: 'todo-list',
-    type: 'todo',
-    position: { x: 380, y: 180 },
-    data: {
-      title: 'Semester 4 To-Dos',
-      items: [
-        { id: '1', text: 'Submit Computer Networks Lab', completed: true },
-        { id: '2', text: 'Prepare presentation for DBMS project', completed: false },
-        { id: '3', text: 'Download past year exam papers', completed: false },
-      ]
-    }
-  },
-  {
-    id: 'file-pdf-1',
-    type: 'fileLink',
-    position: { x: 80, y: 440 },
-    data: {
-      fileName: 'Database_Normalization.pdf',
-      filePath: 'D:/College/2nd_Year/DBMS/Normalization.pdf',
-      fileType: 'pdf'
-    }
-  },
-  {
-    id: 'habit-tracker',
-    type: 'habit',
-    position: { x: 740, y: 120 },
-    data: {
-      title: 'Personal Habit Tracker',
-      habits: [
-        { id: 'h1', name: 'DSA / LeetCode (2 Qs)', days: {}, streak: 3 },
-        { id: 'h2', name: 'Exercise / Gym (45m)', days: {}, streak: 2 },
-        { id: 'h3', name: 'Read Book / Tech Paper', days: {}, streak: 1 }
-      ]
-    }
-  }
-];
+function mergeActiveCanvasIntoStore(
+  baseStore: WorkspaceStore,
+  activeNodes: Node[],
+  activeEdges: Edge[]
+): WorkspaceStore {
+  const cleanedNodes = stripCallbacksFromNodes(activeNodes);
+  return {
+    ...baseStore,
+    workspaces: baseStore.workspaces.map((ws) =>
+      ws.id === baseStore.activeWorkspaceId
+        ? {
+            ...ws,
+            nodes: cleanedNodes,
+            edges: activeEdges,
+            updatedAt: new Date().toISOString(),
+          }
+        : ws
+    ),
+  };
+}
 
 function CanvasApp() {
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_THEME);
-    return saved !== null ? JSON.parse(saved) : true;
-  });
-
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_LOGS);
-    return saved ? JSON.parse(saved) : [
-      { id: 'init', timestamp: 'Initial setup', action: 'Welcome to UR_SPACE workspace!' }
-    ];
-  });
-
+  const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
+  const [store, setStore] = useState<WorkspaceStore>(() => loadWorkspaceStore());
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
-
-  // React Flow setup with auto-restore from disk
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(loadSavedNodes());
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(loadSavedEdges());
-  const { setCenter } = useReactFlow();
-
-  // Auto-save nodes to localStorage whenever moved, edited, or added
-  useEffect(() => {
-    if (nodes.length > 0) {
-      localStorage.setItem(STORAGE_KEY_NODES, JSON.stringify(nodes));
-    }
-  }, [nodes]);
-
-  // Auto-save edges to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_EDGES, JSON.stringify(edges));
-  }, [edges]);
-
-  // Undo / Redo History Stacks
-  const [past, setPast] = useState<Node[][]>([]);
-  const [future, setFuture] = useState<Node[][]>([]);
-
-  // Delete Confirmation State
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  // Push history snapshot before mutating
-  const pushSnapshot = useCallback((currentNodes: Node[]) => {
-    setPast(prev => [...prev.slice(-30), currentNodes]);
+  const activeWorkspace = useMemo(
+    () => store.workspaces.find((w) => w.id === store.activeWorkspaceId) || store.workspaces[0],
+    [store]
+  );
+
+  const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>(activeWorkspace.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(activeWorkspace.edges);
+  const { setCenter, fitView, screenToFlowPosition } = useReactFlow();
+
+  // History stacks (full { nodes, edges } snapshots)
+  const [past, setPast] = useState<CanvasSnapshot[]>([]);
+  const [future, setFuture] = useState<CanvasSnapshot[]>([]);
+
+  // Refs synced in effects for stable event callbacks
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  const storeRef = useRef(store);
+
+  const dragSnapshotRef = useRef<CanvasSnapshot | null>(null);
+  const resizeSnapshotRef = useRef<CanvasSnapshot | null>(null);
+  const editSnapshotTimerRef = useRef<number | null>(null);
+  const pendingEditSnapshotRef = useRef<CanvasSnapshot | null>(null);
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+    edgesRef.current = edges;
+    storeRef.current = store;
+    const synced = mergeActiveCanvasIntoStore(store, nodes, edges);
+    saveWorkspaceStore(synced);
+  }, [nodes, edges, store]);
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    saveThemePreference(darkMode);
+  }, [darkMode]);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === message ? null : curr));
+    }, 3000);
+  }, []);
+
+  const pushSnapshot = useCallback((snapshot?: CanvasSnapshot) => {
+    const snap = snapshot ?? cloneSnapshot(nodesRef.current, edgesRef.current);
+    setPast((prev) => [...prev.slice(-39), snap]);
     setFuture([]);
   }, []);
 
-  // Undo handler (Ctrl+Z)
+  const flushPendingEditSnapshot = useCallback(() => {
+    if (editSnapshotTimerRef.current !== null) {
+      window.clearTimeout(editSnapshotTimerRef.current);
+      editSnapshotTimerRef.current = null;
+    }
+    if (pendingEditSnapshotRef.current) {
+      pushSnapshot(pendingEditSnapshotRef.current);
+      pendingEditSnapshotRef.current = null;
+    }
+  }, [pushSnapshot]);
+
   const handleUndo = useCallback(() => {
-    if (past.length === 0) return;
-    const previous = past[past.length - 1];
-    const newPast = past.slice(0, past.length - 1);
-    setFuture(prevFuture => [nodes, ...prevFuture]);
-    setNodes(previous);
-    setPast(newPast);
-  }, [past, nodes, setNodes]);
+    flushPendingEditSnapshot();
+    setPast((prevPast) => {
+      if (prevPast.length === 0) return prevPast;
+      const previous = prevPast[prevPast.length - 1];
+      const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
+      setFuture((prevFuture) => [currentSnap, ...prevFuture]);
+      setNodes(previous.nodes);
+      setEdges(previous.edges);
+      return prevPast.slice(0, prevPast.length - 1);
+    });
+  }, [flushPendingEditSnapshot, setNodes, setEdges]);
 
-  // Redo handler (Ctrl+Y)
   const handleRedo = useCallback(() => {
-    if (future.length === 0) return;
-    const next = future[0];
-    const newFuture = future.slice(1);
-    setPast(prevPast => [...prevPast, nodes]);
-    setNodes(next);
-    setFuture(newFuture);
-  }, [future, nodes, setNodes]);
+    flushPendingEditSnapshot();
+    setFuture((prevFuture) => {
+      if (prevFuture.length === 0) return prevFuture;
+      const next = prevFuture[0];
+      const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
+      setPast((prevPast) => [...prevPast, currentSnap]);
+      setNodes(next.nodes);
+      setEdges(next.edges);
+      return prevFuture.slice(1);
+    });
+  }, [flushPendingEditSnapshot, setNodes, setEdges]);
 
-  // Global Keyboard Shortcuts (Ctrl+Z and Ctrl+Y)
+  // Global Keyboard Shortcuts (Ctrl+Z / Ctrl+Y)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if user is typing inside an input or textarea
-      const target = e.target as HTMLElement;
-      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable
+      ) {
         return;
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
@@ -207,247 +221,492 @@ function CanvasApp() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleUndo, handleRedo]);
 
-  // Dark mode effect on <html>
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    localStorage.setItem(STORAGE_KEY_THEME, JSON.stringify(darkMode));
-  }, [darkMode]);
-
-  // Log activity helper
-  const logActivity = useCallback((action: string) => {
+  const logActivity = useCallback((action: string, targetNodeId?: string) => {
     const newLog: ActivityLog = {
-      id: Date.now().toString(),
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      action
+      action,
+      targetNodeId,
     };
-    setActivityLogs(prev => {
-      const updated = [...prev, newLog];
-      localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updated));
-      return updated;
-    });
+
+    setStore((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((ws) =>
+        ws.id === prev.activeWorkspaceId
+          ? { ...ws, activityLogs: [...ws.activityLogs.slice(-99), newLog] }
+          : ws
+      ),
+    }));
   }, []);
 
-  // Request Delete with Confirmation Modal
   const requestDeleteNode = useCallback((nodeId: string) => {
-    const target = nodes.find(n => n.id === nodeId);
-    if (target) {
-      setNodeToDelete(target);
-    }
-  }, [nodes]);
+    const target = nodesRef.current.find((n) => n.id === nodeId);
+    if (target) setNodeToDelete(target);
+  }, []);
 
-  // Confirm Delete
   const confirmDelete = useCallback(() => {
     if (!nodeToDelete) return;
-    pushSnapshot(nodes);
-    setNodes(nds => nds.filter(n => n.id !== nodeToDelete.id));
+    flushPendingEditSnapshot();
+    pushSnapshot();
+
+    const deletedId = nodeToDelete.id;
     const d = nodeToDelete.data as Record<string, unknown>;
     const label = String(d.title || d.label || d.fileName || 'card');
-    logActivity(`Deleted card: "${label}" (Press Ctrl+Z to undo)`);
+
+    setNodes((nds) => {
+      const nodeMap = new Map(nds.map((n) => [n.id, n]));
+      return nds
+        .filter((n) => n.id !== deletedId)
+        .map((n) => {
+          if (n.parentId === deletedId) {
+            const abs = getAbsolutePosition(n, nodeMap);
+            const { parentId: _removed, ...rest } = n;
+            return { ...rest, position: abs };
+          }
+          return n;
+        });
+    });
+
+    setEdges((eds) => eds.filter((e) => e.source !== deletedId && e.target !== deletedId));
+    logActivity(`Deleted "${label}"`);
     setNodeToDelete(null);
-  }, [nodeToDelete, nodes, pushSnapshot, setNodes, logActivity]);
+  }, [nodeToDelete, flushPendingEditSnapshot, pushSnapshot, setNodes, setEdges, logActivity]);
 
-  // Cancel Delete
-  const cancelDelete = useCallback(() => {
-    setNodeToDelete(null);
-  }, []);
-
-  // Node data update handler
-  const handleUpdateNode = useCallback((nodeId: string, patch: Record<string, unknown>) => {
-    setNodes(nds => nds.map(n => {
-      if (n.id === nodeId) {
-        return {
-          ...n,
-          data: { ...n.data, ...patch }
-        };
+  const handleUpdateNode = useCallback(
+    (nodeId: string, patch: Record<string, unknown>, recordHistory = true) => {
+      if (recordHistory) {
+        if (!pendingEditSnapshotRef.current) {
+          pendingEditSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
+        }
+        if (editSnapshotTimerRef.current !== null) {
+          window.clearTimeout(editSnapshotTimerRef.current);
+        }
+        editSnapshotTimerRef.current = window.setTimeout(() => {
+          if (pendingEditSnapshotRef.current) {
+            pushSnapshot(pendingEditSnapshotRef.current);
+            pendingEditSnapshotRef.current = null;
+          }
+          editSnapshotTimerRef.current = null;
+        }, 700);
       }
-      return n;
-    }));
-  }, [setNodes]);
 
-  // Register node types with callbacks
-  const nodeTypes = useMemo(() => ({
-    sticky: (props: any) => (
-      <StickyNoteNode 
-        {...props} 
-        data={{ ...props.data, onDelete: requestDeleteNode, onUpdate: handleUpdateNode, onActivity: logActivity }} 
-      />
-    ),
-    todo: (props: any) => (
-      <TodoListNode 
-        {...props} 
-        data={{ ...props.data, onDelete: requestDeleteNode, onUpdate: handleUpdateNode, onActivity: logActivity }} 
-      />
-    ),
-    habit: (props: any) => (
-      <HabitTrackerNode 
-        {...props} 
-        data={{ ...props.data, onDelete: requestDeleteNode, onUpdate: handleUpdateNode, onActivity: logActivity }} 
-      />
-    ),
-    fileLink: (props: any) => (
-      <FileLinkNode 
-        {...props} 
-        data={{ ...props.data, onDelete: requestDeleteNode, onUpdate: handleUpdateNode, onActivity: logActivity }} 
-      />
-    ),
-    groupZone: (props: any) => (
-      <GroupZoneNode 
-        {...props} 
-        data={{ ...props.data, onDelete: requestDeleteNode, onUpdate: handleUpdateNode }} 
-      />
-    ),
-  }), [requestDeleteNode, handleUpdateNode, logActivity]);
-
-  // Handle adding new node
-  const handleAddNode = (type: NodeType) => {
-    pushSnapshot(nodes);
-    const id = `${type}-${Date.now()}`;
-    const offset = Math.floor(Math.random() * 100);
-    const position = { x: 250 + offset, y: 200 + offset };
-
-    let newNode: Node;
-
-    switch (type) {
-      case 'sticky':
-        newNode = {
-          id,
-          type: 'sticky',
-          position,
-          data: { title: 'Quick Note', content: '', color: 'yellow' }
-        };
-        logActivity('Added new Sticky Note');
-        break;
-      case 'todo':
-        newNode = {
-          id,
-          type: 'todo',
-          position,
-          data: { title: 'New Task List', items: [{ id: '1', text: 'First task', completed: false }] }
-        };
-        logActivity('Added new To-Do List');
-        break;
-      case 'habit':
-        newNode = {
-          id,
-          type: 'habit',
-          position,
-          data: { title: 'Habit Tracker', habits: [{ id: '1', name: 'New Daily Habit', days: {}, streak: 0 }] }
-        };
-        logActivity('Added new Habit Tracker');
-        break;
-      case 'fileLink':
-        newNode = {
-          id,
-          type: 'fileLink',
-          position,
-          data: { fileName: 'NewDocument.pdf', filePath: 'C:/Users/Documents/NewDocument.pdf', fileType: 'pdf' }
-        };
-        logActivity('Added new File Link shortcut');
-        break;
-      case 'groupZone':
-        newNode = {
-          id,
-          type: 'groupZone',
-          position,
-          data: { label: 'New College Zone', color: '#6366f1' },
-          style: { zIndex: -1, width: 500, height: 400 }
-        };
-        logActivity('Created new College/Semester Zone');
-        break;
-      default:
-        return;
-    }
-
-    setNodes(nds => [...nds, newNode]);
-  };
-
-  // Auto-Generating Exam Workspace via Gemini / AI
-  const handleAutoGenerateBoard = useCallback((_topic: string) => {
-    pushSnapshot(nodes);
-    const startX = 1350;
-    const startY = 100;
-    
-    const newZone: Node = {
-      id: `zone-exam-${Date.now()}`,
-      type: 'groupZone',
-      position: { x: startX, y: startY },
-      data: { label: 'Exam Prep Sprint (Unit 1 to 4)', color: '#8b5cf6' },
-      style: { zIndex: -1, width: 640, height: 500 }
-    };
-
-    const newSticky: Node = {
-      id: `sticky-exam-${Date.now()}`,
-      type: 'sticky',
-      position: { x: startX + 30, y: startY + 60 },
-      data: {
-        title: 'High Priority Topics',
-        content: '• Dynamic Programming (0/1 Knapsack)\n• Graph Traversal (BFS & DFS)\n• Dijkstra\'s Algorithm\n• B-Trees & Indexing',
-        color: 'purple'
-      }
-    };
-
-    const newTodo: Node = {
-      id: `todo-exam-${Date.now()}`,
-      type: 'todo',
-      position: { x: startX + 330, y: startY + 60 },
-      data: {
-        title: 'Exam Sprint Checklist',
-        items: [
-          { id: '1', text: 'Solve past 3 years university question papers', completed: false },
-          { id: '2', text: 'Complete Lab Experiment writeups', completed: true },
-          { id: '3', text: 'Revise formulas flashcards', completed: false },
-        ]
-      }
-    };
-
-    const newHabit: Node = {
-      id: `habit-exam-${Date.now()}`,
-      type: 'habit',
-      position: { x: startX + 30, y: startY + 290 },
-      data: {
-        title: 'Sprint Habits (2 Weeks)',
-        habits: [
-          { id: 'h1', name: 'Deep Work (2hr Pomodoro)', days: {}, streak: 1 },
-          { id: 'h2', name: 'Solve 2 Hard LeetCode Problems', days: {}, streak: 0 },
-        ]
-      }
-    };
-
-    setNodes(nds => [...nds, newZone, newSticky, newTodo, newHabit]);
-    logActivity('AI generated "Exam Prep Sprint" workspace on canvas');
-
-    setTimeout(() => {
-      setCenter(startX + 300, startY + 240, { zoom: 0.9, duration: 900 });
-    }, 100);
-  }, [nodes, pushSnapshot, setNodes, logActivity, setCenter]);
-
-  // Connect edges
-  const onConnect = useCallback(
-    (params: Connection | Edge) => setEdges((eds) => addEdge(params, eds)),
-    [setEdges]
+      setNodes((nds) =>
+        nds.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  ...patch,
+                  updatedAt: new Date().toISOString(),
+                },
+              }
+            : n
+        )
+      );
+    },
+    [pushSnapshot, setNodes]
   );
 
-  // Navigate to node via AI request
-  const handleNavigateToNode = (nodeId: string) => {
-    const target = nodes.find(n => n.id === nodeId);
-    if (target) {
-      setCenter(target.position.x + 120, target.position.y + 100, {
-        zoom: 1.2,
-        duration: 800
+  // nodeTypes memoized cleanly with stable callbacks so nodes never remount while typing
+  const nodeTypes = useMemo(
+    () => ({
+      sticky: (props: React.ComponentProps<typeof StickyNoteNode>) => (
+        <StickyNoteNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+          }}
+        />
+      ),
+      todo: (props: React.ComponentProps<typeof TodoListNode>) => (
+        <TodoListNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+          }}
+        />
+      ),
+      habit: (props: React.ComponentProps<typeof HabitTrackerNode>) => (
+        <HabitTrackerNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+          }}
+        />
+      ),
+      fileLink: (props: React.ComponentProps<typeof FileLinkNode>) => (
+        <FileLinkNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+          }}
+        />
+      ),
+      groupZone: (props: React.ComponentProps<typeof GroupZoneNode>) => (
+        <GroupZoneNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+          }}
+        />
+      ),
+    }),
+    [requestDeleteNode, handleUpdateNode, logActivity]
+  );
+
+  const onNodesChange: OnNodesChange<Node> = useCallback(
+    (changes) => {
+      const dimensionChanges = changes.getByType('dimensions');
+      for (const change of dimensionChanges) {
+        if (change.resizing === true && !resizeSnapshotRef.current) {
+          resizeSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
+        } else if (change.resizing === false && resizeSnapshotRef.current) {
+          pushSnapshot(resizeSnapshotRef.current);
+          resizeSnapshotRef.current = null;
+        }
+      }
+      onNodesChangeBase(changes);
+    },
+    [onNodesChangeBase, pushSnapshot]
+  );
+
+  const onNodeDragStart: OnNodeDrag<Node> = useCallback(() => {
+    flushPendingEditSnapshot();
+    dragSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
+  }, [flushPendingEditSnapshot]);
+
+  const onNodeDragStop: OnNodeDrag<Node> = useCallback(
+    (_event, node) => {
+      if (dragSnapshotRef.current) {
+        pushSnapshot(dragSnapshotRef.current);
+        dragSnapshotRef.current = null;
+      }
+      setNodes((nds) => applyZoneContainment(nds, node.id));
+    },
+    [pushSnapshot, setNodes]
+  );
+
+  // Add new card centered in current viewport
+  const handleAddNode = useCallback(
+    async (type: NodeType) => {
+      flushPendingEditSnapshot();
+      const center = screenToFlowPosition({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
       });
-    }
-  };
+      const jitter = () => Math.round((Math.random() - 0.5) * 30);
+      const id = `${type}-${Date.now()}`;
+
+      let newNode: Node;
+
+      switch (type) {
+        case 'sticky':
+          newNode = {
+            id,
+            type: 'sticky',
+            position: {
+              x: Math.round(center.x - 128 + jitter()),
+              y: Math.round(center.y - 105 + jitter()),
+            },
+            style: { width: 256, height: 210 },
+            data: { title: 'Note', content: '', color: 'yellow' },
+          };
+          logActivity('Added Sticky Note', id);
+          break;
+        case 'todo':
+          newNode = {
+            id,
+            type: 'todo',
+            position: {
+              x: Math.round(center.x - 144 + jitter()),
+              y: Math.round(center.y - 135 + jitter()),
+            },
+            style: { width: 288, height: 270 },
+            data: { title: 'Checklist', items: [] },
+          };
+          logActivity('Added To-Do List', id);
+          break;
+        case 'habit':
+          newNode = {
+            id,
+            type: 'habit',
+            position: {
+              x: Math.round(center.x - 170 + jitter()),
+              y: Math.round(center.y - 125 + jitter()),
+            },
+            style: { width: 340, height: 250 },
+            data: { title: 'Habit Tracker', habits: [] },
+          };
+          logActivity('Added Habit Tracker', id);
+          break;
+        case 'fileLink': {
+          const electronApi = (
+            window as unknown as {
+              electron?: {
+                selectFile?: () => Promise<{
+                  fileName: string;
+                  filePath: string;
+                  fileType: FileLinkData['fileType'];
+                } | null>;
+              };
+            }
+          ).electron;
+
+          let fileData: FileLinkData = { fileName: '', filePath: '', fileType: 'pdf' };
+          if (electronApi?.selectFile) {
+            const picked = await electronApi.selectFile();
+            if (!picked) return;
+            fileData = picked;
+          }
+
+          newNode = {
+            id,
+            type: 'fileLink',
+            position: {
+              x: Math.round(center.x - 130 + jitter()),
+              y: Math.round(center.y - 85 + jitter()),
+            },
+            style: { width: 260, height: 170 },
+            data: fileData,
+          };
+          logActivity(
+            fileData.fileName ? `Pinned file "${fileData.fileName}"` : 'Added File Link card',
+            id
+          );
+          break;
+        }
+        case 'groupZone':
+          newNode = {
+            id,
+            type: 'groupZone',
+            position: { x: Math.round(center.x - 300), y: Math.round(center.y - 210) },
+            data: { label: 'New Zone', color: '#6366f1' },
+            style: { zIndex: -1, width: 600, height: 420 },
+          };
+          logActivity('Created Group Zone', id);
+          break;
+        default:
+          return;
+      }
+
+      pushSnapshot();
+      setNodes((nds) => {
+        const next = sortZonesFirst([...nds, newNode]);
+        return newNode.type === 'groupZone' ? next : applyZoneContainment(next, newNode.id);
+      });
+    },
+    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity]
+  );
+
+  // Dynamic AI Workspace Generation
+  const handleGenerateWorkspaceFromPrompt = useCallback(
+    async (prompt: string, apiKey: string) => {
+      flushPendingEditSnapshot();
+      const { plan, usedGemini } = await generateWorkspacePlan(prompt, nodesRef.current, apiKey);
+      const origin = findOpenCanvasOrigin(nodesRef.current);
+      const generatedNodes = buildNodesFromPlan(plan, origin);
+
+      pushSnapshot();
+      setNodes((nds) => sortZonesFirst([...nds, ...generatedNodes]));
+      logActivity(`Generated "${plan.zoneTitle}" workspace${usedGemini ? ' via Gemini' : ''}`);
+
+      window.setTimeout(() => {
+        setCenter(origin.x + 330, origin.y + 270, { zoom: 0.85, duration: 850 });
+      }, 100);
+
+      return { zoneTitle: plan.zoneTitle, usedGemini };
+    },
+    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, setCenter]
+  );
+
+  const handleAutoArrange = useCallback(() => {
+    flushPendingEditSnapshot();
+    pushSnapshot();
+    setNodes((nds) => autoArrangeNodes(nds));
+    logActivity('Auto-arranged workspace layout');
+    window.setTimeout(() => fitView({ duration: 600, padding: 0.15 }), 80);
+  }, [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, fitView]);
+
+  const onConnect = useCallback(
+    (params: Connection | Edge) => {
+      pushSnapshot();
+      setEdges((eds) => addEdge(params, eds));
+    },
+    [pushSnapshot, setEdges]
+  );
+
+  const handleNavigateToNode = useCallback(
+    (nodeId: string) => {
+      const nodeMap = new Map(nodesRef.current.map((n) => [n.id, n]));
+      const target = nodeMap.get(nodeId);
+      if (!target) return;
+      const abs = getAbsolutePosition(target, nodeMap);
+      const size = getNodeDimensions(target);
+      setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
+        zoom: 1.15,
+        duration: 750,
+      });
+    },
+    [setCenter]
+  );
+
+  // Workspace Switcher handlers (always snapshot current canvas into store before switching)
+  const handleSelectWorkspace = useCallback(
+    (workspaceId: string) => {
+      if (workspaceId === storeRef.current.activeWorkspaceId) return;
+      flushPendingEditSnapshot();
+      const synced = mergeActiveCanvasIntoStore(
+        storeRef.current,
+        nodesRef.current,
+        edgesRef.current
+      );
+      const target = synced.workspaces.find((w) => w.id === workspaceId);
+      if (!target) return;
+
+      const nextStore = { ...synced, activeWorkspaceId: workspaceId };
+      setStore(nextStore);
+      setNodes(target.nodes);
+      setEdges(target.edges);
+      setPast([]);
+      setFuture([]);
+      window.setTimeout(() => fitView({ duration: 400, padding: 0.15 }), 60);
+    },
+    [flushPendingEditSnapshot, setNodes, setEdges, fitView]
+  );
+
+  const handleCreateWorkspace = useCallback(
+    (name: string, withStarter: boolean) => {
+      flushPendingEditSnapshot();
+      const synced = mergeActiveCanvasIntoStore(
+        storeRef.current,
+        nodesRef.current,
+        edgesRef.current
+      );
+      const created = createWorkspace(name, withStarter);
+      const nextStore: WorkspaceStore = {
+        activeWorkspaceId: created.id,
+        workspaces: [...synced.workspaces, created],
+      };
+      setStore(nextStore);
+      setNodes(created.nodes);
+      setEdges(created.edges);
+      setPast([]);
+      setFuture([]);
+      showToast(`Created workspace "${created.name}"`);
+    },
+    [flushPendingEditSnapshot, setNodes, setEdges, showToast]
+  );
+
+  const handleRenameWorkspace = useCallback((id: string, name: string) => {
+    setStore((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((w) =>
+        w.id === id ? { ...w, name, updatedAt: new Date().toISOString() } : w
+      ),
+    }));
+  }, []);
+
+  const handleDeleteWorkspace = useCallback(
+    (id: string) => {
+      const synced = mergeActiveCanvasIntoStore(
+        storeRef.current,
+        nodesRef.current,
+        edgesRef.current
+      );
+      if (synced.workspaces.length <= 1) return;
+
+      const remaining = synced.workspaces.filter((w) => w.id !== id);
+      const nextActive =
+        synced.activeWorkspaceId === id
+          ? remaining[0]
+          : remaining.find((w) => w.id === synced.activeWorkspaceId) || remaining[0];
+
+      setStore({
+        activeWorkspaceId: nextActive.id,
+        workspaces: remaining,
+      });
+
+      if (synced.activeWorkspaceId === id) {
+        setNodes(nextActive.nodes);
+        setEdges(nextActive.edges);
+        setPast([]);
+        setFuture([]);
+      }
+      showToast('Deleted workspace');
+    },
+    [setNodes, setEdges, showToast]
+  );
+
+  const handleExportBackup = useCallback(() => {
+    const synced = mergeActiveCanvasIntoStore(
+      storeRef.current,
+      nodesRef.current,
+      edgesRef.current
+    );
+    const json = exportWorkspaceStoreJson(synced);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ur-space-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported workspace backup (.json)');
+  }, [showToast]);
+
+  const handleImportBackup = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const imported = parseImportedWorkspaceStore(String(reader.result || ''));
+          saveWorkspaceStore(imported);
+          setStore(imported);
+          const nextActive =
+            imported.workspaces.find((w) => w.id === imported.activeWorkspaceId) ||
+            imported.workspaces[0];
+          setNodes(nextActive.nodes);
+          setEdges(nextActive.edges);
+          setPast([]);
+          setFuture([]);
+          showToast(`Imported ${imported.workspaces.length} workspace(s)`);
+          window.setTimeout(() => fitView({ duration: 400, padding: 0.15 }), 60);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Invalid backup file';
+          showToast(msg);
+        }
+      };
+      reader.readAsText(file);
+    },
+    [setNodes, setEdges, showToast, fitView]
+  );
+
+  const displayStore = useMemo(
+    () => mergeActiveCanvasIntoStore(store, nodes, edges),
+    [store, nodes, edges]
+  );
 
   return (
     <div className="w-full h-full relative bg-slate-50 dark:bg-slate-950 select-none">
-      {/* Top Header Bar with Undo / Redo */}
       <TopBar
         darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode(!darkMode)}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
         onAddNode={handleAddNode}
         onOpenWhiteboard={() => setIsWhiteboardOpen(true)}
         canUndo={past.length > 0}
@@ -455,16 +714,26 @@ function CanvasApp() {
         onUndo={handleUndo}
         onRedo={handleRedo}
         isAiOpen={isAiOpen}
-        onToggleAi={() => setIsAiOpen(!isAiOpen)}
+        onToggleAi={() => setIsAiOpen((o) => !o)}
+        workspaces={displayStore.workspaces}
+        activeWorkspaceId={displayStore.activeWorkspaceId}
+        onSelectWorkspace={handleSelectWorkspace}
+        onCreateWorkspace={handleCreateWorkspace}
+        onRenameWorkspace={handleRenameWorkspace}
+        onDeleteWorkspace={handleDeleteWorkspace}
+        onAutoArrange={handleAutoArrange}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
       />
 
-      {/* Main Infinite Canvas */}
       <ReactFlow
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDragStop={onNodeDragStop}
         nodeTypes={nodeTypes}
         fitView
         minZoom={0.2}
@@ -472,17 +741,17 @@ function CanvasApp() {
         defaultEdgeOptions={{ animated: true }}
         proOptions={{ hideAttribution: true }}
       >
-        <Background 
-          variant={BackgroundVariant.Dots} 
-          gap={20} 
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={20}
           size={1.5}
-          color={darkMode ? '#334155' : '#cbd5e1'} 
+          color={darkMode ? '#334155' : '#cbd5e1'}
         />
-        <Controls 
+        <Controls
           position="bottom-left"
-          className="!bg-white/90 dark:!bg-slate-900/90 !border-slate-200 dark:!border-slate-800 !rounded-xl !shadow-lg" 
+          className="!bg-white/90 dark:!bg-slate-900/90 !border-slate-200 dark:!border-slate-800 !rounded-xl !shadow-lg"
         />
-        <MiniMap 
+        <MiniMap
           position="bottom-left"
           className="!bottom-16 !left-4 !bg-white/90 dark:!bg-slate-900/90 !border-slate-200 dark:!border-slate-800 !rounded-2xl !shadow-xl !w-44 !h-32"
           nodeColor={darkMode ? '#475569' : '#94a3b8'}
@@ -490,9 +759,14 @@ function CanvasApp() {
         />
       </ReactFlow>
 
-      {/* Delete Confirmation Modal */}
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-2xl">
+          {toast}
+        </div>
+      )}
+
       {nodeToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-sm w-full text-slate-800 dark:text-slate-100">
             <div className="flex items-start gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
@@ -501,19 +775,23 @@ function CanvasApp() {
               <div>
                 <h3 className="font-bold text-sm">Delete this card?</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Are you sure you want to delete this card? You can always press <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border font-mono text-[10px]">Ctrl+Z</kbd> to restore it.
+                  {nodeToDelete.type === 'groupZone'
+                    ? 'The zone will be removed, while any cards inside it will stay safely on your canvas.'
+                    : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
                 </p>
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <button 
-                onClick={cancelDelete} 
+              <button
+                type="button"
+                onClick={() => setNodeToDelete(null)}
                 className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
                 Cancel
               </button>
-              <button 
-                onClick={confirmDelete} 
+              <button
+                type="button"
+                onClick={confirmDelete}
                 className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -524,18 +802,17 @@ function CanvasApp() {
         </div>
       )}
 
-      {/* Excalidraw Whiteboard Modal */}
       <WhiteboardModal
         isOpen={isWhiteboardOpen}
         onClose={() => setIsWhiteboardOpen(false)}
       />
 
-      {/* AI Assistant Chatbot */}
       <AiAssistant
         nodes={nodes}
-        activityLogs={activityLogs}
+        activityLogs={activeWorkspace.activityLogs}
         onNavigateToNode={handleNavigateToNode}
-        onAutoGenerateBoard={handleAutoGenerateBoard}
+        onGenerateWorkspaceFromPrompt={handleGenerateWorkspaceFromPrompt}
+        onAutoArrange={handleAutoArrange}
         isOpen={isAiOpen}
         onClose={() => setIsAiOpen(false)}
       />

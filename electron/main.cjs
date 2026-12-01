@@ -1,9 +1,11 @@
 const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const fs = require('fs');
 const path = require('path');
 
 let mainWindow = null;
 
 function createWindow() {
+  const iconPath = path.join(__dirname, 'icon.ico');
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -11,6 +13,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#020617',
     title: 'UR_SPACE - Infinite Visual Desktop',
+    ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -22,7 +25,7 @@ function createWindow() {
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
 
-  if (process.env.NODE_ENV === 'development' || !app.isPackaged) {
+  if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL(devUrl);
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));

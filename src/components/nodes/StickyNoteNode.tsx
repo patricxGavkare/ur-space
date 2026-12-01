@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
 import { Trash2, Palette } from 'lucide-react';
-import type { StickyData } from '../../types/canvas';
+import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
 
-const colorStyles = {
+const colorStyles: Record<StickyColor, string> = {
   yellow: 'bg-amber-100/90 border-amber-300 text-amber-900 dark:bg-amber-950/60 dark:border-amber-600/50 dark:text-amber-100',
   blue: 'bg-sky-100/90 border-sky-300 text-sky-900 dark:bg-sky-950/60 dark:border-sky-600/50 dark:text-sky-100',
   green: 'bg-emerald-100/90 border-emerald-300 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-600/50 dark:text-emerald-100',
@@ -11,35 +11,30 @@ const colorStyles = {
   pink: 'bg-rose-100/90 border-rose-300 text-rose-900 dark:bg-rose-950/60 dark:border-rose-600/50 dark:text-rose-100',
 };
 
+const swatchClasses: Record<StickyColor, string> = {
+  yellow: 'bg-amber-300',
+  blue: 'bg-sky-300',
+  green: 'bg-emerald-300',
+  purple: 'bg-purple-300',
+  pink: 'bg-rose-300',
+};
+
+type StickyNodeData = StickyData & NodeCallbacks;
+
 export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
-  const nodeData = data as unknown as StickyData & { 
-    onDelete?: (id: string) => void; 
-    onUpdate?: (id: string, patch: Partial<StickyData>) => void;
-  };
-  const [title, setTitle] = useState(nodeData.title || 'Quick Note');
-  const [content, setContent] = useState(nodeData.content || '');
-  const [color, setColor] = useState<StickyData['color']>(nodeData.color || 'yellow');
+  const nodeData = data as unknown as StickyNodeData;
   const [showColors, setShowColors] = useState(false);
 
-  const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setTitle(e.target.value);
-    nodeData.onUpdate?.(id, { title: e.target.value });
-  };
-
-  const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setContent(e.target.value);
-    nodeData.onUpdate?.(id, { content: e.target.value });
-  };
-
-  const handleColorChange = (newColor: StickyData['color']) => {
-    setColor(newColor);
-    setShowColors(false);
-    nodeData.onUpdate?.(id, { color: newColor });
-  };
+  const title = nodeData.title ?? '';
+  const content = nodeData.content ?? '';
+  const color: StickyColor = nodeData.color && colorStyles[nodeData.color] ? nodeData.color : 'yellow';
 
   return (
-    <div className={`p-4 rounded-2xl shadow-xl border-2 w-full h-full min-w-[220px] min-h-[180px] flex flex-col transition-colors duration-150 relative group ${colorStyles[color]} ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}>
-      {/* Node Resizer allows shrinking & expanding from any edge/corner */}
+    <div
+      className={`p-4 rounded-2xl shadow-xl border-2 w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative group ${colorStyles[color]} ${
+        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
+      }`}
+    >
       <NodeResizer
         minWidth={200}
         minHeight={160}
@@ -49,25 +44,26 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       />
 
       <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-amber-400" />
-      
-      {/* Header */}
+
       <div className="flex items-center justify-between pb-2 border-b border-black/10 dark:border-white/10 mb-2 shrink-0">
         <input
           type="text"
           value={title}
-          onChange={handleTitleChange}
+          onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
           placeholder="Note title..."
-          className="font-bold text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
+          className="nodrag font-bold text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
         />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 nodrag">
           <button
-            onClick={() => setShowColors(!showColors)}
+            type="button"
+            onClick={() => setShowColors((prev) => !prev)}
             className="p-1 hover:bg-black/10 dark:hover:bg-white/10 rounded transition text-xs opacity-70 hover:opacity-100"
             title="Change color"
           >
             <Palette className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             onClick={() => nodeData.onDelete?.(id)}
             className="p-1 hover:bg-red-500/20 text-red-600 dark:text-red-400 rounded transition text-xs opacity-70 hover:opacity-100"
             title="Delete note"
@@ -77,33 +73,30 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       </div>
 
-      {/* Color picker dropdown */}
       {showColors && (
-        <div className="flex gap-1.5 p-1.5 mb-2 bg-white/90 dark:bg-slate-800/95 backdrop-blur rounded-lg shadow-md border border-black/10 shrink-0">
-          {(['yellow', 'blue', 'green', 'purple', 'pink'] as const).map((c) => (
+        <div className="nodrag flex gap-1.5 p-1.5 mb-2 bg-white/90 dark:bg-slate-800/95 backdrop-blur rounded-lg shadow-md border border-black/10 shrink-0">
+          {(Object.keys(swatchClasses) as StickyColor[]).map((c) => (
             <button
               key={c}
-              onClick={() => handleColorChange(c)}
-              className={`w-5 h-5 rounded-full border border-black/20 transition hover:scale-110 ${
-                c === 'yellow' ? 'bg-amber-300' :
-                c === 'blue' ? 'bg-sky-300' :
-                c === 'green' ? 'bg-emerald-300' :
-                c === 'purple' ? 'bg-purple-300' : 'bg-rose-300'
-              }`}
+              type="button"
+              onClick={() => {
+                setShowColors(false);
+                nodeData.onUpdate?.(id, { color: c }, true);
+              }}
+              className={`w-5 h-5 rounded-full border border-black/20 transition hover:scale-110 ${swatchClasses[c]}`}
+              title={`Color: ${c}`}
             />
           ))}
         </div>
       )}
 
-      {/* Content Area - Expands with node */}
       <textarea
         value={content}
-        onChange={handleContentChange}
+        onChange={(e) => nodeData.onUpdate?.(id, { content: e.target.value }, true)}
         placeholder="Type notes, formulas, ideas..."
-        className="flex-1 w-full bg-transparent resize-none outline-none text-xs leading-relaxed placeholder:opacity-40"
+        className="nodrag flex-1 w-full bg-transparent resize-none outline-none text-xs leading-relaxed placeholder:opacity-40"
       />
 
-      {/* Corner visual hint for resize */}
       <div className="absolute bottom-1 right-1 opacity-20 group-hover:opacity-60 pointer-events-none text-[10px]">
         ⤡
       </div>

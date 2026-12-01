@@ -1,14 +1,24 @@
-export type NodeType = 
-  | 'sticky' 
-  | 'todo' 
-  | 'habit' 
-  | 'fileLink' 
+import type { Edge, Node } from '@xyflow/react';
+
+export type NodeType =
+  | 'sticky'
+  | 'todo'
+  | 'habit'
+  | 'fileLink'
   | 'groupZone';
 
-export interface StickyData {
+export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
+
+export interface NodeCallbacks {
+  onDelete?: (id: string) => void;
+  onUpdate?: (id: string, patch: Record<string, unknown>, recordHistory?: boolean) => void;
+  onActivity?: (action: string, targetNodeId?: string) => void;
+}
+
+export interface StickyData extends Record<string, unknown> {
   title: string;
   content: string;
-  color: 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
+  color: StickyColor;
   updatedAt?: string;
 }
 
@@ -18,31 +28,26 @@ export interface TodoItem {
   completed: boolean;
 }
 
-export interface TodoData {
+export interface TodoData extends Record<string, unknown> {
   title: string;
   items: TodoItem[];
   updatedAt?: string;
 }
 
-export interface HabitDay {
-  date: string; // YYYY-MM-DD
-  completed: boolean;
-}
-
 export interface HabitItem {
   id: string;
   name: string;
-  days: Record<string, boolean>; // date -> completed
+  days: Record<string, boolean>; // YYYY-MM-DD -> completed
   streak: number;
 }
 
-export interface HabitData {
+export interface HabitData extends Record<string, unknown> {
   title: string;
   habits: HabitItem[];
   updatedAt?: string;
 }
 
-export interface FileLinkData {
+export interface FileLinkData extends Record<string, unknown> {
   fileName: string;
   filePath: string;
   fileType: 'pdf' | 'word' | 'code' | 'image' | 'generic';
@@ -50,8 +55,8 @@ export interface FileLinkData {
   updatedAt?: string;
 }
 
-export interface GroupZoneData {
-  label: string; // e.g., "2nd Year", "Semester 4", "Project X"
+export interface GroupZoneData extends Record<string, unknown> {
+  label: string;
   description?: string;
   color: string;
 }
@@ -61,4 +66,37 @@ export interface ActivityLog {
   timestamp: string;
   action: string;
   targetNodeId?: string;
+}
+
+export interface CanvasSnapshot {
+  nodes: Node[];
+  edges: Edge[];
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  nodes: Node[];
+  edges: Edge[];
+  activityLogs: ActivityLog[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceStore {
+  activeWorkspaceId: string;
+  workspaces: Workspace[];
+}
+
+export interface GeneratedWorkspacePlan {
+  zoneTitle: string;
+  notes: Array<{
+    title: string;
+    content: string;
+    color: StickyColor;
+  }>;
+  todoTitle: string;
+  todoItems: string[];
+  habitTitle: string;
+  habits: string[];
 }

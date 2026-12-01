@@ -1,97 +1,82 @@
-export interface GeminiMessage {
-  role: 'user' | 'model';
-  parts: { text: string }[];
-}
+import type { Node } from '@xyflow/react';
+import type { GeneratedWorkspacePlan, StickyColor } from '../types/canvas';
 
 let cachedModelName: string | null = null;
 
-// Dynamically discover which model is supported by the user's specific API key
 async function discoverSupportedModel(apiKey: string): Promise<string> {
   if (cachedModelName) return cachedModelName;
 
   try {
-    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    const listRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
     if (listRes.ok) {
       const data = await listRes.json();
-      const models = data.models || [];
-      
-      // Filter models that support generateContent
-      const generateModels = models.filter((m: any) => 
-        Array.isArray(m.supportedGenerationMethods) && 
-        m.supportedGenerationMethods.includes('generateContent')
+      const models = Array.isArray(data.models) ? data.models : [];
+
+      const generateModels = models.filter(
+        (m: { supportedGenerationMethods?: string[]; name?: string }) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
       );
 
-      // Prioritize flash models, then any gemini model
-      const preferred = 
-        generateModels.find((m: any) => m.name.includes('flash') && !m.name.includes('vision') && !m.name.includes('embedding')) ||
-        generateModels.find((m: any) => m.name.includes('gemini')) ||
+      const preferred =
+        generateModels.find(
+          (m: { name: string }) =>
+            m.name.includes('flash') && !m.name.includes('vision') && !m.name.includes('embedding')
+        ) ||
+        generateModels.find((m: { name: string }) => m.name.includes('gemini')) ||
         generateModels[0];
 
       if (preferred?.name) {
-        // Strip 'models/' prefix if present or keep clean
         const name = String(preferred.name).replace(/^models\//, '');
         cachedModelName = name;
-        console.log(`[UR_SPACE] Discovered active Gemini model: ${name}`);
         return name;
       }
     }
-  } catch (e) {
-    console.warn('[UR_SPACE] Auto-discovery of models failed, falling back to default list', e);
+  } catch (err) {
+    console.warn('[UR_SPACE] Model discovery fallback triggered:', err);
   }
 
-  return 'gemini-1.5-flash-latest';
+  return 'gemini-2.5-flash';
 }
 
-export async function askGemini(
-  prompt: string, 
-  canvasContext: string, 
-  apiKey: string
+async function callGemini(
+  promptText: string,
+  apiKey: string,
+  options?: { jsonMode?: boolean; maxOutputTokens?: number }
 ): Promise<string> {
   if (!apiKey) {
-    throw new Error('Please enter your Gemini API Key in the settings.');
+    throw new Error('Please enter your Gemini API Key in settings.');
   }
 
-  const systemInstruction = `
-You are the AI Co-Pilot for "UR_SPACE" - an infinite visual workspace for students and developers.
-You assist the user with organizing their college life, studying, coding, and managing their canvas.
-Current Canvas State:
-${canvasContext}
-
-Always be concise, structured, helpful, and polite. If the user asks you to generate or plan something, give actionable bullet points.
-`;
-
-  // First try the dynamically discovered model for this user's key
   const autoModel = await discoverSupportedModel(apiKey);
-  const candidateList = Array.from(new Set([
-    autoModel,
-    'gemini-1.5-flash-latest',
-    'gemini-2.0-flash-exp',
-    'gemini-1.5-pro-latest',
-    'gemini-pro'
-  ]));
+  const candidateList = Array.from(
+    new Set([autoModel, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash-latest'])
+  );
 
   let lastError = '';
 
   for (const model of candidateList) {
     try {
       const cleanModel = model.replace(/^models\//, '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
-      
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const generationConfig: Record<string, unknown> = {
+        temperature: options?.jsonMode ? 0.4 : 0.7,
+        maxOutputTokens: options?.maxOutputTokens ?? 1200,
+      };
+      if (options?.jsonMode) {
+        generationConfig.responseMimeType = 'application/json';
+      }
+
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: `${systemInstruction}\n\nUser Question:\n${prompt}` }]
-            }
-          ],
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 1000
-          }
-        })
+          contents: [{ role: 'user', parts: [{ text: promptText }] }],
+          generationConfig,
+        }),
       });
 
       if (response.ok) {
@@ -105,10 +90,168 @@ Always be concise, structured, helpful, and polite. If the user asks you to gene
         const errData = await response.json().catch(() => ({}));
         lastError = errData?.error?.message || response.statusText;
       }
-    } catch (err: any) {
-      lastError = err.message;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
   }
 
   throw new Error(lastError || 'Failed to reach Gemini API. Please check your API key.');
+}
+
+export function summarizeCanvasForPrompt(nodes: Node[]): string {
+  return JSON.stringify(
+    nodes.map((n) => ({
+      id: n.id,
+      type: n.type,
+      parentId: n.parentId,
+      data: n.data,
+    }))
+  );
+}
+
+export async function askGemini(
+  prompt: string,
+  canvasContext: string,
+  apiKey: string
+): Promise<string> {
+  const fullPrompt = `You are the AI Co-Pilot for "UR_SPACE" — an infinite visual workspace for students and developers.
+You assist the user with organizing their studies, coding, tasks, and notes on their canvas.
+
+Current Canvas State (JSON):
+${canvasContext}
+
+Instructions:
+- Be concise, structured, and directly useful.
+- Reference actual card titles, tasks, or notes from the canvas when relevant.
+- Do not invent files or completed tasks that are not in the canvas state.
+
+User Request:
+${prompt}`;
+
+  return callGemini(fullPrompt, apiKey, { jsonMode: false, maxOutputTokens: 1000 });
+}
+
+function createPromptDerivedFallbackPlan(userPrompt: string): GeneratedWorkspacePlan {
+  const cleaned = userPrompt
+    .replace(/^(generate|create|setup|build|make|plan)\s+(a|an|my|the)?\s*/i, '')
+    .trim();
+  const topic = cleaned ? cleaned.slice(0, 48) : 'Study Workspace';
+  const titleCaseTopic = topic.charAt(0).toUpperCase() + topic.slice(1);
+
+  return {
+    zoneTitle: titleCaseTopic,
+    notes: [
+      {
+        title: `${titleCaseTopic} — Core Concepts`,
+        content: `• Key definitions & mental models for ${titleCaseTopic}\n• High-priority formulas / patterns\n• Common pitfalls to avoid`,
+        color: 'purple',
+      },
+      {
+        title: 'Resources & References',
+        content: `• Pin lecture PDFs or docs inside this zone\n• Link practice sheets or repositories`,
+        color: 'blue',
+      },
+    ],
+    todoTitle: `${titleCaseTopic} Checklist`,
+    todoItems: [
+      `Break ${titleCaseTopic} into 3 milestones`,
+      'Review core notes & write summary',
+      'Complete practice exercises / mock test',
+    ],
+    habitTitle: `${titleCaseTopic} Habits`,
+    habits: [
+      'Focused study block (45 min)',
+      'Active recall / practice problems',
+    ],
+  };
+}
+
+function sanitizePlan(raw: unknown, fallbackPrompt: string): GeneratedWorkspacePlan {
+  const validColors: StickyColor[] = ['yellow', 'blue', 'green', 'purple', 'pink'];
+  const fallback = createPromptDerivedFallbackPlan(fallbackPrompt);
+  if (!raw || typeof raw !== 'object') return fallback;
+
+  const obj = raw as Record<string, unknown>;
+  const zoneTitle = typeof obj.zoneTitle === 'string' && obj.zoneTitle.trim()
+    ? obj.zoneTitle.trim()
+    : fallback.zoneTitle;
+
+  const notes = Array.isArray(obj.notes) && obj.notes.length > 0
+    ? obj.notes.slice(0, 3).map((item, idx) => {
+        const n = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const color = validColors.includes(n.color as StickyColor)
+          ? (n.color as StickyColor)
+          : validColors[idx % validColors.length];
+        return {
+          title: typeof n.title === 'string' && n.title.trim() ? n.title.trim() : `Note ${idx + 1}`,
+          content: typeof n.content === 'string' ? n.content.trim() : '',
+          color,
+        };
+      })
+    : fallback.notes;
+
+  const todoTitle = typeof obj.todoTitle === 'string' && obj.todoTitle.trim()
+    ? obj.todoTitle.trim()
+    : fallback.todoTitle;
+
+  const todoItems = Array.isArray(obj.todoItems) && obj.todoItems.length > 0
+    ? obj.todoItems.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 6)
+    : fallback.todoItems;
+
+  const habitTitle = typeof obj.habitTitle === 'string' && obj.habitTitle.trim()
+    ? obj.habitTitle.trim()
+    : fallback.habitTitle;
+
+  const habits = Array.isArray(obj.habits) && obj.habits.length > 0
+    ? obj.habits.filter((h): h is string => typeof h === 'string' && h.trim().length > 0).slice(0, 4)
+    : fallback.habits;
+
+  return { zoneTitle, notes, todoTitle, todoItems, habitTitle, habits };
+}
+
+export async function generateWorkspacePlan(
+  userPrompt: string,
+  existingNodes: Node[],
+  apiKey: string
+): Promise<{ plan: GeneratedWorkspacePlan; usedGemini: boolean }> {
+  if (!apiKey) {
+    return {
+      plan: createPromptDerivedFallbackPlan(userPrompt),
+      usedGemini: false,
+    };
+  }
+
+  const schemaPrompt = `Generate a structured study/productivity workspace plan for UR_SPACE based on the user's request.
+User Request: "${userPrompt}"
+Existing Canvas Summary: ${summarizeCanvasForPrompt(existingNodes)}
+
+Return ONLY valid JSON matching this exact shape:
+{
+  "zoneTitle": "Short clear zone title",
+  "notes": [
+    {
+      "title": "Sticky note title",
+      "content": "Concise bullet points (3-5 lines) specific to the topic",
+      "color": "yellow" | "blue" | "green" | "purple" | "pink"
+    }
+  ],
+  "todoTitle": "Checklist title",
+  "todoItems": ["Actionable task 1", "Actionable task 2", "Actionable task 3", "Actionable task 4"],
+  "habitTitle": "Habit tracker title",
+  "habits": ["Daily habit 1", "Daily habit 2"]
+}
+
+Rules:
+- Provide 2 sticky notes tailored specifically to "${userPrompt}".
+- Provide 3 to 5 specific, actionable todoItems.
+- Provide 2 concise daily habits.`;
+
+  const text = await callGemini(schemaPrompt, apiKey, { jsonMode: true, maxOutputTokens: 1200 });
+  const cleanedJson = text.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleanedJson);
+
+  return {
+    plan: sanitizePlan(parsed, userPrompt),
+    usedGemini: true,
+  };
 }
