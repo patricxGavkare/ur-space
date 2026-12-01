@@ -29,8 +29,10 @@ import {
   computeLongestStreak,
   formatMonthYearLabel,
   formatReadableDate,
+  formatShortDate,
   getLast7DaysTrend,
   getMonthCalendarCells,
+  getRecentLoggedEntries,
   getTodayDateKey,
   getTotalLoggedEntriesCount,
   parseDateKey,
@@ -249,6 +251,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const longestStreak = journalStore ? computeLongestStreak(journalStore) : 0;
   const consistencyPct = journalStore ? computeConsistency30Days(journalStore, todayKey) : 0;
   const trendPoints = journalStore ? getLast7DaysTrend(journalStore, todayKey) : [];
+  const recentEntries = journalStore ? getRecentLoggedEntries(journalStore, 5) : [];
 
   // SVG 7-day trend geometry (260 x 118 coordinate space)
   const chartW = 260;
@@ -742,17 +745,52 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </div>
                   </section>
 
-                  {/* Recent Entries placeholder (filled in item 3) */}
-                  <section className="flex-1 min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3">
-                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
-                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                        <History className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                  {/* 3. Recent Entries (5 latest logged days) */}
+                  <section className="flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5 text-indigo-500" />
                         Recent Entries
                       </h4>
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                        Latest {Math.min(5, recentEntries.length)}
+                      </span>
                     </div>
-                    <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
-                      Recent Entries (loading next...)
-                    </div>
+
+                    {recentEntries.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-[11px] text-slate-500 dark:text-slate-300">
+                        Save an entry to see recent logs here.
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+                        {recentEntries.map((item) => {
+                          const isSelectedItem = item.dateKey === selectedDate;
+                          return (
+                            <button
+                              key={item.dateKey}
+                              type="button"
+                              onClick={() => selectDateAndSyncMonth(item.dateKey)}
+                              className={`nodrag w-full flex items-center gap-2 px-2 py-1 rounded-lg border text-left transition ${
+                                isSelectedItem
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-slate-700'
+                              }`}
+                            >
+                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0 w-[44px]">
+                                {formatShortDate(item.dateKey)}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-300 truncate flex-1 min-w-0">
+                                {item.summary}
+                              </span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 shrink-0">
+                                {item.pillarsDone}/{item.totalPillars}
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
                 </div>
 
