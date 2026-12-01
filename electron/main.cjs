@@ -6,6 +6,7 @@ const path = require('path');
 let mainWindow = null;
 let saveQueue = Promise.resolve();
 let lastBackupTime = 0;
+let hasLoadedStore = false;
 
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -158,18 +159,54 @@ ipcMain.handle('select-file', async () => {
   };
 });
 
+function isValidWorkspaceStoreObject(parsed) {
+  return Boolean(parsed && typeof parsed === 'object' && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0);
+}
+
 // 4. File-based Workspace Store
 ipcMain.handle('store:load', async () => {
   const paths = getUserDataPaths();
   try {
     const raw = await fs.promises.readFile(paths.workspacesFile, 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return null;
+    const parsed = JSON.parse(raw);
+    if (!isValidWorkspaceStoreObject(parsed)) {
+      throw new Error('Invalid workspace store structure');
+    }
+    hasLoadedStore = true;
+    return parsed;
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      hasLoadedStore = true;
+      return null;
+    }
+
+    // Read or parse error: try rolling backups workspaces.bak1..3.json in order
+    for (const idx of [1, 2, 3]) {
+      const bakPath = paths.backupFile(idx);
+      try {
+        const bakRaw = await fs.promises.readFile(bakPath, 'utf8');
+        const bakParsed = JSON.parse(bakRaw);
+        if (isValidWorkspaceStoreObject(bakParsed)) {
+          hasLoadedStore = true;
+          return {
+            ...bakParsed,
+            recoveredFrom: `workspaces.bak${idx}.json`,
+          };
+        }
+      } catch {
+        // Try next backup
+      }
+    }
+
+    hasLoadedStore = false;
+    return { error: true, filePath: paths.workspacesFile };
   }
 });
 
 ipcMain.handle('store:save', async (_event, payload) => {
+  if (!hasLoadedStore) {
+    return false;
+  }
   const paths = getUserDataPaths();
   const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
 

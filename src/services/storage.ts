@@ -156,32 +156,51 @@ export function saveWorkspaceStore(store: WorkspaceStore): void {
   }
 }
 
-export async function loadWorkspaceStoreAsync(): Promise<WorkspaceStore> {
+export type LoadWorkspaceResult =
+  | { store: WorkspaceStore; recoveredFrom?: string }
+  | { error: true; filePath?: string };
+
+export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
   const electron = getElectronBridge();
 
   if (electron?.storeLoad && electron?.storeSave) {
-    const fromFile = normalizeStore(await electron.storeLoad());
+    const raw = await electron.storeLoad();
+
+    if (raw && typeof raw === 'object' && 'error' in raw && raw.error === true) {
+      return { error: true, filePath: raw.filePath };
+    }
+
+    if (raw === null) {
+      // File truly missing (ENOENT): migrate localStorage or seed starter workspace
+      const fromLocal = readLocalStorageWorkspaceStore();
+      if (fromLocal) {
+        await electron.storeSave(fromLocal);
+        return { store: fromLocal };
+      }
+
+      const starter = createWorkspace('My Space', true);
+      const freshStore: WorkspaceStore = {
+        activeWorkspaceId: starter.id,
+        workspaces: [starter],
+      };
+      await electron.storeSave(freshStore);
+      return { store: freshStore };
+    }
+
+    const recoveredFrom =
+      raw && typeof raw === 'object' && 'recoveredFrom' in raw && typeof raw.recoveredFrom === 'string'
+        ? raw.recoveredFrom
+        : undefined;
+
+    const fromFile = normalizeStore(raw as WorkspaceStore);
     if (fromFile) {
-      return fromFile;
+      return { store: fromFile, recoveredFrom };
     }
 
-    // First Electron run: migrate existing localStorage ur_space_workspaces_v1 (or legacy v2) into workspaces.json
-    const fromLocal = readLocalStorageWorkspaceStore();
-    if (fromLocal) {
-      await electron.storeSave(fromLocal);
-      return fromLocal;
-    }
-
-    const starter = createWorkspace('My Space', true);
-    const freshStore: WorkspaceStore = {
-      activeWorkspaceId: starter.id,
-      workspaces: [starter],
-    };
-    await electron.storeSave(freshStore);
-    return freshStore;
+    return { error: true };
   }
 
-  return loadWorkspaceStore();
+  return { store: loadWorkspaceStore() };
 }
 
 export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<void> {

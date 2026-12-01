@@ -117,6 +117,11 @@ export interface GeneratedWorkspacePlan {
   habits: string[];
 }
 
+export type StoreLoadResponse =
+  | (WorkspaceStore & { recoveredFrom?: string })
+  | { error: true; filePath?: string }
+  | null;
+
 export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   showItemInFolder?: (filePath: string) => Promise<void>;
@@ -126,7 +131,7 @@ export interface ElectronBridge {
     fileType: FileLinkData['fileType'];
   } | null>;
   getPathForFile?: (file: File) => string;
-  storeLoad?: () => Promise<WorkspaceStore | null>;
+  storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore) => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;

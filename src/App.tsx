@@ -137,17 +137,20 @@ function inferFileType(fileName: string): FileLinkData['fileType'] {
 
 interface CanvasAppProps {
   initialStore: WorkspaceStore;
+  recoveredFrom?: string;
   darkMode: boolean;
   onToggleDarkMode: () => void;
 }
 
-function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps) {
+function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: CanvasAppProps) {
   const [store, setStore] = useState<WorkspaceStore>(initialStore);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
   const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(() =>
+    recoveredFrom ? `Recovered workspace from ${recoveredFrom}` : null
+  );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const activeWorkspace = useMemo(
@@ -1073,6 +1076,8 @@ function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps)
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
   const [initialStore, setInitialStore] = useState<WorkspaceStore | null>(null);
+  const [recoveredFrom, setRecoveredFrom] = useState<string | undefined>(undefined);
+  const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
 
   useEffect(() => {
     if (darkMode) {
@@ -1083,27 +1088,75 @@ export default function App() {
     saveThemePreference(darkMode);
   }, [darkMode]);
 
-  useEffect(() => {
-    let mounted = true;
+  const attemptLoad = useCallback(() => {
+    setLoadError(null);
+    setInitialStore(null);
     loadWorkspaceStoreAsync()
-      .then((loaded) => {
-        if (mounted) {
-          setInitialStore(loaded);
+      .then((result) => {
+        if ('error' in result && result.error) {
+          setLoadError({ filePath: result.filePath });
+          return;
+        }
+        if ('store' in result) {
+          setRecoveredFrom(result.recoveredFrom);
+          setInitialStore(result.store);
         }
       })
       .catch((err) => {
         console.error('Failed to load workspace store:', err);
-        if (mounted) {
-          setInitialStore({
-            activeWorkspaceId: 'ws-fallback',
-            workspaces: [createWorkspace('My Space', true)],
-          });
-        }
+        setLoadError({ filePath: undefined });
       });
-    return () => {
-      mounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      attemptLoad();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [attemptLoad]);
+
+  if (loadError) {
+    return (
+      <div className="w-screen h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-6">
+        <div className="max-w-lg w-full bg-white dark:bg-slate-900 border-2 border-red-400/70 dark:border-red-500/60 rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-base">Unable to Load Workspace Data</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                UR_SPACE refused to overwrite your data because your workspace file and backups could not be read or parsed.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+              Workspace File Path
+            </p>
+            <p className="text-xs font-mono break-all select-text">
+              {loadError.filePath || '<userData>/workspaces.json'}
+            </p>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            Inspect or restore the JSON file above (or one of <code className="px-1 rounded bg-slate-100 dark:bg-slate-800">workspaces.bak1..3.json</code> in the same folder), then click Retry.
+          </p>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={attemptLoad}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-md"
+            >
+              Retry Load
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!initialStore) {
     return (
@@ -1120,6 +1173,7 @@ export default function App() {
     <ReactFlowProvider>
       <CanvasApp
         initialStore={initialStore}
+        recoveredFrom={recoveredFrom}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
       />
