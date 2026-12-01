@@ -37,10 +37,10 @@ import {
   createWorkspace,
   exportWorkspaceStoreJson,
   loadThemePreference,
-  loadWorkspaceStore,
+  loadWorkspaceStoreAsync,
   parseImportedWorkspaceStore,
   saveThemePreference,
-  saveWorkspaceStore,
+  saveWorkspaceStoreAsync,
 } from './services/storage';
 import { generateWorkspacePlan } from './services/gemini';
 import {
@@ -131,9 +131,15 @@ function inferFileType(fileName: string): FileLinkData['fileType'] {
   return 'generic';
 }
 
-function CanvasApp() {
-  const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
-  const [store, setStore] = useState<WorkspaceStore>(() => loadWorkspaceStore());
+interface CanvasAppProps {
+  initialStore: WorkspaceStore;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+}
+
+function CanvasApp({ initialStore, darkMode, onToggleDarkMode }: CanvasAppProps) {
+  const [store, setStore] = useState<WorkspaceStore>(initialStore);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
@@ -163,22 +169,70 @@ function CanvasApp() {
   const editSnapshotTimerRef = useRef<number | null>(null);
   const pendingEditSnapshotRef = useRef<CanvasSnapshot | null>(null);
 
+  const saveTimerRef = useRef<number | null>(null);
+  const hasPendingSaveRef = useRef(false);
+  const isFirstRenderRef = useRef(true);
+
   useEffect(() => {
     nodesRef.current = nodes;
     edgesRef.current = edges;
     storeRef.current = store;
-    const synced = mergeActiveCanvasIntoStore(store, nodes, edges);
-    saveWorkspaceStore(synced);
+
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+
+    hasPendingSaveRef.current = true;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+
+    const statusTimer = window.setTimeout(() => {
+      if (hasPendingSaveRef.current) {
+        setSaveStatus('saving');
+      }
+    }, 0);
+
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      hasPendingSaveRef.current = false;
+      const synced = mergeActiveCanvasIntoStore(
+        storeRef.current,
+        nodesRef.current,
+        edgesRef.current
+      );
+      void saveWorkspaceStoreAsync(synced).then(() => {
+        setSaveStatus('saved');
+      });
+    }, 800);
+
+    return () => {
+      window.clearTimeout(statusTimer);
+    };
   }, [nodes, edges, store]);
 
+  // Flush pending debounced save on window beforeunload
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    saveThemePreference(darkMode);
-  }, [darkMode]);
+    const handleBeforeUnload = () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (hasPendingSaveRef.current) {
+        hasPendingSaveRef.current = false;
+        const synced = mergeActiveCanvasIntoStore(
+          storeRef.current,
+          nodesRef.current,
+          edgesRef.current
+        );
+        void saveWorkspaceStoreAsync(synced);
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -712,7 +766,7 @@ function CanvasApp() {
       reader.onload = () => {
         try {
           const imported = parseImportedWorkspaceStore(String(reader.result || ''));
-          saveWorkspaceStore(imported);
+          void saveWorkspaceStoreAsync(imported);
           setStore(imported);
           const nextActive =
             imported.workspaces.find((w) => w.id === imported.activeWorkspaceId) ||
@@ -824,7 +878,7 @@ function CanvasApp() {
       )}
       <TopBar
         darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onToggleDarkMode={onToggleDarkMode}
         onAddNode={handleAddNode}
         onOpenWhiteboard={() => setIsWhiteboardOpen(true)}
         canUndo={past.length > 0}
@@ -842,6 +896,7 @@ function CanvasApp() {
         onAutoArrange={handleAutoArrange}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
+        saveStatus={saveStatus}
       />
 
       <ReactFlow
@@ -939,9 +994,58 @@ function CanvasApp() {
 }
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
+  const [initialStore, setInitialStore] = useState<WorkspaceStore | null>(null);
+
+  useEffect(() => {
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    saveThemePreference(darkMode);
+  }, [darkMode]);
+
+  useEffect(() => {
+    let mounted = true;
+    loadWorkspaceStoreAsync()
+      .then((loaded) => {
+        if (mounted) {
+          setInitialStore(loaded);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load workspace store:', err);
+        if (mounted) {
+          setInitialStore({
+            activeWorkspaceId: 'ws-fallback',
+            workspaces: [createWorkspace('My Space', true)],
+          });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (!initialStore) {
+    return (
+      <div className="w-screen h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white font-black text-lg shadow-lg animate-pulse">
+          U
+        </div>
+        <p className="text-xs font-semibold tracking-wide opacity-75">Loading UR_SPACE...</p>
+      </div>
+    );
+  }
+
   return (
     <ReactFlowProvider>
-      <CanvasApp />
+      <CanvasApp
+        initialStore={initialStore}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+      />
     </ReactFlowProvider>
   );
 }

@@ -26,6 +26,7 @@ interface TopBarProps {
   onAutoArrange: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  saveStatus: 'saved' | 'saving';
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -48,6 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onAutoArrange,
   onExportBackup,
   onImportBackup,
+  saveStatus,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [newSpaceName, setNewSpaceName] = useState('');
@@ -96,9 +98,20 @@ export const TopBar: React.FC<TopBarProps> = ({
             U
           </div>
           <div className="pr-1">
-            <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5 leading-none">
-              UR_SPACE
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white leading-none">
+                UR_SPACE
+              </h1>
+              <span
+                className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full transition-colors ${
+                  saveStatus === 'saving'
+                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                }`}
+              >
+                {saveStatus === 'saving' ? 'Saving...' : 'Saved'}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
