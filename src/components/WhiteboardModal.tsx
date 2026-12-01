@@ -12,7 +12,38 @@ interface WhiteboardModalProps {
   onCancel: () => void;
 }
 
-const PALETTE = ['#6366f1', '#ef4444', '#10b981', '#f59e0b', '#0f172a', '#ffffff'];
+const PALETTE = ['#6366f1', '#ef4444', '#10b981', '#f59e0b', '#0f172a', '#94a3b8'];
+
+function clampPoint(x: number, y: number, canvasW: number, canvasH: number): [number, number] {
+  return [
+    Math.max(0, Math.min(canvasW, x)),
+    Math.max(0, Math.min(canvasH, y)),
+  ];
+}
+
+function normalizeStrokesForSave(
+  strokes: SketchStroke[],
+  canvasW: number,
+  canvasH: number
+): SketchStroke[] {
+  return strokes
+    .map((stroke) => {
+      const kept: [number, number][] = [];
+      for (const [rawX, rawY] of stroke.points) {
+        const [cx, cy] = clampPoint(Math.round(rawX), Math.round(rawY), canvasW, canvasH);
+        const prev = kept[kept.length - 1];
+        if (!prev || Math.hypot(cx - prev[0], cy - prev[1]) >= 1.5) {
+          kept.push([cx, cy]);
+        }
+      }
+      return {
+        color: stroke.color,
+        width: stroke.width,
+        points: kept,
+      };
+    })
+    .filter((s) => s.points.length > 0);
+}
 
 export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
   title,
@@ -90,9 +121,10 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     const offsetX = (rect.width - canvasW * scale) / 2;
     const offsetY = (rect.height - canvasH * scale) / 2;
 
-    const x = Math.round(((e.clientX - rect.left - offsetX) / scale) * 10) / 10;
-    const y = Math.round(((e.clientY - rect.top - offsetY) / scale) * 10) / 10;
-    return [x, y];
+    const rawX = (e.clientX - rect.left - offsetX) / scale;
+    const rawY = (e.clientY - rect.top - offsetY) / scale;
+    const [cx, cy] = clampPoint(rawX, rawY, canvasW, canvasH);
+    return [Math.round(cx), Math.round(cy)];
   };
 
   const eraseSegment = (fromPt: [number, number], toPt: [number, number]) => {
@@ -327,7 +359,13 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
 
             <button
               type="button"
-              onClick={() => onSave({ strokes, canvasW, canvasH })}
+              onClick={() =>
+                onSave({
+                  strokes: normalizeStrokesForSave(strokes, canvasW, canvasH),
+                  canvasW,
+                  canvasH,
+                })
+              }
               className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition shadow-sm"
             >
               <Check className="w-3.5 h-3.5" /> Save
