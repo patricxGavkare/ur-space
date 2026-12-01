@@ -128,7 +128,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`group bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[240px] min-h-[220px] flex flex-col gap-2 overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[240px] min-h-[220px] flex flex-col gap-2 overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         isMissing
           ? 'border-red-400/80 dark:border-red-500/70'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
@@ -142,7 +142,13 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />
 
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-indigo-500" />
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`!w-2.5 !h-2.5 !bg-indigo-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
 
       {/* 1. Header: File-type icon + File name title + actions */}
       <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0">
@@ -318,7 +324,13 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         )}
       </div>
 
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-indigo-500" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className={`!w-2.5 !h-2.5 !bg-indigo-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
     </div>
   );
 };

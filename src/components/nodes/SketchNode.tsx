@@ -54,7 +54,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[180px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[180px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}
     >
@@ -66,7 +66,13 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />
 
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-indigo-500" />
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`!w-2.5 !h-2.5 !bg-indigo-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
 
       {/* Header */}
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 shrink-0 gap-1">
@@ -118,7 +124,13 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         )}
       </div>
 
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-indigo-500" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className={`!w-2.5 !h-2.5 !bg-indigo-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
     </div>
   );
 };

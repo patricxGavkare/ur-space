@@ -92,7 +92,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-xl p-4 w-full h-full min-w-[400px] min-h-[210px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-xl p-4 w-full h-full min-w-[400px] min-h-[210px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
         selected ? 'ring-2 ring-emerald-500/80 shadow-2xl' : ''
       }`}
     >
@@ -104,7 +104,13 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-emerald-600 !rounded-full shadow-md"
       />
 
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-emerald-500" />
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`!w-2.5 !h-2.5 !bg-emerald-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
 
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800 mb-3 shrink-0">
         <div className="flex items-center gap-2 flex-1 mr-2">
@@ -217,7 +223,13 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
         </button>
       </form>
 
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-emerald-500" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className={`!w-2.5 !h-2.5 !bg-emerald-500 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
     </div>
   );
 };

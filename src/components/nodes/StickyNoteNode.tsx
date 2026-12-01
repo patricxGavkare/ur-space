@@ -31,7 +31,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`p-4 rounded-2xl shadow-xl border-2 w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative group ${colorStyles[color]} ${
+      className={`group/card p-4 rounded-2xl shadow-xl border-2 w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}
     >
@@ -43,7 +43,13 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />
 
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-amber-400" />
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`!w-2.5 !h-2.5 !bg-amber-400 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
 
       <div className="flex items-center justify-between pb-2 border-b border-black/10 dark:border-white/10 mb-2 shrink-0">
         <input
@@ -97,11 +103,17 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         className="nodrag flex-1 w-full bg-transparent resize-none outline-none text-xs leading-relaxed placeholder:opacity-40"
       />
 
-      <div className="absolute bottom-1 right-1.5 opacity-30 group-hover:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
+      <div className="absolute bottom-1 right-1.5 opacity-30 group-hover/card:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
         ⤡
       </div>
 
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-amber-400" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className={`!w-2.5 !h-2.5 !bg-amber-400 transition-opacity opacity-0 group-hover/card:opacity-100 ${
+          selected ? '!opacity-100' : ''
+        }`}
+      />
     </div>
   );
 };
