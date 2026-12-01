@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
@@ -121,6 +121,11 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const onToastRef = useRef(nodeData.onToast);
+
+  useEffect(() => {
+    onToastRef.current = nodeData.onToast;
+  });
 
   useEffect(() => {
     persistSleepDrafts(draftsByDate);
@@ -130,20 +135,28 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     let cancelled = false;
 
     const loadData = async () => {
-      const result = await loadSleepStoreAsync();
-      if (cancelled) return;
+      try {
+        const result = await loadSleepStoreAsync();
+        if (cancelled) return;
 
-      if ('error' in result && result.error) {
-        setLoadError({ filePath: result.filePath });
-        setSleepStore(null);
-        return;
-      }
+        if ('error' in result && result.error) {
+          setLoadError({ filePath: result.filePath });
+          setSleepStore(null);
+          return;
+        }
 
-      if ('store' in result) {
-        setLoadError(null);
-        setSleepStore(result.store);
-        if (result.recoveredFrom) {
-          nodeData.onToast?.(`Recovered sleep logs from ${result.recoveredFrom}`);
+        if ('store' in result) {
+          setLoadError(null);
+          setSleepStore(result.store);
+          if (result.recoveredFrom) {
+            onToastRef.current?.(`Recovered sleep logs from ${result.recoveredFrom}`);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load sleep logs:', err);
+        if (!cancelled) {
+          setLoadError({ filePath: undefined });
+          setSleepStore(null);
         }
       }
     };
@@ -152,7 +165,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return () => {
       cancelled = true;
     };
-  }, [reloadTick, nodeData]);
+  }, [reloadTick]);
 
   useEffect(() => {
     if (!isSubmitConfirmOpen) return;

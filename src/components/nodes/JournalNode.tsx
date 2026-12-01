@@ -134,6 +134,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
+  const onToastRef = useRef(nodeData.onToast);
+
+  useEffect(() => {
+    onToastRef.current = nodeData.onToast;
+  });
 
   useEffect(() => {
     persistJournalDrafts(draftsByDate);
@@ -183,20 +188,28 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     let cancelled = false;
 
     const loadData = async () => {
-      const result = await loadJournalStoreAsync();
-      if (cancelled) return;
+      try {
+        const result = await loadJournalStoreAsync();
+        if (cancelled) return;
 
-      if ('error' in result && result.error) {
-        setLoadError({ filePath: result.filePath });
-        setJournalStore(null);
-        return;
-      }
+        if ('error' in result && result.error) {
+          setLoadError({ filePath: result.filePath });
+          setJournalStore(null);
+          return;
+        }
 
-      if ('store' in result) {
-        setLoadError(null);
-        setJournalStore(result.store);
-        if (result.recoveredFrom) {
-          nodeData.onToast?.(`Recovered journal from ${result.recoveredFrom}`);
+        if ('store' in result) {
+          setLoadError(null);
+          setJournalStore(result.store);
+          if (result.recoveredFrom) {
+            onToastRef.current?.(`Recovered journal from ${result.recoveredFrom}`);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load journal store:', err);
+        if (!cancelled) {
+          setLoadError({ filePath: undefined });
+          setJournalStore(null);
         }
       }
     };
@@ -206,7 +219,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return () => {
       cancelled = true;
     };
-  }, [reloadTick, nodeData]);
+  }, [reloadTick]);
 
   const savedEntry = journalStore?.entries[selectedDate];
   const isLocked = Boolean(savedEntry?.locked);
