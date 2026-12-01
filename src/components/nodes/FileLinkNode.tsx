@@ -24,6 +24,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [copied, setCopied] = useState(false);
   const [isMissing, setIsMissing] = useState(false);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
 
   const fileName = nodeData.fileName ?? '';
   const filePath = nodeData.filePath ?? '';
@@ -54,11 +55,14 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         fileType === 'image' || fileType === 'pdf' || fileType === 'word';
 
       if (exists && supportsThumbnail && electronApi.fileThumbnail) {
-        const thumb = await electronApi.fileThumbnail(filePath);
+        const requestedSize = fileType === 'image' ? 800 : 256;
+        const thumb = await electronApi.fileThumbnail(filePath, requestedSize);
         if (!cancelled) {
+          setFailedThumbUrl(null);
           setThumbnailUrl(thumb);
         }
       } else {
+        setFailedThumbUrl(null);
         setThumbnailUrl(null);
       }
     };
@@ -257,15 +261,27 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       ) : (
         <>
-          {/* 2. Thumbnail (16:9, object-contain, max-height 45% of card) or Fallback Icon */}
-          {!isMissing && thumbnailUrl ? (
-            <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
-              <img
-                src={thumbnailUrl}
-                alt={fileName || 'File thumbnail'}
-                className="w-full h-full object-contain block"
-              />
-            </div>
+          {/* 2. Preview: large fill for image cards, 16:9 max-45% for other types, fallback icon on error/missing */}
+          {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
+            fileType === 'image' ? (
+              <div className="flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center">
+                <img
+                  src={thumbnailUrl}
+                  alt={fileName || 'Image preview'}
+                  onError={() => setFailedThumbUrl(thumbnailUrl)}
+                  className="w-full h-full object-contain block"
+                />
+              </div>
+            ) : (
+              <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
+                <img
+                  src={thumbnailUrl}
+                  alt={fileName || 'File thumbnail'}
+                  onError={() => setFailedThumbUrl(thumbnailUrl)}
+                  className="w-full h-full object-contain block"
+                />
+              </div>
+            )
           ) : (
             <div className="flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
               <div className="p-3 rounded-xl bg-white dark:bg-slate-800 shadow-sm">

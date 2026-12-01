@@ -597,14 +597,18 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             fileData = picked;
           }
 
+          const isImage = fileData.fileType === 'image';
+          const defaultWidth = isImage ? 280 : 260;
+          const defaultHeight = isImage ? 260 : 230;
+
           newNode = {
             id,
             type: 'fileLink',
             position: {
-              x: Math.round(center.x - 130 + jitter()),
-              y: Math.round(center.y - 115 + jitter()),
+              x: Math.round(center.x - defaultWidth / 2 + jitter()),
+              y: Math.round(center.y - defaultHeight / 2 + jitter()),
             },
-            style: { width: 260, height: 230 },
+            style: { width: defaultWidth, height: defaultHeight },
             data: fileData,
           };
           logActivity(
@@ -868,19 +872,23 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
           electronApi?.getPathForFile?.(file) ||
           (file as File & { path?: string }).path ||
           file.name;
+        const fileType = inferFileType(file.name);
+        const isImage = fileType === 'image';
+        const defaultWidth = isImage ? 280 : 260;
+        const defaultHeight = isImage ? 260 : 230;
 
         return {
           id: `fileLink-drop-${stamp}-${idx}`,
           type: 'fileLink',
           position: {
-            x: Math.round(dropPos.x - 130 + idx * 28),
-            y: Math.round(dropPos.y - 115 + idx * 28),
+            x: Math.round(dropPos.x - defaultWidth / 2 + idx * 28),
+            y: Math.round(dropPos.y - defaultHeight / 2 + idx * 28),
           },
-          style: { width: 260, height: 230 },
+          style: { width: defaultWidth, height: defaultHeight },
           data: {
             fileName: file.name,
             filePath: resolvedPath,
-            fileType: inferFileType(file.name),
+            fileType,
           },
         };
       });
