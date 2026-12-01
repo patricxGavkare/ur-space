@@ -79,6 +79,16 @@ function normalizeJournalStore(candidate: unknown): JournalStore | null {
             Object.entries(rawEntry.pillars).map(([k, v]) => [k, Boolean(v)])
           )
         : {},
+      autoPillars: isRecord(rawEntry.autoPillars)
+        ? Object.fromEntries(
+            Object.entries(rawEntry.autoPillars).map(([k, v]) => [k, Boolean(v)])
+          )
+        : undefined,
+      dismissedAutoPillars: isRecord(rawEntry.dismissedAutoPillars)
+        ? Object.fromEntries(
+            Object.entries(rawEntry.dismissedAutoPillars).map(([k, v]) => [k, Boolean(v)])
+          )
+        : undefined,
       updatedAt: typeof rawEntry.updatedAt === 'string' ? rawEntry.updatedAt : '',
     };
   }

@@ -23,6 +23,16 @@ import {
   loadJournalStoreAsync,
   scheduleJournalSave,
 } from '../../services/journalStorage';
+import {
+  formatMonthYearLabel,
+  formatReadableDate,
+  getMonthCalendarCells,
+  getTodayDateKey,
+  getTotalLoggedEntriesCount,
+  parseDateKey,
+  shiftDateKey,
+  type HeatmapLevel,
+} from '../../utils/journalAnalytics';
 
 type JournalPropsData = JournalNodeData & NodeCallbacks;
 
@@ -32,39 +42,14 @@ interface JournalDraft {
   pillars: Record<string, boolean>;
 }
 
-function formatLocalDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+const HEATMAP_CELL_CLASSES: Record<HeatmapLevel, string> = {
+  none: 'bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-300 border-slate-200/70 dark:border-slate-700/60',
+  partial: 'bg-emerald-200/80 dark:bg-emerald-950/80 text-emerald-900 dark:text-emerald-200 border-emerald-300/80 dark:border-emerald-800',
+  good: 'bg-emerald-400/90 dark:bg-emerald-700/80 text-white border-emerald-500/80 dark:border-emerald-600',
+  great: 'bg-emerald-600 dark:bg-emerald-500 text-white border-emerald-700 dark:border-emerald-400',
+};
 
-function getTodayDateKey(): string {
-  return formatLocalDateKey(new Date());
-}
-
-function shiftDateKey(dateKey: string, deltaDays: number): string {
-  const [yStr, mStr, dStr] = dateKey.split('-');
-  const y = Number(yStr);
-  const m = Number(mStr);
-  const d = Number(dStr);
-  if (!y || !m || !d) return getTodayDateKey();
-  return formatLocalDateKey(new Date(y, m - 1, d + deltaDays));
-}
-
-function formatReadableDate(dateKey: string): string {
-  const [yStr, mStr, dStr] = dateKey.split('-');
-  const y = Number(yStr);
-  const m = Number(mStr);
-  const d = Number(dStr);
-  if (!y || !m || !d) return dateKey;
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
+const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
 function entryToDraft(entry?: JournalEntry): JournalDraft {
   return {
@@ -99,24 +84,36 @@ function isDraftDifferent(
   return false;
 }
 
-const PHASE_B_PLACEHOLDERS = [
-  { id: 'monthly-overview', title: 'Monthly Overview', subtitle: 'Heatmap', icon: CalendarDays },
-  { id: 'streaks-stats', title: 'Streaks & Stats', subtitle: 'Summary', icon: BarChart3 },
-  { id: 'trend', title: 'Trend', subtitle: 'Timeline', icon: TrendingUp },
-  { id: 'recent-entries', title: 'Recent Entries', subtitle: 'Log', icon: History },
-] as const;
-
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as JournalPropsData;
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
+  const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
   const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
+
+  const selectDateAndSyncMonth = (nextDate: string) => {
+    setSelectedDate(nextDate);
+    const parsed = parseDateKey(nextDate);
+    if (parsed) {
+      setViewMonth({ year: parsed.getFullYear(), month: parsed.getMonth() });
+    }
+  };
+
+  const shiftViewMonth = (delta: number) => {
+    setViewMonth((prev) => {
+      const shifted = new Date(prev.year, prev.month + delta, 1);
+      return { year: shifted.getFullYear(), month: shifted.getMonth() };
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -233,11 +230,16 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     ? journalStore.config.habits.filter((h) => Boolean(activeDraft.habits[h.id])).length
     : 0;
 
-  // SVG progress ring geometry (r = 36)
-  const ringRadius = 36;
+  // SVG progress ring geometry (r = 30)
+  const ringRadius = 30;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringRatio = totalPillars > 0 ? pillarsDone / totalPillars : 0;
   const ringDashOffset = ringCircumference * (1 - ringRatio);
+
+  const monthCells = journalStore
+    ? getMonthCalendarCells(viewMonth.year, viewMonth.month, journalStore, todayKey)
+    : [];
+  const totalLoggedEntries = journalStore ? getTotalLoggedEntriesCount(journalStore) : 0;
 
   return (
     <div
@@ -283,9 +285,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-300">
               {journalStore
-                ? `${Object.keys(journalStore.entries).length} saved ${
-                    Object.keys(journalStore.entries).length === 1 ? 'entry' : 'entries'
-                  }`
+                ? `${totalLoggedEntries} saved ${totalLoggedEntries === 1 ? 'entry' : 'entries'}`
                 : 'Personal offline journal'}
             </p>
           </div>
@@ -295,7 +295,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         <div className="nodrag flex items-center gap-1.5 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1 shadow-xs">
           <button
             type="button"
-            onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
+            onClick={() => selectDateAndSyncMonth(shiftDateKey(selectedDate, -1))}
             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
             title="Previous day"
             aria-label="Previous day"
@@ -312,7 +312,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
           <button
             type="button"
-            onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
+            onClick={() => selectDateAndSyncMonth(shiftDateKey(selectedDate, 1))}
             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
             title="Next day"
             aria-label="Next day"
@@ -324,7 +324,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
           <button
             type="button"
-            onClick={() => setSelectedDate(todayKey)}
+            onClick={() => selectDateAndSyncMonth(todayKey)}
             disabled={isToday}
             className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
               isToday
@@ -467,9 +467,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
             </section>
 
-            {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Placeholders */}
-            <div className="col-span-7 min-h-0 flex flex-col gap-3.5">
-              <div className="grid grid-cols-2 gap-3.5 h-[360px] shrink-0">
+            {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Dashboard */}
+            <div className="col-span-7 min-h-0 flex flex-col gap-3">
+              <div className="grid grid-cols-2 gap-3 h-[300px] shrink-0">
                 {/* Habit Tracker (Today) */}
                 <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
                   <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
@@ -525,23 +525,23 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </div>
 
                   {/* Ring summary */}
-                  <div className="flex items-center gap-3.5 mb-2.5 px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                    <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
-                      <svg className="w-20 h-20 -rotate-90" viewBox="0 0 88 88">
+                  <div className="flex items-center gap-3 mb-2 px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                    <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                      <svg className="w-16 h-16 -rotate-90" viewBox="0 0 72 72">
                         <circle
-                          cx="44"
-                          cy="44"
+                          cx="36"
+                          cy="36"
                           r={ringRadius}
                           fill="none"
-                          strokeWidth="7"
+                          strokeWidth="6"
                           className="stroke-slate-200 dark:stroke-slate-800"
                         />
                         <circle
-                          cx="44"
-                          cy="44"
+                          cx="36"
+                          cy="36"
                           r={ringRadius}
                           fill="none"
-                          strokeWidth="7"
+                          strokeWidth="6"
                           strokeLinecap="round"
                           strokeDasharray={ringCircumference}
                           strokeDashoffset={ringDashOffset}
@@ -549,7 +549,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         />
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
                           {pillarsDone}/{totalPillars}
                         </span>
                         <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300 mt-0.5">
@@ -602,30 +602,138 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </section>
               </div>
 
-              {/* Phase B Placeholder Panels (empty containers with titles, no logic) */}
-              <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-3.5">
-                {PHASE_B_PLACEHOLDERS.map((panel) => {
-                  const Icon = panel.icon;
-                  return (
-                    <section
-                      key={panel.id}
-                      className="min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
-                        <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-                          <Icon className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
-                          {panel.title}
-                        </h4>
-                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-300">
-                          {panel.subtitle}
+              {/* Phase B Analytics Grid */}
+              <div className="flex-1 min-h-0 grid grid-cols-2 gap-3">
+                {/* Left Bottom Column: Monthly Overview + Recent Entries */}
+                <div className="min-h-0 flex flex-col gap-3">
+                  {/* 1. Monthly Overview Heatmap */}
+                  <section className="shrink-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                        <CalendarDays className="w-3.5 h-3.5 text-emerald-500" />
+                        Monthly Overview
+                      </h4>
+                      <div className="nodrag flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => shiftViewMonth(-1)}
+                          className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
+                          title="Previous month"
+                          aria-label="Previous month"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="text-[11px] font-semibold min-w-[92px] text-center text-slate-700 dark:text-slate-200">
+                          {formatMonthYearLabel(viewMonth.year, viewMonth.month)}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => shiftViewMonth(1)}
+                          className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
+                          title="Next month"
+                          aria-label="Next month"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
-                        {panel.title} panel (Phase B)
-                      </div>
-                    </section>
-                  );
-                })}
+                    </div>
+
+                    {/* Weekday header (Mon-Sun) */}
+                    <div className="grid grid-cols-7 gap-1 mb-1">
+                      {WEEKDAY_HEADERS.map((label, idx) => (
+                        <div
+                          key={`${label}-${idx}`}
+                          className="text-center text-[10px] font-semibold text-slate-500 dark:text-slate-300"
+                        >
+                          {label}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Calendar cells */}
+                    <div className="grid grid-cols-7 gap-1">
+                      {monthCells.map((cell, idx) => {
+                        if (!cell.dateKey || cell.dayOfMonth === null) {
+                          return <div key={`empty-${idx}`} className="h-5 rounded" />;
+                        }
+                        const isSelectedCell = cell.dateKey === selectedDate;
+                        const cellDateKey = cell.dateKey;
+                        return (
+                          <button
+                            key={cellDateKey}
+                            type="button"
+                            onClick={() => selectDateAndSyncMonth(cellDateKey)}
+                            title={`${cellDateKey}: ${
+                              cell.isLogged
+                                ? `${cell.pillarsDone}/${cell.totalPillars} pillars (${cell.level})`
+                                : 'No Log'
+                            }`}
+                            className={`nodrag h-5 rounded border text-[10px] font-semibold flex items-center justify-center transition ${
+                              HEATMAP_CELL_CLASSES[cell.level]
+                            } ${
+                              isSelectedCell
+                                ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900 z-10'
+                                : cell.isToday
+                                  ? 'ring-1 ring-amber-500'
+                                  : 'hover:opacity-85'
+                            }`}
+                          >
+                            {cell.dayOfMonth}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Legend */}
+                    <div className="flex items-center justify-end gap-2.5 mt-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-300">
+                      {(
+                        [
+                          ['none', 'No Log'],
+                          ['partial', 'Partial'],
+                          ['good', 'Good'],
+                          ['great', 'Great'],
+                        ] as const
+                      ).map(([level, label]) => (
+                        <span key={level} className="inline-flex items-center gap-1">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-xs border ${HEATMAP_CELL_CLASSES[level]}`}
+                          />
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Recent Entries placeholder (filled in item 3) */}
+                  <section className="flex-1 min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
+                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                        <History className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                        Recent Entries
+                      </h4>
+                    </div>
+                    <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
+                      Recent Entries (loading next...)
+                    </div>
+                  </section>
+                </div>
+
+                {/* Right Bottom Column: Streaks & Stats + Trend placeholder (filled in item 2) */}
+                <section className="min-h-0 flex flex-col rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 p-3">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60 dark:border-slate-800/80 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                      <BarChart3 className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                      Streaks &amp; Stats
+                    </h4>
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-300 flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3" />
+                      Trend
+                    </span>
+                  </div>
+                  <div className="flex-1 flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-300">
+                    Streaks &amp; Trend panel (loading next...)
+                  </div>
+                </section>
               </div>
             </div>
           </div>

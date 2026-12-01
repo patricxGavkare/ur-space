@@ -4,6 +4,10 @@ export interface JournalEntry {
   answers: Record<string, string>;
   habits: Record<string, boolean>;
   pillars: Record<string, boolean>;
+  /** Pillar IDs currently marked as auto-detected from journal text */
+  autoPillars?: Record<string, boolean>;
+  /** Pillar IDs manually unticked by the user so auto-detect will not re-tick them for this day */
+  dismissedAutoPillars?: Record<string, boolean>;
   updatedAt: string;
 }
 
@@ -52,37 +56,37 @@ export const DEFAULT_JOURNAL_CONFIG: JournalConfig = {
     {
       id: 'p-dsa',
       name: 'DSA / Coding',
-      keywords: ['dsa', 'coding', 'leetcode', 'codeforces', 'algorithm', 'problem'],
+      keywords: ['dsa', 'leetcode', 'code', 'coding', 'algorithm'],
     },
     {
       id: 'p-fitness',
       name: 'Fitness / Health',
-      keywords: ['fitness', 'health', 'gym', 'run', 'workout', 'exercise'],
+      keywords: ['gym', 'run', 'running', 'walk', 'workout', 'exercise'],
     },
     {
       id: 'p-reading',
       name: 'Reading / Learning',
-      keywords: ['read', 'reading', 'book', 'learn', 'learned', 'course'],
+      keywords: ['read', 'book', 'learn', 'course'],
     },
     {
       id: 'p-discipline',
       name: 'Discipline / Growth',
-      keywords: ['discipline', 'growth', 'focus', 'routine', 'sleep', 'habit'],
+      keywords: ['discipline', 'routine', 'woke', 'early'],
     },
     {
       id: 'p-project',
       name: 'Project / Build',
-      keywords: ['project', 'build', 'feature', 'ship', 'debug', 'codebase'],
+      keywords: ['project', 'build', 'built', 'feature', 'commit'],
     },
     {
       id: 'p-college',
       name: 'College / Study',
-      keywords: ['college', 'study', 'lecture', 'exam', 'assignment', 'notes'],
+      keywords: ['college', 'lecture', 'assignment', 'study', 'exam'],
     },
     {
       id: 'p-comm',
       name: 'Communication',
-      keywords: ['communication', 'meeting', 'talk', 'presentation', 'network', 'write'],
+      keywords: ['presented', 'spoke', 'discussed', 'call', 'meeting'],
     },
     {
       id: 'p-others',
