@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   History,
   RefreshCw,
   Save,
+  Sparkles,
   Target,
   Trash2,
   TrendingUp,
@@ -27,6 +28,7 @@ import {
   computeConsistency30Days,
   computeCurrentStreak,
   computeLongestStreak,
+  detectMatchingPillarIds,
   formatMonthYearLabel,
   formatReadableDate,
   formatShortDate,
@@ -46,6 +48,8 @@ interface JournalDraft {
   answers: Record<string, string>;
   habits: Record<string, boolean>;
   pillars: Record<string, boolean>;
+  autoPillars: Record<string, boolean>;
+  dismissedAutoPillars: Record<string, boolean>;
 }
 
 const HEATMAP_CELL_CLASSES: Record<HeatmapLevel, string> = {
@@ -62,6 +66,8 @@ function entryToDraft(entry?: JournalEntry): JournalDraft {
     answers: { ...(entry?.answers ?? {}) },
     habits: { ...(entry?.habits ?? {}) },
     pillars: { ...(entry?.pillars ?? {}) },
+    autoPillars: { ...(entry?.autoPillars ?? {}) },
+    dismissedAutoPillars: { ...(entry?.dismissedAutoPillars ?? {}) },
   };
 }
 
@@ -102,6 +108,15 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   });
   const [draftsByDate, setDraftsByDate] = useState<Record<string, JournalDraft>>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const autoDetectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoDetectTimerRef.current !== null) {
+        window.clearTimeout(autoDetectTimerRef.current);
+      }
+    };
+  }, []);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -168,13 +183,71 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handleAnswerChange = (questionId: string, value: string, maxChars: number) => {
     const clipped = value.slice(0, maxChars);
-    updateCurrentDraft((prev) => ({
-      ...prev,
-      answers: {
-        ...prev.answers,
-        [questionId]: clipped,
-      },
-    }));
+    const targetDate = selectedDate;
+
+    setDraftsByDate((prev) => {
+      const base = prev[targetDate] ?? entryToDraft(journalStore?.entries[targetDate]);
+      return {
+        ...prev,
+        [targetDate]: {
+          ...base,
+          answers: {
+            ...base.answers,
+            [questionId]: clipped,
+          },
+        },
+      };
+    });
+
+    if (!journalStore) return;
+    const configuredPillars = journalStore.config.pillars;
+    const savedTargetEntry = journalStore.entries[targetDate];
+
+    if (autoDetectTimerRef.current !== null) {
+      window.clearTimeout(autoDetectTimerRef.current);
+    }
+
+    autoDetectTimerRef.current = window.setTimeout(() => {
+      autoDetectTimerRef.current = null;
+      setDraftsByDate((prev) => {
+        const current = prev[targetDate] ?? entryToDraft(savedTargetEntry);
+        const matchedSet = new Set(detectMatchingPillarIds(current.answers, configuredPillars));
+
+        const nextPillars = { ...current.pillars };
+        const nextAuto = { ...current.autoPillars };
+        let changed = false;
+
+        for (const pillar of configuredPillars) {
+          const isMatched = matchedSet.has(pillar.id);
+          const isDismissed = Boolean(current.dismissedAutoPillars[pillar.id]);
+          const isCurrentlyTicked = Boolean(nextPillars[pillar.id]);
+          const isCurrentlyAuto = Boolean(nextAuto[pillar.id]);
+
+          if (isMatched) {
+            if (!isCurrentlyTicked && !isDismissed) {
+              nextPillars[pillar.id] = true;
+              nextAuto[pillar.id] = true;
+              changed = true;
+            }
+          } else if (isCurrentlyAuto) {
+            // Only remove ticks added automatically; manual ticks stay untouched
+            nextPillars[pillar.id] = false;
+            nextAuto[pillar.id] = false;
+            changed = true;
+          }
+        }
+
+        if (!changed) return prev;
+        return {
+          ...prev,
+          [targetDate]: {
+            ...current,
+            pillars: nextPillars,
+            autoPillars: nextAuto,
+          },
+        };
+      });
+    }, 500);
   };
 
   const handleToggleHabit = (habitId: string) => {
@@ -188,13 +261,38 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   };
 
   const handleTogglePillar = (pillarId: string) => {
-    updateCurrentDraft((prev) => ({
-      ...prev,
-      pillars: {
-        ...prev.pillars,
-        [pillarId]: !prev.pillars[pillarId],
-      },
-    }));
+    updateCurrentDraft((prev) => {
+      const wasChecked = Boolean(prev.pillars[pillarId]);
+      if (wasChecked) {
+        const wasAuto = Boolean(prev.autoPillars[pillarId]);
+        return {
+          ...prev,
+          pillars: {
+            ...prev.pillars,
+            [pillarId]: false,
+          },
+          autoPillars: {
+            ...prev.autoPillars,
+            [pillarId]: false,
+          },
+          dismissedAutoPillars: wasAuto
+            ? { ...prev.dismissedAutoPillars, [pillarId]: true }
+            : prev.dismissedAutoPillars,
+        };
+      }
+
+      return {
+        ...prev,
+        pillars: {
+          ...prev.pillars,
+          [pillarId]: true,
+        },
+        autoPillars: {
+          ...prev.autoPillars,
+          [pillarId]: false,
+        },
+      };
+    });
   };
 
   const handleSaveEntry = () => {
@@ -205,6 +303,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       answers: { ...activeDraft.answers },
       habits: { ...activeDraft.habits },
       pillars: { ...activeDraft.pillars },
+      autoPillars: { ...activeDraft.autoPillars },
+      dismissedAutoPillars: { ...activeDraft.dismissedAutoPillars },
       updatedAt: new Date().toISOString(),
     };
 
@@ -615,27 +715,40 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
                     {journalStore.config.pillars.map((pillar) => {
                       const checked = Boolean(activeDraft.pillars[pillar.id]);
+                      const isAuto = checked && Boolean(activeDraft.autoPillars[pillar.id]);
                       return (
                         <button
                           key={pillar.id}
                           type="button"
                           onClick={() => handleTogglePillar(pillar.id)}
-                          className={`nodrag w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
+                          className={`nodrag w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
                             checked
                               ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300/80 dark:border-indigo-700/60 text-indigo-900 dark:text-indigo-200'
                               : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
                           }`}
                         >
-                          <span
-                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition ${
-                              checked
-                                ? 'bg-indigo-500 border-indigo-500 text-white'
-                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
-                            }`}
-                          >
-                            {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </span>
-                          <span className="text-xs font-medium truncate">{pillar.name}</span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition ${
+                                checked
+                                  ? 'bg-indigo-500 border-indigo-500 text-white'
+                                  : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                              }`}
+                            >
+                              {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                            </span>
+                            <span className="text-xs font-medium truncate">{pillar.name}</span>
+                          </div>
+
+                          {isAuto && (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold shrink-0"
+                              title="Auto-detected from your journal answers"
+                            >
+                              <Sparkles className="w-2.5 h-2.5" />
+                              auto
+                            </span>
+                          )}
                         </button>
                       );
                     })}
