@@ -34,6 +34,20 @@ function normalizeConfig(rawConfig: unknown): JournalConfig | null {
   ) {
     return null;
   }
+
+  const rawVersions = Array.isArray(rawConfig.habitVersions)
+    ? rawConfig.habitVersions
+        .filter((v) => isRecord(v) && typeof v.effectiveFrom === 'string' && Array.isArray(v.habits))
+        .map((v) => ({
+          effectiveFrom: String((v as { effectiveFrom: unknown }).effectiveFrom),
+          habits: ((v as { habits: unknown[] }).habits).map((h) => ({
+            id: String((h as { id?: unknown }).id ?? ''),
+            name: String((h as { name?: unknown }).name ?? ''),
+          })),
+        }))
+        .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+    : undefined;
+
   return {
     questions: rawConfig.questions.map((q) => ({
       id: String((q as { id?: unknown }).id ?? ''),
@@ -44,14 +58,32 @@ function normalizeConfig(rawConfig: unknown): JournalConfig | null {
       id: String((h as { id?: unknown }).id ?? ''),
       name: String((h as { name?: unknown }).name ?? ''),
     })),
-    pillars: rawConfig.pillars.map((p) => ({
-      id: String((p as { id?: unknown }).id ?? ''),
-      name: String((p as { name?: unknown }).name ?? ''),
-      keywords: Array.isArray((p as { keywords?: unknown }).keywords)
-        ? ((p as { keywords: unknown[] }).keywords.map((k) => String(k)))
-        : [],
+    ...(rawVersions && rawVersions.length > 0 ? { habitVersions: rawVersions } : {}),
+    // Pillars are intentionally fixed to the canonical 8 engineering pillars
+    pillars: DEFAULT_JOURNAL_CONFIG.pillars.map((p) => ({
+      ...p,
+      keywords: [...p.keywords],
     })),
   };
+}
+
+const LEGACY_PILLAR_ID_MAP: Record<string, string> = {
+  'p-college': 'p-core-cs',
+  'p-reading': 'p-tools',
+  'p-others': 'p-internship',
+  'p-fitness': 'p-perf',
+};
+
+function remapLegacyPillarBooleans(
+  raw: Record<string, unknown> | undefined
+): Record<string, boolean> {
+  if (!raw) return {};
+  const mapped: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const targetKey = LEGACY_PILLAR_ID_MAP[k] ?? k;
+    mapped[targetKey] = Boolean(mapped[targetKey] || v);
+  }
+  return mapped;
 }
 
 function normalizeJournalStore(candidate: unknown): JournalStore | null {
@@ -75,19 +107,13 @@ function normalizeJournalStore(candidate: unknown): JournalStore | null {
           )
         : {},
       pillars: isRecord(rawEntry.pillars)
-        ? Object.fromEntries(
-            Object.entries(rawEntry.pillars).map(([k, v]) => [k, Boolean(v)])
-          )
+        ? remapLegacyPillarBooleans(rawEntry.pillars)
         : {},
       autoPillars: isRecord(rawEntry.autoPillars)
-        ? Object.fromEntries(
-            Object.entries(rawEntry.autoPillars).map(([k, v]) => [k, Boolean(v)])
-          )
+        ? remapLegacyPillarBooleans(rawEntry.autoPillars)
         : undefined,
       dismissedAutoPillars: isRecord(rawEntry.dismissedAutoPillars)
-        ? Object.fromEntries(
-            Object.entries(rawEntry.dismissedAutoPillars).map(([k, v]) => [k, Boolean(v)])
-          )
+        ? remapLegacyPillarBooleans(rawEntry.dismissedAutoPillars)
         : undefined,
       updatedAt: typeof rawEntry.updatedAt === 'string' ? rawEntry.updatedAt : '',
     };

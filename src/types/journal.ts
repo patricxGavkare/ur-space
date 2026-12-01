@@ -22,6 +22,12 @@ export interface JournalHabitConfig {
   name: string;
 }
 
+export interface JournalHabitVersion {
+  /** ISO date key (YYYY-MM-DD) from which this habit list takes effect (>= effectiveFrom) */
+  effectiveFrom: string;
+  habits: JournalHabitConfig[];
+}
+
 export interface JournalPillarConfig {
   id: string;
   name: string;
@@ -31,6 +37,7 @@ export interface JournalPillarConfig {
 export interface JournalConfig {
   questions: JournalQuestionConfig[];
   habits: JournalHabitConfig[];
+  habitVersions?: JournalHabitVersion[];
   pillars: JournalPillarConfig[];
 }
 
@@ -55,43 +62,43 @@ export const DEFAULT_JOURNAL_CONFIG: JournalConfig = {
   pillars: [
     {
       id: 'p-dsa',
-      name: 'DSA / Coding',
-      keywords: ['dsa', 'leetcode', 'code', 'coding', 'algorithm'],
+      name: 'DSA Mastery',
+      keywords: ['dsa', 'leetcode', 'codeforces', 'code', 'coding', 'algorithm', 'algorithms'],
     },
     {
-      id: 'p-fitness',
-      name: 'Fitness / Health',
-      keywords: ['gym', 'run', 'running', 'walk', 'workout', 'exercise'],
-    },
-    {
-      id: 'p-reading',
-      name: 'Reading / Learning',
-      keywords: ['read', 'book', 'learn', 'course'],
-    },
-    {
-      id: 'p-discipline',
-      name: 'Discipline / Growth',
-      keywords: ['discipline', 'routine', 'woke', 'early'],
+      id: 'p-core-cs',
+      name: 'Core CS Knowledge',
+      keywords: ['os', 'dbms', 'cn', 'networks', 'oops', 'sql', 'core', 'computer'],
     },
     {
       id: 'p-project',
-      name: 'Project / Build',
-      keywords: ['project', 'build', 'built', 'feature', 'commit'],
+      name: 'Project Engineering',
+      keywords: ['project', 'build', 'built', 'feature', 'commit', 'engineering', 'deploy'],
     },
     {
-      id: 'p-college',
-      name: 'College / Study',
-      keywords: ['college', 'lecture', 'assignment', 'study', 'exam'],
+      id: 'p-tools',
+      name: 'Engineering Tools',
+      keywords: ['git', 'github', 'docker', 'linux', 'vscode', 'cli', 'terminal', 'tool', 'tools'],
+    },
+    {
+      id: 'p-internship',
+      name: 'Internship Readiness',
+      keywords: ['internship', 'resume', 'interview', 'apply', 'applied', 'mock', 'portfolio'],
     },
     {
       id: 'p-comm',
-      name: 'Communication',
-      keywords: ['presented', 'spoke', 'discussed', 'call', 'meeting'],
+      name: 'Communication & Networking',
+      keywords: ['presented', 'spoke', 'discussed', 'call', 'meeting', 'communication', 'networking', 'linkedin'],
     },
     {
-      id: 'p-others',
-      name: 'Others',
-      keywords: ['others', 'family', 'errand', 'chore', 'rest'],
+      id: 'p-perf',
+      name: 'Physical & Mental Performance',
+      keywords: ['gym', 'run', 'running', 'walk', 'workout', 'exercise', 'fitness', 'meditation', 'health'],
+    },
+    {
+      id: 'p-discipline',
+      name: 'Character & Discipline',
+      keywords: ['discipline', 'routine', 'woke', 'early', 'character', 'consistency', 'focus'],
     },
   ],
   habits: [
