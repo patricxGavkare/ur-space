@@ -334,7 +334,20 @@ function isValidJournalStoreObject(parsed) {
   );
 }
 
-// 4. File-based Workspace & Journal Stores
+function isValidSleepStoreObject(parsed) {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      parsed.config &&
+      typeof parsed.config === 'object' &&
+      typeof parsed.config.goalMinutes === 'number' &&
+      parsed.entries &&
+      typeof parsed.entries === 'object' &&
+      !Array.isArray(parsed.entries)
+  );
+}
+
+// 4. File-based Workspace, Journal & Sleep Stores
 registerJsonFileStore({
   channelPrefix: 'store',
   filePrefix: 'workspaces',
@@ -345,6 +358,12 @@ registerJsonFileStore({
   channelPrefix: 'journal',
   filePrefix: 'journal',
   isValid: isValidJournalStoreObject,
+});
+
+registerJsonFileStore({
+  channelPrefix: 'sleep',
+  filePrefix: 'sleep',
+  isValid: isValidSleepStoreObject,
 });
 
 // 5. Encrypted Secret Store via Electron safeStorage
