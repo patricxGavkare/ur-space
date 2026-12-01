@@ -21,6 +21,7 @@ export interface StickyData extends Record<string, unknown> {
   title: string;
   content: string;
   color: StickyColor;
+  font?: 'hand' | 'clean';
   updatedAt?: string;
 }
 

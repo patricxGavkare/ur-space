@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
-import { Trash2, Palette } from 'lucide-react';
+import { Trash2, Palette, Type } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
 
 const colorStyles: Record<StickyColor, string> = {
@@ -28,6 +28,8 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const title = nodeData.title ?? '';
   const content = nodeData.content ?? '';
   const color: StickyColor = nodeData.color && colorStyles[nodeData.color] ? nodeData.color : 'yellow';
+  const fontMode: 'hand' | 'clean' = nodeData.font === 'clean' ? 'clean' : 'hand';
+  const isHand = fontMode === 'hand';
 
   return (
     <div
@@ -51,15 +53,28 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         }`}
       />
 
-      <div className="flex items-center justify-between pb-2 border-b border-black/10 dark:border-white/10 mb-2 shrink-0">
+      <div className="flex items-center justify-between pb-2 border-b border-black/10 dark:border-white/10 mb-2 shrink-0 gap-1">
         <input
           type="text"
           value={title}
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
           placeholder="Note title..."
-          className="nodrag font-hand font-semibold tracking-[-0.02em] text-2xl bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
+          className={`nodrag font-semibold tracking-[-0.02em] bg-transparent outline-none w-full mr-1 placeholder:opacity-50 ${
+            isHand ? 'font-hand text-2xl' : 'font-sans text-sm'
+          }`}
         />
-        <div className="flex items-center gap-1 nodrag">
+        <div className="flex items-center gap-1 nodrag shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              nodeData.onUpdate?.(id, { font: isHand ? 'clean' : 'hand' }, true)
+            }
+            className="px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition text-[11px] font-medium opacity-75 hover:opacity-100 inline-flex items-center gap-1"
+            title={isHand ? 'Font: Handwriting (switch to Clean)' : 'Font: Clean (switch to Handwriting)'}
+          >
+            <Type className="w-3 h-3" />
+            <span>{isHand ? 'Hand' : 'Clean'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowColors((prev) => !prev)}
@@ -100,7 +115,11 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         value={content}
         onChange={(e) => nodeData.onUpdate?.(id, { content: e.target.value }, true)}
         placeholder="Type notes, formulas, ideas..."
-        className="nodrag sticky-ruled-lines flex-1 w-full bg-transparent resize-none outline-none font-hand text-xl leading-7 placeholder:opacity-40"
+        className={`nodrag flex-1 w-full bg-transparent resize-none outline-none placeholder:opacity-40 ${
+          isHand
+            ? 'sticky-ruled-lines font-hand text-xl leading-7'
+            : 'font-sans text-xs leading-relaxed'
+        }`}
       />
 
       <div className="absolute bottom-1 right-1.5 opacity-30 group-hover/card:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
