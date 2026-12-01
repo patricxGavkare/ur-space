@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Eraser, Pen, Download, RotateCcw, Undo2, Check } from 'lucide-react';
 import type { SketchStroke } from '../types/canvas';
-import { isPointTouchingStroke, renderStrokesToCanvas } from '../utils/sketchRenderer';
+import { isSegmentTouchingStroke, renderStrokesToCanvas } from '../utils/sketchRenderer';
 
 interface WhiteboardModalProps {
   title: string;
@@ -41,6 +41,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
   const activePointerIdRef = useRef<number | null>(null);
   const activeStrokeRef = useRef<SketchStroke | null>(null);
   const erasedInGestureRef = useRef(false);
+  const lastErasePointRef = useRef<[number, number] | null>(null);
 
   // Measure modal canvas body
   useEffect(() => {
@@ -89,9 +90,9 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     return [x, y];
   };
 
-  const eraseAtPoint = (px: number, py: number) => {
+  const eraseSegment = (fromPt: [number, number], toPt: [number, number]) => {
     setStrokes((prev) => {
-      const remaining = prev.filter((s) => !isPointTouchingStroke(s, px, py, 10));
+      const remaining = prev.filter((s) => !isSegmentTouchingStroke(s, fromPt, toPt, 10));
       if (remaining.length === prev.length) return prev;
       if (!erasedInGestureRef.current) {
         erasedInGestureRef.current = true;
@@ -111,7 +112,8 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
 
     if (isEraser) {
       erasedInGestureRef.current = false;
-      eraseAtPoint(pt[0], pt[1]);
+      lastErasePointRef.current = pt;
+      eraseSegment(pt, pt);
       return;
     }
 
@@ -133,7 +135,9 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     if (!pt) return;
 
     if (isEraser) {
-      eraseAtPoint(pt[0], pt[1]);
+      const prevPt = lastErasePointRef.current ?? pt;
+      lastErasePointRef.current = pt;
+      eraseSegment(prevPt, pt);
       return;
     }
 
@@ -165,6 +169,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({
     activePointerIdRef.current = null;
     activeStrokeRef.current = null;
     erasedInGestureRef.current = false;
+    lastErasePointRef.current = null;
   };
 
   const handleUndoLast = useCallback(() => {

@@ -67,10 +67,64 @@ function distToSegmentSquared(
   return (px - projX) * (px - projX) + (py - projY) * (py - projY);
 }
 
-export function isPointTouchingStroke(
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const ccw = (p1x: number, p1y: number, p2x: number, p2y: number, p3x: number, p3y: number) =>
+    (p3y - p1y) * (p2x - p1x) - (p2y - p1y) * (p3x - p1x);
+
+  const d1 = ccw(cx, cy, dx, dy, ax, ay);
+  const d2 = ccw(cx, cy, dx, dy, bx, by);
+  const d3 = ccw(ax, ay, bx, by, cx, cy);
+  const d4 = ccw(ax, ay, bx, by, dx, dy);
+
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+
+  const onSeg = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    qx <= Math.max(px, rx) &&
+    qx >= Math.min(px, rx) &&
+    qy <= Math.max(py, ry) &&
+    qy >= Math.min(py, ry);
+
+  if (d1 === 0 && onSeg(cx, cy, ax, ay, dx, dy)) return true;
+  if (d2 === 0 && onSeg(cx, cy, bx, by, dx, dy)) return true;
+  if (d3 === 0 && onSeg(ax, ay, cx, cy, bx, by)) return true;
+  if (d4 === 0 && onSeg(ax, ay, dx, dy, bx, by)) return true;
+  return false;
+}
+
+function segmentToSegmentDistSq(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): number {
+  if (segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+  return Math.min(
+    distToSegmentSquared(ax, ay, cx, cy, dx, dy),
+    distToSegmentSquared(bx, by, cx, cy, dx, dy),
+    distToSegmentSquared(cx, cy, ax, ay, bx, by),
+    distToSegmentSquared(dx, dy, ax, ay, bx, by)
+  );
+}
+
+export function isSegmentTouchingStroke(
   stroke: SketchStroke,
-  px: number,
-  py: number,
+  a: [number, number],
+  b: [number, number],
   tolerance = 8
 ): boolean {
   const pts = stroke.points;
@@ -80,15 +134,15 @@ export function isPointTouchingStroke(
   const thresholdSq = threshold * threshold;
 
   if (pts.length === 1) {
-    const dx = px - pts[0][0];
-    const dy = py - pts[0][1];
-    return dx * dx + dy * dy <= thresholdSq;
+    return distToSegmentSquared(pts[0][0], pts[0][1], a[0], a[1], b[0], b[1]) <= thresholdSq;
   }
 
   for (let i = 0; i < pts.length - 1; i++) {
-    const dSq = distToSegmentSquared(
-      px,
-      py,
+    const dSq = segmentToSegmentDistSq(
+      a[0],
+      a[1],
+      b[0],
+      b[1],
       pts[i][0],
       pts[i][1],
       pts[i + 1][0],
@@ -98,4 +152,13 @@ export function isPointTouchingStroke(
   }
 
   return false;
+}
+
+export function isPointTouchingStroke(
+  stroke: SketchStroke,
+  px: number,
+  py: number,
+  tolerance = 8
+): boolean {
+  return isSegmentTouchingStroke(stroke, [px, py], [px, py], tolerance);
 }
