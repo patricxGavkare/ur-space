@@ -1,6 +1,7 @@
 import type { Node } from '@xyflow/react';
 import type { GeneratedWorkspacePlan, StickyColor } from '../types/canvas';
 import { getJournalSummaryCounts } from './journalStorage';
+import { getSleepSummaryCounts } from './sleepStorage';
 
 let cachedModelName: string | null = null;
 
@@ -129,6 +130,20 @@ export function summarizeCanvasForPrompt(nodes: Node[]): string {
             questionCount: counts.questionCount,
             habitCount: counts.habitCount,
             pillarCount: counts.pillarCount,
+          },
+        };
+      }
+      if (n.type === 'sleep') {
+        // Privacy: NEVER include personal sleep times or energy ratings in Gemini prompts.
+        const counts = getSleepSummaryCounts();
+        return {
+          id: n.id,
+          type: n.type,
+          parentId: n.parentId,
+          data: {
+            title: 'Sleep & Energy',
+            entryCount: counts.entryCount,
+            goalMinutes: counts.goalMinutes,
           },
         };
       }

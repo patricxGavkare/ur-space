@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
-  PenTool, BookOpen, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
+  PenTool, BookOpen, BedDouble, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
   Download, Upload, Edit2, Check, Grid3x3
 } from 'lucide-react';
 import type { NodeType, Workspace } from '../types/canvas';
@@ -369,6 +369,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <BookOpen className="w-3.5 h-3.5" />
           <span>Journal</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onAddNode('sleep')}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 hover:bg-violet-100 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 text-xs font-semibold transition whitespace-nowrap"
+          title="Add Sleep & Energy Card"
+        >
+          <BedDouble className="w-3.5 h-3.5" />
+          <span>Sleep</span>
         </button>
       </div>
 

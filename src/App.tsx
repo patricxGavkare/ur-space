@@ -26,6 +26,7 @@ import { FileLinkNode } from './components/nodes/FileLinkNode';
 import { GroupZoneNode } from './components/nodes/GroupZoneNode';
 import { SketchNode } from './components/nodes/SketchNode';
 import { JournalNode } from './components/nodes/JournalNode';
+import { SleepNode } from './components/nodes/SleepNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import type {
@@ -48,6 +49,7 @@ import {
   saveWorkspaceStoreSync,
 } from './services/storage';
 import { flushJournalSaveSync } from './services/journalStorage';
+import { flushSleepSaveSync } from './services/sleepStorage';
 import { generateWorkspacePlan } from './services/gemini';
 import {
   applyZoneContainment,
@@ -257,6 +259,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         saveWorkspaceStoreSync(synced);
       }
       flushJournalSaveSync();
+      flushSleepSaveSync();
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -515,6 +518,18 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
           }}
         />
       ),
+      sleep: (props: React.ComponentProps<typeof SleepNode>) => (
+        <SleepNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+            onToast: showToast,
+          }}
+        />
+      ),
     }),
     [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast]
   );
@@ -679,6 +694,19 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             data: { title: 'Daily Journal' },
           };
           logActivity('Added Daily Journal card', id);
+          break;
+        case 'sleep':
+          newNode = {
+            id,
+            type: 'sleep',
+            position: {
+              x: Math.round(center.x - 340),
+              y: Math.round(center.y - 210),
+            },
+            style: { width: 680, height: 420 },
+            data: { title: 'Sleep & Energy' },
+          };
+          logActivity('Added Sleep & Energy card', id);
           break;
         default:
           return;
@@ -1077,6 +1105,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
                 return '#c084fc';
               case 'journal':
                 return '#10b981';
+              case 'sleep':
+                return '#8b5cf6';
               case 'groupZone':
                 return darkMode ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.18)';
               default:
@@ -1107,7 +1137,9 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
                     ? 'The zone will be removed, while any cards inside it will stay safely on your canvas.'
                     : nodeToDelete.type === 'journal'
                       ? 'This removes the Journal card from your canvas, while your saved journal entries and history stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                      : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
+                      : nodeToDelete.type === 'sleep'
+                        ? 'This removes the Sleep & Energy card from your canvas, while your saved sleep logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                        : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
                 </p>
               </div>
             </div>

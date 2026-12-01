@@ -13,6 +13,7 @@ const DEFAULT_SIZES: Record<string, Size> = {
   fileLink: { width: 260, height: 230 },
   sketch: { width: 320, height: 240 },
   journal: { width: 1100, height: 760 },
+  sleep: { width: 680, height: 420 },
   groupZone: { width: 620, height: 440 },
 };
 
