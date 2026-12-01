@@ -97,7 +97,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         className="nodrag flex-1 w-full bg-transparent resize-none outline-none text-xs leading-relaxed placeholder:opacity-40"
       />
 
-      <div className="absolute bottom-1 right-1 opacity-20 group-hover:opacity-60 pointer-events-none text-[10px]">
+      <div className="absolute bottom-1 right-1.5 opacity-30 group-hover:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
         ⤡
       </div>
 

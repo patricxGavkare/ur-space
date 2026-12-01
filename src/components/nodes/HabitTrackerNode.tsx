@@ -18,7 +18,7 @@ function getLast7Days() {
     const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
     days.push({
       key: formatLocalDateKey(d),
-      label: d.toLocaleDateString('en-US', { weekday: 'narrow' }),
+      label: d.toLocaleDateString('en-US', { weekday: 'short' }),
       isToday: i === 0,
     });
   }
@@ -92,13 +92,13 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-xl p-4 w-full h-full min-w-[280px] min-h-[200px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
+      className={`bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl shadow-xl p-4 w-full h-full min-w-[400px] min-h-[210px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
         selected ? 'ring-2 ring-emerald-500/80 shadow-2xl' : ''
       }`}
     >
       <NodeResizer
-        minWidth={280}
-        minHeight={200}
+        minWidth={400}
+        minHeight={210}
         isVisible={selected}
         lineClassName="!border-emerald-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-emerald-600 !rounded-full shadow-md"
@@ -127,13 +127,17 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
         </button>
       </div>
 
-      <div className="flex items-center justify-end gap-1.5 mb-2 pr-1 text-[10px] font-semibold text-slate-400 shrink-0">
-        <div className="flex-1 text-left text-slate-500 dark:text-slate-400">Habit</div>
-        <div className="w-6 text-center">🔥</div>
+      <div className="flex items-center justify-end gap-1.5 mb-2 pr-1 text-[11px] font-semibold text-slate-500 dark:text-slate-300 shrink-0">
+        <div className="flex-1 min-w-[140px] text-left">Habit</div>
+        <div className="w-7 text-center">🔥</div>
         {days.map((d) => (
           <div
             key={d.key}
-            className={`w-5 text-center ${d.isToday ? 'text-emerald-500 font-bold' : ''}`}
+            className={`w-7 text-center rounded py-0.5 ${
+              d.isToday
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-bold'
+                : ''
+            }`}
           >
             {d.label}
           </div>
@@ -143,45 +147,46 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
 
       <div className="nodrag space-y-2 flex-1 overflow-y-auto mb-3 pr-1 min-h-[60px]">
         {habits.length === 0 ? (
-          <p className="text-[11px] text-slate-400 italic text-center py-3">
+          <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-3">
             No habits yet. Add one below.
           </p>
         ) : (
           habits.map((habit) => (
             <div key={habit.id} className="flex items-center gap-1.5 group">
-              <div className="flex-1 text-xs truncate font-medium" title={habit.name}>
+              <div className="flex-1 min-w-[140px] text-xs truncate font-medium" title={habit.name}>
                 {habit.name}
               </div>
 
-              <div className="w-6 text-center text-xs font-bold text-orange-500">
+              <div className="w-7 text-center text-xs font-bold text-orange-500">
                 {habit.streak}
               </div>
 
               {days.map((d) => {
                 const isDone = Boolean(habit.days?.[d.key]);
                 return (
-                  <button
-                    key={d.key}
-                    type="button"
-                    onClick={() => toggleDay(habit.id, d.key)}
-                    className={`w-5 h-5 rounded flex items-center justify-center text-[10px] transition-all ${
-                      isDone
-                        ? 'bg-emerald-500 text-white shadow-sm'
-                        : d.isToday
-                        ? 'border border-emerald-400/80 bg-emerald-50 dark:bg-emerald-950/30'
-                        : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                    title={`${habit.name} on ${d.key}`}
-                  >
-                    {isDone && <Check className="w-3 h-3 stroke-[3]" />}
-                  </button>
+                  <div key={d.key} className="w-7 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => toggleDay(habit.id, d.key)}
+                      className={`w-5 h-5 rounded flex items-center justify-center text-[11px] transition-all ${
+                        isDone
+                          ? 'bg-emerald-500 text-white shadow-sm'
+                          : d.isToday
+                          ? 'border border-emerald-400/90 bg-emerald-50 dark:bg-emerald-950/40'
+                          : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                      title={`${habit.name} on ${d.key}`}
+                    >
+                      {isDone && <Check className="w-3 h-3 stroke-[3]" />}
+                    </button>
+                  </div>
                 );
               })}
 
               <button
                 type="button"
                 onClick={() => deleteHabit(habit.id)}
-                className="w-4 opacity-0 group-hover:opacity-100 hover:text-red-500 text-slate-400 transition"
+                className="w-4 opacity-0 group-hover:opacity-100 hover:text-red-500 text-slate-400 dark:text-slate-300 transition"
                 title="Remove habit"
               >
                 <Trash2 className="w-3 h-3" />
@@ -200,7 +205,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
           placeholder="New habit name..."
           value={newHabitName}
           onChange={(e) => setNewHabitName(e.target.value)}
-          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-1 focus:ring-emerald-500"
+          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-400 dark:placeholder:text-slate-300/70 focus:ring-1 focus:ring-emerald-500"
         />
         <button
           type="submit"

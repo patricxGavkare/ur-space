@@ -9,7 +9,7 @@ interface Size {
 const DEFAULT_SIZES: Record<string, Size> = {
   sticky: { width: 256, height: 210 },
   todo: { width: 288, height: 270 },
-  habit: { width: 340, height: 250 },
+  habit: { width: 420, height: 250 },
   fileLink: { width: 260, height: 230 },
   sketch: { width: 320, height: 240 },
   groupZone: { width: 620, height: 440 },

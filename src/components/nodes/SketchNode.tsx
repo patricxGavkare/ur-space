@@ -111,7 +111,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         <canvas ref={canvasRef} className="w-full h-full block" />
         {strokes.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+            <span className="text-xs text-slate-500 dark:text-slate-300 font-medium">
               Double-click or click Edit to draw
             </span>
           </div>

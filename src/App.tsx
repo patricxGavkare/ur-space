@@ -568,10 +568,10 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             id,
             type: 'habit',
             position: {
-              x: Math.round(center.x - 170 + jitter()),
+              x: Math.round(center.x - 210 + jitter()),
               y: Math.round(center.y - 125 + jitter()),
             },
-            style: { width: 340, height: 250 },
+            style: { width: 420, height: 250 },
             data: { title: 'Habit Tracker', habits: [] },
           };
           logActivity('Added Habit Tracker', id);

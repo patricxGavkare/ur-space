@@ -81,7 +81,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       </div>
 
       <div className="mb-3 shrink-0">
-        <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1 font-medium">
+        <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-300 mb-1 font-medium">
           <span>Progress</span>
           <span>
             {completedCount}/{items.length} ({progressPct}%)
@@ -97,7 +97,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       <div className="nodrag space-y-1.5 flex-1 overflow-y-auto pr-1 mb-3 min-h-[60px]">
         {items.length === 0 ? (
-          <p className="text-[11px] text-slate-400 italic text-center py-3">
+          <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-3">
             No tasks yet. Add one below.
           </p>
         ) : (
@@ -114,11 +114,11 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 {item.completed ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 ) : (
-                  <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                  <Circle className="w-4 h-4 text-slate-400 dark:text-slate-300 shrink-0" />
                 )}
                 <span
                   className={`break-words ${
-                    item.completed ? 'line-through text-slate-400 dark:text-slate-500' : ''
+                    item.completed ? 'line-through text-slate-400 dark:text-slate-400' : ''
                   }`}
                 >
                   {item.text}
@@ -127,7 +127,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               <button
                 type="button"
                 onClick={() => deleteItem(item.id)}
-                className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 transition text-slate-400"
+                className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 transition text-slate-400 dark:text-slate-300"
                 title="Remove task"
               >
                 <Trash2 className="w-3 h-3" />
@@ -146,7 +146,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           placeholder="New task..."
           value={newText}
           onChange={(e) => setNewText(e.target.value)}
-          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-1 focus:ring-indigo-500"
+          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-400 dark:placeholder:text-slate-300/70 focus:ring-1 focus:ring-indigo-500"
         />
         <button
           type="submit"
