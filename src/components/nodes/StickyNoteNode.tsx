@@ -100,7 +100,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         value={content}
         onChange={(e) => nodeData.onUpdate?.(id, { content: e.target.value }, true)}
         placeholder="Type notes, formulas, ideas..."
-        className="nodrag flex-1 w-full bg-transparent resize-none outline-none font-hand text-xl leading-7 placeholder:opacity-40"
+        className="nodrag sticky-ruled-lines flex-1 w-full bg-transparent resize-none outline-none font-hand text-xl leading-7 placeholder:opacity-40"
       />
 
       <div className="absolute bottom-1 right-1.5 opacity-30 group-hover/card:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
