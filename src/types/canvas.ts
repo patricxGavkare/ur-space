@@ -20,6 +20,7 @@ export interface NodeCallbacks {
   onActivity?: (action: string, targetNodeId?: string) => void;
   onEditSketch?: (id: string) => void;
   onToast?: (message: string) => void;
+  onAddSubZone?: (parentZoneId: string) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {
@@ -67,6 +68,7 @@ export interface GroupZoneData extends Record<string, unknown> {
   label: string;
   description?: string;
   color: string;
+  fontSize?: number;
 }
 
 export interface SketchStroke {

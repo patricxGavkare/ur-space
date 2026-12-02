@@ -48,43 +48,125 @@ export function getAbsolutePosition(node: Node, nodeMap: Map<string, Node>): { x
   return { x, y };
 }
 
+function getNodeDepth(node: Node, nodeMap: Map<string, Node>): number {
+  let depth = 0;
+  let currentParentId = node.parentId;
+  const visited = new Set<string>([node.id]);
+
+  while (currentParentId && !visited.has(currentParentId)) {
+    visited.add(currentParentId);
+    const parent = nodeMap.get(currentParentId);
+    if (!parent) break;
+    depth += 1;
+    currentParentId = parent.parentId;
+  }
+
+  return depth;
+}
+
+function getDescendantIds(rootId: string, nodes: Node[]): Set<string> {
+  const descendants = new Set<string>();
+  const queue = [rootId];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const node of nodes) {
+      if (node.parentId === current && !descendants.has(node.id)) {
+        descendants.add(node.id);
+        queue.push(node.id);
+      }
+    }
+  }
+
+  return descendants;
+}
+
 /**
- * Ensures React Flow ordering invariant: parent groupZone nodes always precede child nodes.
+ * Ensures React Flow ordering invariant: parent groupZone nodes always precede
+ * child sub-zones and child cards (topological ancestor-first order), and assigns
+ * layered negative zIndex values so sub-zones sit visibly inside parent zones.
  */
 export function sortZonesFirst(nodes: Node[]): Node[] {
-  const zones = nodes.filter((n) => n.type === 'groupZone');
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const zones = nodes
+    .filter((n) => n.type === 'groupZone')
+    .map((zone) => {
+      const depth = getNodeDepth(zone, nodeMap);
+      const zIndex = Math.min(-1, -10 + depth * 3);
+      return {
+        zone: zone.style?.zIndex === zIndex ? zone : { ...zone, style: { ...zone.style, zIndex } },
+        depth,
+      };
+    })
+    .sort((a, b) => a.depth - b.depth)
+    .map((entry) => entry.zone);
+
   const others = nodes.filter((n) => n.type !== 'groupZone');
   return [...zones, ...others];
 }
 
 /**
- * Attaches or detaches a dragged card from a GroupZone based on where its center lands.
+ * Attaches or detaches a dragged card or sub-zone from a GroupZone based on where
+ * its center lands, preferring the deepest innermost containing zone.
  */
 export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const movedNode = nodeMap.get(movedNodeId);
-  if (!movedNode || movedNode.type === 'groupZone') return nodes;
+  if (!movedNode) return nodes;
 
   const absPos = getAbsolutePosition(movedNode, nodeMap);
   const size = getNodeDimensions(movedNode);
+  const movedArea = size.width * size.height;
   const centerX = absPos.x + size.width / 2;
   const centerY = absPos.y + size.height / 2;
 
-  const targetZone = nodes.find((candidate) => {
-    if (candidate.type !== 'groupZone' || candidate.id === movedNode.id) return false;
+  const blockedIds =
+    movedNode.type === 'groupZone'
+      ? getDescendantIds(movedNode.id, nodes)
+      : new Set<string>();
+  blockedIds.add(movedNode.id);
+
+  let targetZone: Node | null = null;
+  let targetDepth = -1;
+  let targetArea = Infinity;
+
+  for (const candidate of nodes) {
+    if (candidate.type !== 'groupZone' || blockedIds.has(candidate.id)) continue;
+
     const zAbs = getAbsolutePosition(candidate, nodeMap);
     const zSize = getNodeDimensions(candidate);
-    return (
+    const containsCenter =
       centerX >= zAbs.x &&
       centerX <= zAbs.x + zSize.width &&
       centerY >= zAbs.y &&
-      centerY <= zAbs.y + zSize.height
-    );
-  });
+      centerY <= zAbs.y + zSize.height;
+
+    if (!containsCenter) continue;
+
+    const zArea = zSize.width * zSize.height;
+    // Prevent standalone outer zones from accidentally nesting into smaller/equal zones
+    if (
+      movedNode.type === 'groupZone' &&
+      movedNode.parentId !== candidate.id &&
+      zArea <= movedArea * 1.15
+    ) {
+      continue;
+    }
+
+    const depth = getNodeDepth(candidate, nodeMap);
+    if (depth > targetDepth || (depth === targetDepth && zArea < targetArea)) {
+      targetZone = candidate;
+      targetDepth = depth;
+      targetArea = zArea;
+    }
+  }
 
   if (targetZone) {
     if (movedNode.parentId === targetZone.id) return nodes;
     const zAbs = getAbsolutePosition(targetZone, nodeMap);
+    const zFont = Number((targetZone.data as Record<string, unknown>)?.fontSize ?? 14);
+    const topInset = Math.max(54, Math.round(zFont + 38));
+
     const updated = nodes.map((n) =>
       n.id === movedNode.id
         ? {
@@ -92,7 +174,7 @@ export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[]
             parentId: targetZone.id,
             position: {
               x: Math.max(16, Math.round(absPos.x - zAbs.x)),
-              y: Math.max(54, Math.round(absPos.y - zAbs.y)),
+              y: Math.max(topInset, Math.round(absPos.y - zAbs.y)),
             },
           }
         : n
@@ -102,7 +184,7 @@ export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[]
 
   if (!movedNode.parentId) return nodes;
 
-  return nodes.map((n) => {
+  const detached = nodes.map((n) => {
     if (n.id !== movedNode.id) return n;
     const { parentId: _removed, ...rest } = n;
     return {
@@ -113,6 +195,7 @@ export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[]
       },
     };
   });
+  return sortZonesFirst(detached);
 }
 
 /**
@@ -234,7 +317,17 @@ export function autoArrangeNodes(nodes: Node[]): Node[] {
     updatedMap.set(n.id, n);
   }
 
-  for (const [zoneId, children] of childrenByZone.entries()) {
+  // Arrange inner nested zones bottom-up before outer zones
+  const zonesBottomUp = sortZonesFirst(nodes)
+    .filter((n) => n.type === 'groupZone')
+    .reverse();
+
+  for (const zoneRef of zonesBottomUp) {
+    const zoneId = zoneRef.id;
+    const children = (childrenByZone.get(zoneId) || []).map(
+      (child) => updatedMap.get(child.id) || child
+    );
+    if (children.length === 0) continue;
     const zone = updatedMap.get(zoneId);
     if (!zone) continue;
 

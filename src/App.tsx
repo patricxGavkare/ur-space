@@ -383,16 +383,31 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
 
     setNodes((nds) => {
       const nodeMap = new Map(nds.map((n) => [n.id, n]));
-      return nds
+      const deletedNode = nodeMap.get(deletedId);
+      const grandParentId = deletedNode?.parentId;
+
+      const next = nds
         .filter((n) => n.id !== deletedId)
         .map((n) => {
           if (n.parentId === deletedId) {
+            if (grandParentId && deletedNode) {
+              return {
+                ...n,
+                parentId: grandParentId,
+                position: {
+                  x: Math.round(deletedNode.position.x + n.position.x),
+                  y: Math.round(deletedNode.position.y + n.position.y),
+                },
+              };
+            }
             const abs = getAbsolutePosition(n, nodeMap);
             const { parentId: _removed, ...rest } = n;
             return { ...rest, position: abs };
           }
           return n;
         });
+
+      return sortZonesFirst(next);
     });
 
     setEdges((eds) => eds.filter((e) => e.source !== deletedId && e.target !== deletedId));
@@ -434,6 +449,66 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
       );
     },
     [pushSnapshot, setNodes]
+  );
+
+  const handleAddSubZone = useCallback(
+    (parentZoneId: string) => {
+      flushPendingEditSnapshot();
+      const currentNodes = nodesRef.current;
+      const parentZone = currentNodes.find((n) => n.id === parentZoneId);
+      if (!parentZone) return;
+
+      const existingSubs = currentNodes.filter(
+        (n) => n.parentId === parentZoneId && n.type === 'groupZone'
+      );
+      const pSize = getNodeDimensions(parentZone);
+      const parentFont = Number((parentZone.data as Record<string, unknown>)?.fontSize ?? 14);
+      const topInset = Math.max(66, Math.round(parentFont + 46));
+
+      const subW = Math.max(240, Math.min(380, Math.round(pSize.width - 48)));
+      const subH = Math.max(165, Math.min(260, Math.round(pSize.height - topInset - 24)));
+      const colOffset = existingSubs.length % 2;
+      const rowOffset = Math.floor(existingSubs.length / 2);
+      const subX = Math.max(20, Math.min(Math.max(20, pSize.width - subW - 20), 24 + colOffset * 40));
+      const subY = topInset + rowOffset * 32;
+
+      const subColorPalette = ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
+      const subColor = subColorPalette[existingSubs.length % subColorPalette.length];
+      const newSubId = `groupZone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      const subZoneNode: Node = {
+        id: newSubId,
+        type: 'groupZone',
+        parentId: parentZoneId,
+        position: { x: subX, y: subY },
+        data: {
+          label: `Sub-zone ${existingSubs.length + 1}`,
+          color: subColor,
+          fontSize: 14,
+        },
+        style: { width: subW, height: subH },
+      };
+
+      pushSnapshot();
+      setNodes((nds) => {
+        const expanded = nds.map((n) => {
+          if (n.id !== parentZoneId) return n;
+          const size = getNodeDimensions(n);
+          const neededW = Math.max(size.width, subX + subW + 24);
+          const neededH = Math.max(size.height, subY + subH + 24);
+          if (neededW === size.width && neededH === size.height) return n;
+          return {
+            ...n,
+            style: { ...n.style, width: neededW, height: neededH },
+          };
+        });
+        return sortZonesFirst([...expanded, subZoneNode]);
+      });
+
+      logActivity('Added Sub-zone inside zone', newSubId);
+      showToast('Added Sub-zone — resize or drag cards inside it');
+    },
+    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
   );
 
   // nodeTypes memoized cleanly with stable callbacks so nodes never remount while typing
@@ -491,6 +566,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
             onActivity: logActivity,
+            onAddSubZone: handleAddSubZone,
           }}
         />
       ),
@@ -531,7 +607,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         />
       ),
     }),
-    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast]
+    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast, handleAddSubZone]
   );
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
@@ -664,8 +740,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             id,
             type: 'groupZone',
             position: { x: Math.round(center.x - 300), y: Math.round(center.y - 210) },
-            data: { label: 'New Zone', color: '#6366f1' },
-            style: { zIndex: -1, width: 600, height: 420 },
+            data: { label: 'New Zone', color: '#6366f1', fontSize: 14 },
+            style: { zIndex: -10, width: 600, height: 420 },
           };
           logActivity('Created Group Zone', id);
           break;
@@ -1107,8 +1183,14 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
                 return '#10b981';
               case 'sleep':
                 return '#8b5cf6';
-              case 'groupZone':
-                return darkMode ? 'rgba(129, 140, 248, 0.28)' : 'rgba(99, 102, 241, 0.18)';
+              case 'groupZone': {
+                const rawColor = (n.data as Record<string, unknown>)?.color;
+                const zoneHex =
+                  typeof rawColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawColor.trim())
+                    ? rawColor.trim()
+                    : '#6366f1';
+                return `${zoneHex}${darkMode ? '44' : '2e'}`;
+              }
               default:
                 return '#cbd5e1';
             }
