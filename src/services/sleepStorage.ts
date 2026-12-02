@@ -1,9 +1,11 @@
 import {
   createDefaultSleepStore,
   DEFAULT_SLEEP_CONFIG,
+  DEFAULT_SLEEP_TRIGGERS,
   type SleepConfig,
   type SleepEntry,
   type SleepStore,
+  type SleepTriggers,
 } from '../types/sleep';
 import { getElectronBridge } from './storage';
 
@@ -34,6 +36,18 @@ function clampEnergy(val: unknown, fallback = 5): number {
 
 function normalizeTimeString(val: unknown, fallback: string): string {
   return typeof val === 'string' && /^\d{2}:\d{2}$/.test(val) ? val : fallback;
+}
+
+function normalizeTriggers(rawTriggers: unknown): SleepTriggers {
+  if (!isRecord(rawTriggers)) {
+    return { ...DEFAULT_SLEEP_TRIGGERS };
+  }
+  return {
+    lateCaffeine: Boolean(rawTriggers.lateCaffeine),
+    screensBeforeBed: Boolean(rawTriggers.screensBeforeBed),
+    lateWorkout: Boolean(rawTriggers.lateWorkout),
+    heavyLateMeal: Boolean(rawTriggers.heavyLateMeal),
+  };
 }
 
 function normalizeConfig(rawConfig: unknown): SleepConfig | null {
@@ -75,6 +89,10 @@ function normalizeConfig(rawConfig: unknown): SleepConfig | null {
       DEFAULT_SLEEP_CONFIG.defaultNapEnd
     ),
     goalMinutes: Math.round(goalMinutes),
+    targetWakeTime: normalizeTimeString(
+      rawConfig.targetWakeTime,
+      DEFAULT_SLEEP_CONFIG.targetWakeTime ?? '06:15'
+    ),
     ...(rawVersions && rawVersions.length > 0 ? { goalVersions: rawVersions } : {}),
   };
 }
@@ -88,6 +106,8 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
   for (const [dateKey, rawEntry] of Object.entries(candidate.entries)) {
     if (!isRecord(rawEntry)) continue;
     const rawEnergy = isRecord(rawEntry.energy) ? rawEntry.energy : {};
+    const trimmedCustomTrigger =
+      typeof rawEntry.customTrigger === 'string' ? rawEntry.customTrigger.trim() : '';
     entries[dateKey] = {
       date: typeof rawEntry.date === 'string' ? rawEntry.date : dateKey,
       sleepAt: normalizeTimeString(rawEntry.sleepAt, config.defaultSleepAt),
@@ -101,6 +121,8 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
         evening: clampEnergy(rawEnergy.evening),
         night: clampEnergy(rawEnergy.night),
       },
+      triggers: normalizeTriggers(rawEntry.triggers),
+      ...(trimmedCustomTrigger ? { customTrigger: trimmedCustomTrigger } : {}),
       locked: typeof rawEntry.locked === 'boolean' ? rawEntry.locked : undefined,
       updatedAt: typeof rawEntry.updatedAt === 'string' ? rawEntry.updatedAt : '',
     };

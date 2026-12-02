@@ -22,6 +22,7 @@ import {
   formatSignedDurationMinutes,
   formatTime12Hour,
   getGoalMinutesForDate,
+  getSleepTriggerLabels,
   getTotalLoggedSleepEntriesCount,
 } from '../utils/sleepAnalytics';
 
@@ -265,7 +266,12 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                     {report.loggedEntries.map((entry) => {
                       const isExpanded = expandedDate === entry.date;
                       const goal = getGoalMinutesForDate(store.config, entry.date);
-                      const m = computeSleepEntryMetrics(entry, goal);
+                      const m = computeSleepEntryMetrics(entry, goal, {
+                        dateKey: entry.date,
+                        storeEntries: store.entries,
+                        config: store.config,
+                      });
+                      const factorLabels = getSleepTriggerLabels(entry);
 
                       return (
                         <div
@@ -338,6 +344,31 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                                   Night: <strong>{entry.energy.night}/10</strong>
                                 </div>
                               </div>
+                              {factorLabels.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                                    Factors:
+                                  </span>
+                                  {factorLabels.map((label) => (
+                                    <span
+                                      key={label}
+                                      className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70"
+                                    >
+                                      {label}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {m.suggestions[0] && (
+                                <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 text-[11px] space-y-0.5">
+                                  <div className="font-semibold text-violet-700 dark:text-violet-300">
+                                    Top Advice ({m.suggestions[0].tag}): {m.suggestions[0].title}
+                                  </div>
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    {m.suggestions[0].action}
+                                  </p>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>

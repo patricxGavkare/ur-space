@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BedDouble,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   History,
@@ -13,6 +14,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Sparkles,
   Sun,
   Sunrise,
   Sunset,
@@ -20,7 +22,16 @@ import {
   Zap,
 } from 'lucide-react';
 import type { NodeCallbacks, SleepNodeData } from '../../types/canvas';
-import type { SleepConfig, SleepEnergyRatings, SleepEntry, SleepStore } from '../../types/sleep';
+import type { JournalStore } from '../../types/journal';
+import {
+  DEFAULT_SLEEP_TRIGGERS,
+  type SleepConfig,
+  type SleepEnergyRatings,
+  type SleepEntry,
+  type SleepStore,
+  type SleepTriggers,
+} from '../../types/sleep';
+import { getCachedJournalStore, loadJournalStoreAsync } from '../../services/journalStorage';
 import {
   loadSavedSleepDrafts,
   loadSleepStoreAsync,
@@ -40,6 +51,7 @@ import {
   formatDurationMinutes,
   formatSignedDurationMinutes,
   getGoalMinutesForDate,
+  type SleepSuggestionSeverity,
 } from '../../utils/sleepAnalytics';
 import { SleepHistoryModal } from '../SleepHistoryModal';
 
@@ -52,7 +64,46 @@ interface SleepDraft {
   napStart: string;
   napEnd: string;
   energy: SleepEnergyRatings;
+  triggers: SleepTriggers;
+  customTrigger: string;
 }
+
+const TRIGGER_OPTIONS: Array<{
+  key: keyof SleepTriggers;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'lateCaffeine', label: 'Caffeine >2 PM', hint: 'Tea / coffee / cola after 2:00 PM' },
+  { key: 'screensBeforeBed', label: 'Screens <1h', hint: 'Phone / laptop within 1h of bed' },
+  { key: 'lateWorkout', label: 'Late workout', hint: 'Heavy exercise within 2h of bed' },
+  { key: 'heavyLateMeal', label: 'Heavy meal', hint: 'Large or spicy late dinner' },
+];
+
+const SUGGESTION_STYLES: Record<
+  SleepSuggestionSeverity,
+  { card: string; badge: string; action: string }
+> = {
+  critical: {
+    card: 'border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30',
+    badge: 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-200',
+    action: 'text-rose-700 dark:text-rose-300',
+  },
+  warn: {
+    card: 'border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/25',
+    badge: 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200',
+    action: 'text-amber-800 dark:text-amber-300',
+  },
+  tip: {
+    card: 'border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/60 dark:bg-indigo-950/25',
+    badge: 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200',
+    action: 'text-indigo-700 dark:text-indigo-300',
+  },
+  good: {
+    card: 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/25',
+    badge: 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-200',
+    action: 'text-emerald-700 dark:text-emerald-300',
+  },
+};
 
 const ENERGY_SLOTS: Array<{
   key: keyof SleepEnergyRatings;
@@ -86,16 +137,47 @@ function entryToDraft(config: SleepConfig, entry?: SleepEntry): SleepDraft {
       evening: entry?.energy.evening ?? 6,
       night: entry?.energy.night ?? 5,
     },
+    triggers: {
+      lateCaffeine: Boolean(entry?.triggers?.lateCaffeine),
+      screensBeforeBed: Boolean(entry?.triggers?.screensBeforeBed),
+      lateWorkout: Boolean(entry?.triggers?.lateWorkout),
+      heavyLateMeal: Boolean(entry?.triggers?.heavyLateMeal),
+    },
+    customTrigger: entry?.customTrigger ?? '',
+  };
+}
+
+function normalizeDraftWithBaseline(
+  config: SleepConfig,
+  savedEntry: SleepEntry | undefined,
+  rawDraft: Partial<SleepDraft> | undefined
+): SleepDraft {
+  const baseline = entryToDraft(config, savedEntry);
+  if (!rawDraft) return baseline;
+  return {
+    ...baseline,
+    ...rawDraft,
+    energy: {
+      ...baseline.energy,
+      ...rawDraft.energy,
+    },
+    triggers: {
+      ...DEFAULT_SLEEP_TRIGGERS,
+      ...baseline.triggers,
+      ...rawDraft.triggers,
+    },
+    customTrigger: typeof rawDraft.customTrigger === 'string' ? rawDraft.customTrigger : baseline.customTrigger,
   };
 }
 
 function isSleepDraftDirty(
   config: SleepConfig,
   savedEntry: SleepEntry | undefined,
-  draft: SleepDraft | undefined
+  rawDraft: Partial<SleepDraft> | undefined
 ): boolean {
-  if (!draft) return false;
+  if (!rawDraft) return false;
   const baseline = entryToDraft(config, savedEntry);
+  const draft = normalizeDraftWithBaseline(config, savedEntry, rawDraft);
   return (
     draft.sleepAt !== baseline.sleepAt ||
     draft.wakeAt !== baseline.wakeAt ||
@@ -105,18 +187,26 @@ function isSleepDraftDirty(
     draft.energy.morning !== baseline.energy.morning ||
     draft.energy.afternoon !== baseline.energy.afternoon ||
     draft.energy.evening !== baseline.energy.evening ||
-    draft.energy.night !== baseline.energy.night
+    draft.energy.night !== baseline.energy.night ||
+    draft.triggers.lateCaffeine !== baseline.triggers.lateCaffeine ||
+    draft.triggers.screensBeforeBed !== baseline.triggers.screensBeforeBed ||
+    draft.triggers.lateWorkout !== baseline.triggers.lateWorkout ||
+    draft.triggers.heavyLateMeal !== baseline.triggers.heavyLateMeal ||
+    draft.customTrigger.trim() !== baseline.customTrigger.trim()
   );
 }
 
 export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as SleepPropsData;
   const [sleepStore, setSleepStore] = useState<SleepStore | null>(null);
+  const [journalStore, setJournalStore] = useState<JournalStore | null>(() =>
+    getCachedJournalStore()
+  );
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
-  const [draftsByDate, setDraftsByDate] = useState<Record<string, SleepDraft>>(() =>
-    loadSavedSleepDrafts<Record<string, SleepDraft>>()
+  const [draftsByDate, setDraftsByDate] = useState<Record<string, Partial<SleepDraft>>>(() =>
+    loadSavedSleepDrafts<Record<string, Partial<SleepDraft>>>()
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
@@ -130,6 +220,23 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   useEffect(() => {
     persistSleepDrafts(draftsByDate);
   }, [draftsByDate]);
+
+  useEffect(() => {
+    if (getCachedJournalStore()) return;
+    let cancelled = false;
+    void loadJournalStoreAsync()
+      .then((res) => {
+        if (!cancelled && 'store' in res) {
+          setJournalStore(res.store);
+        }
+      })
+      .catch(() => {
+        // Offline cross-insights are optional; ignore if journal data is absent.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -191,11 +298,12 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     defaultNapStart: '13:00',
     defaultNapEnd: '13:45',
     goalMinutes: 450,
+    targetWakeTime: '06:15',
   };
 
   const activeDraft: SleepDraft = isLocked
     ? entryToDraft(fallbackConfig, savedEntry)
-    : draftsByDate[selectedDate] ?? entryToDraft(fallbackConfig, savedEntry);
+    : normalizeDraftWithBaseline(fallbackConfig, savedEntry, draftsByDate[selectedDate]);
 
   const hasUnsavedChanges =
     !isLocked && sleepStore
@@ -206,13 +314,21 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     ? getGoalMinutesForDate(sleepStore.config, selectedDate)
     : fallbackConfig.goalMinutes;
 
-  const metrics = computeSleepEntryMetrics(activeDraft, activeGoalMinutes);
+  const activeJournalEntry =
+    getCachedJournalStore()?.entries[selectedDate] ?? journalStore?.entries[selectedDate];
+
+  const metrics = computeSleepEntryMetrics(activeDraft, activeGoalMinutes, {
+    dateKey: selectedDate,
+    storeEntries: sleepStore?.entries,
+    config: sleepStore?.config ?? fallbackConfig,
+    journalEntry: activeJournalEntry,
+  });
   const currentStreak = sleepStore ? computeSleepCurrentStreak(sleepStore, todayKey) : 0;
 
   const updateCurrentDraft = (updater: (prev: SleepDraft) => SleepDraft) => {
     if (isLocked || !sleepStore) return;
     setDraftsByDate((prev) => {
-      const base = prev[selectedDate] ?? entryToDraft(sleepStore.config, savedEntry);
+      const base = normalizeDraftWithBaseline(sleepStore.config, savedEntry, prev[selectedDate]);
       return {
         ...prev,
         [selectedDate]: updater(base),
@@ -232,6 +348,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleSaveEntry = async (shouldLock: boolean) => {
     if (!sleepStore || isLocked) return;
     const targetDate = selectedDate;
+    const trimmedCustom = activeDraft.customTrigger.trim();
 
     const nextEntry: SleepEntry = {
       date: targetDate,
@@ -241,6 +358,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       napStart: activeDraft.napStart,
       napEnd: activeDraft.napEnd,
       energy: { ...activeDraft.energy },
+      triggers: { ...activeDraft.triggers },
+      ...(trimmedCustom ? { customTrigger: trimmedCustom } : {}),
       locked: shouldLock,
       updatedAt: new Date().toISOString(),
     };
@@ -283,8 +402,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     );
   };
 
-  // SVG progress ring geometry for 0-100 Score (r = 26)
-  const ringRadius = 26;
+  // SVG progress ring geometry for 0-100 Score (r = 22)
+  const ringRadius = 22;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference * (1 - metrics.score / 100);
   const ringStrokeClass =
@@ -296,7 +415,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[680px] min-w-[680px] max-w-[680px] h-[420px] min-h-[420px] max-h-[420px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[720px] min-w-[720px] max-w-[720px] h-[540px] min-h-[540px] max-h-[540px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-violet-500 ring-2 ring-violet-500/80 shadow-2xl'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-violet-400'
@@ -399,7 +518,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 min-h-0 p-3 overflow-hidden flex flex-col">
+      <div className="flex-1 min-h-0 p-2.5 overflow-hidden flex flex-col gap-2">
         {loadError ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="max-w-md w-full rounded-xl border-2 border-red-400/60 bg-red-50/70 dark:bg-red-950/30 p-4 space-y-2.5">
@@ -429,305 +548,420 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             Loading sleep logs...
           </div>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-12 gap-3">
-            {/* Left Column (6 cols): Sleep Times, Nap, Summary, Save */}
-            <div className="col-span-6 min-h-0 flex flex-col gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5">
-              {/* Sleep at */}
-              <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-                  <Moon className="w-3.5 h-3.5 text-violet-500" />
-                  Sleep at
-                </span>
-                <input
-                  type="time"
-                  value={activeDraft.sleepAt}
-                  disabled={isLocked}
-                  onChange={(e) =>
-                    updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value || '00:00' }))
-                  }
-                  className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
-                />
-              </div>
-
-              {/* Wake up at */}
-              <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-                  <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  Wake up at
-                </span>
-                <input
-                  type="time"
-                  value={activeDraft.wakeAt}
-                  disabled={isLocked}
-                  onChange={(e) =>
-                    updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value || '07:00' }))
-                  }
-                  className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
-                />
-              </div>
-
-              {/* Nap (Afternoon) */}
-              <div className="nodrag flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0">
-                  Nap
-                </span>
-                <div className="flex items-center gap-1 min-w-0">
-                  <input
-                    type="time"
-                    value={activeDraft.napStart}
-                    disabled={isLocked || !activeDraft.napEnabled}
-                    onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, napStart: e.target.value || '13:00' }))
-                    }
-                    className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
-                  />
-                  <span className="text-[11px] text-slate-400">–</span>
-                  <input
-                    type="time"
-                    value={activeDraft.napEnd}
-                    disabled={isLocked || !activeDraft.napEnabled}
-                    onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, napEnd: e.target.value || '13:45' }))
-                    }
-                    className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
-                  />
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={activeDraft.napEnabled}
-                  aria-label="Toggle afternoon nap"
-                  disabled={isLocked}
-                  onClick={() =>
-                    updateCurrentDraft((prev) => ({ ...prev, napEnabled: !prev.napEnabled }))
-                  }
-                  className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
-                    activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                  }`}
-                >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
-                </button>
-              </div>
-
-              {/* Sleep Summary (Total / Goal / Deficit) */}
-              <div className="flex-1 min-h-0 flex flex-col justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3 py-2">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                    <BedDouble className="w-3.5 h-3.5 text-violet-500" />
-                    Sleep Summary
+          <>
+            <div className="shrink-0 grid grid-cols-12 gap-2.5 items-stretch">
+              {/* Left Column (6 cols): Times, Nap, Summary, Daily Factors, Save */}
+              <div className="col-span-6 flex flex-col gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2">
+                {/* Sleep at */}
+                <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                  <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                    <Moon className="w-3.5 h-3.5 text-violet-500" />
+                    Sleep at
                   </span>
-                  {activeDraft.napEnabled && (
-                    <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                      incl. {formatDurationMinutes(metrics.napMinutes)} nap
+                  <input
+                    type="time"
+                    value={activeDraft.sleepAt}
+                    disabled={isLocked}
+                    onChange={(e) =>
+                      updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value || '00:00' }))
+                    }
+                    className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
+                  />
+                </div>
+
+                {/* Wake up at */}
+                <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                  <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    Wake up at
+                  </span>
+                  <input
+                    type="time"
+                    value={activeDraft.wakeAt}
+                    disabled={isLocked}
+                    onChange={(e) =>
+                      updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value || '06:15' }))
+                    }
+                    className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
+                  />
+                </div>
+
+                {/* Nap */}
+                <div className="nodrag flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0">
+                    Nap
+                  </span>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <input
+                      type="time"
+                      value={activeDraft.napStart}
+                      disabled={isLocked || !activeDraft.napEnabled}
+                      onChange={(e) =>
+                        updateCurrentDraft((prev) => ({ ...prev, napStart: e.target.value || '13:00' }))
+                      }
+                      className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
+                    />
+                    <span className="text-[11px] text-slate-400">–</span>
+                    <input
+                      type="time"
+                      value={activeDraft.napEnd}
+                      disabled={isLocked || !activeDraft.napEnabled}
+                      onChange={(e) =>
+                        updateCurrentDraft((prev) => ({ ...prev, napEnd: e.target.value || '13:30' }))
+                      }
+                      className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={activeDraft.napEnabled}
+                    aria-label="Toggle afternoon nap"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateCurrentDraft((prev) => ({ ...prev, napEnabled: !prev.napEnabled }))
+                    }
+                    className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
+                      activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+                  </button>
+                </div>
+
+                {/* Sleep Summary (Total / Goal / Deficit) */}
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 shrink-0">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                      <BedDouble className="w-3.5 h-3.5 text-violet-500" />
+                      Night: {formatDurationMinutes(metrics.mainSleepMinutes)}
                     </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center items-center">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                      {formatDurationMinutes(metrics.totalMinutes)}
-                    </p>
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                      Total
-                    </p>
+                    {activeDraft.napEnabled && (
+                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                        +{formatDurationMinutes(metrics.napMinutes)} nap
+                      </span>
+                    )}
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-center gap-1">
-                      {!isLocked && (
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustGoal(-15)}
-                          className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-                          title="Decrease sleep goal by 15m (from today forward)"
-                        >
-                          <Minus className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                        {formatDurationMinutes(metrics.goalMinutes)}
+                  <div className="grid grid-cols-3 gap-1.5 text-center items-center">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                        {formatDurationMinutes(metrics.totalMinutes)}
                       </p>
-                      {!isLocked && (
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustGoal(15)}
-                          className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-                          title="Increase sleep goal by 15m (from today forward)"
-                        >
-                          <Plus className="w-2.5 h-2.5" />
-                        </button>
-                      )}
+                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                        Total
+                      </p>
                     </div>
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                      Goal
-                    </p>
-                  </div>
 
-                  <div>
-                    <p
-                      className={`text-sm font-bold leading-tight ${
-                        metrics.deficitMinutes < 0
-                          ? 'text-rose-500'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
-                    >
-                      {formatSignedDurationMinutes(metrics.deficitMinutes)}
-                    </p>
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                      {metrics.deficitMinutes < 0 ? 'Deficit' : 'Surplus'}
-                    </p>
+                    <div>
+                      <div className="flex items-center justify-center gap-0.5">
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustGoal(-15)}
+                            className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                            title="Decrease sleep goal by 15m (from today forward)"
+                          >
+                            <Minus className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                          {formatDurationMinutes(metrics.goalMinutes)}
+                        </p>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustGoal(15)}
+                            className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                            title="Increase sleep goal by 15m (from today forward)"
+                          >
+                            <Plus className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                        Goal
+                      </p>
+                    </div>
+
+                    <div>
+                      <p
+                        className={`text-xs font-bold leading-tight ${
+                          metrics.deficitMinutes < 0
+                            ? 'text-rose-500'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatSignedDurationMinutes(metrics.deficitMinutes)}
+                      </p>
+                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                        {metrics.deficitMinutes < 0 ? 'Deficit' : 'Surplus'}
+                      </p>
+                    </div>
                   </div>
                 </div>
+
+                {/* Daily Sleep Factors: 4 quick toggles + 1 custom typeable tile */}
+                <div className="nodrag rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 space-y-1.5 shrink-0">
+                  <div className="grid grid-cols-2 gap-1">
+                    {TRIGGER_OPTIONS.map(({ key, label, hint }) => {
+                      const active = activeDraft.triggers[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={isLocked}
+                          title={hint}
+                          onClick={() =>
+                            updateCurrentDraft((prev) => ({
+                              ...prev,
+                              triggers: {
+                                ...prev.triggers,
+                                [key]: !prev.triggers[key],
+                              },
+                            }))
+                          }
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-semibold transition truncate text-left disabled:opacity-65 ${
+                            active
+                              ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200'
+                              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                          }`}
+                        >
+                          {active ? '• ' : ''}
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={activeDraft.customTrigger}
+                    disabled={isLocked}
+                    placeholder="Other factor (e.g. exam stress, noisy room)..."
+                    onChange={(e) =>
+                      updateCurrentDraft((prev) => ({
+                        ...prev,
+                        customTrigger: e.target.value,
+                      }))
+                    }
+                    className="w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:border-violet-500 disabled:opacity-65"
+                  />
+                </div>
+
+                {/* Save / Submit Button or Locked Pill */}
+                {isLocked ? (
+                  <div className="h-8 shrink-0 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
+                    <Lock className="w-3.5 h-3.5" />
+                    Submitted &amp; Locked
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsSubmitConfirmOpen(true)}
+                    className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Save Today&apos;s Sleep</span>
+                  </button>
+                )}
               </div>
 
-              {/* Save / Submit Button or Locked Pill */}
-              {isLocked ? (
-                <div className="h-8 shrink-0 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
-                  <Lock className="w-3.5 h-3.5" />
-                  Submitted &amp; Locked
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsSubmitConfirmOpen(true)}
-                  className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Save Today&apos;s Sleep</span>
-                </button>
-              )}
-            </div>
+              {/* Right Column (6 cols): Energy Level (0-10) + Today's Score */}
+              <div className="col-span-6 flex flex-col gap-2">
+                {/* Energy Level (0 - 10) */}
+                <div className="flex-1 min-h-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col justify-between">
+                  <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 shrink-0">
+                    <Zap className="w-3.5 h-3.5 text-amber-400" />
+                    Energy Level (0 - 10)
+                  </h4>
 
-            {/* Right Column (6 cols): Energy Level (0-10) + Today's Score */}
-            <div className="col-span-6 min-h-0 flex flex-col gap-2.5">
-              {/* Energy Level (0 - 10) */}
-              <div className="flex-1 min-h-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col justify-between">
-                <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 shrink-0">
-                  <Zap className="w-3.5 h-3.5 text-amber-400" />
-                  Energy Level (0 - 10)
-                </h4>
+                  <div className="space-y-2 my-auto">
+                    {ENERGY_SLOTS.map(({ key, label, icon: Icon, iconColor }) => {
+                      const value = activeDraft.energy[key];
+                      const barColor = getBarColorClass(value, key);
+                      return (
+                        <div key={key} className="nodrag flex items-center gap-2">
+                          <div className="flex items-center gap-1.5 w-[82px] shrink-0">
+                            <Icon className={`w-3.5 h-3.5 ${iconColor} shrink-0`} />
+                            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                              {label}
+                            </span>
+                          </div>
 
-                <div className="space-y-2 my-auto">
-                  {ENERGY_SLOTS.map(({ key, label, icon: Icon, iconColor }) => {
-                    const value = activeDraft.energy[key];
-                    const barColor = getBarColorClass(value, key);
-                    return (
-                      <div key={key} className="nodrag flex items-center gap-2">
-                        <div className="flex items-center gap-1.5 w-[82px] shrink-0">
-                          <Icon className={`w-3.5 h-3.5 ${iconColor} shrink-0`} />
-                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                            {label}
-                          </span>
-                        </div>
-
-                        <div className="relative flex-1 h-4 flex items-center">
-                          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden pointer-events-none">
-                            <div
-                              className={`h-full rounded-full transition-all ${barColor}`}
-                              style={{ width: `${value * 10}%` }}
+                          <div className="relative flex-1 h-4 flex items-center">
+                            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden pointer-events-none">
+                              <div
+                                className={`h-full rounded-full transition-all ${barColor}`}
+                                style={{ width: `${value * 10}%` }}
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={10}
+                              step={1}
+                              value={value}
+                              disabled={isLocked}
+                              aria-label={`${label} energy level`}
+                              onChange={(e) => {
+                                const nextVal = Number(e.target.value);
+                                updateCurrentDraft((prev) => ({
+                                  ...prev,
+                                  energy: {
+                                    ...prev.energy,
+                                    [key]: nextVal,
+                                  },
+                                }));
+                              }}
+                              className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
                             />
                           </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={10}
-                            step={1}
-                            value={value}
-                            disabled={isLocked}
-                            aria-label={`${label} energy level`}
-                            onChange={(e) => {
-                              const nextVal = Number(e.target.value);
-                              updateCurrentDraft((prev) => ({
-                                ...prev,
-                                energy: {
-                                  ...prev.energy,
-                                  [key]: nextVal,
-                                },
-                              }));
-                            }}
-                            className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
-                          />
-                        </div>
 
-                        <span className="w-10 text-center text-[11px] font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
-                          {value}/10
+                          <span className="w-10 text-center text-[11px] font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
+                            {value}/10
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Today's Science-Backed Score */}
+                <div className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-400" />
+                      Today&apos;s Score
+                    </h4>
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                      Streak: {currentStreak}d
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                      <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
+                        <circle
+                          cx="28"
+                          cy="28"
+                          r={ringRadius}
+                          fill="none"
+                          strokeWidth="5"
+                          className="stroke-slate-200 dark:stroke-slate-800"
+                        />
+                        <circle
+                          cx="28"
+                          cy="28"
+                          r={ringRadius}
+                          fill="none"
+                          strokeWidth="5"
+                          strokeLinecap="round"
+                          strokeDasharray={ringCircumference}
+                          strokeDashoffset={ringDashOffset}
+                          className={`${ringStrokeClass} transition-all duration-300`}
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          {metrics.score}
+                        </span>
+                        <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
+                          /100
                         </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    </div>
 
-              {/* Today's Score */}
-              <div className="h-[118px] shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2 shrink-0">
-                  <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    Today&apos;s Score
-                  </h4>
-                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                    Streak: {currentStreak}d
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-3 my-auto">
-                  <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                    <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r={ringRadius}
-                        fill="none"
-                        strokeWidth="6"
-                        className="stroke-slate-200 dark:stroke-slate-800"
-                      />
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r={ringRadius}
-                        fill="none"
-                        strokeWidth="6"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={ringDashOffset}
-                        className={`${ringStrokeClass} transition-all duration-300`}
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-                      <span className="text-sm font-bold text-slate-900 dark:text-white">
-                        {metrics.score}
-                      </span>
-                      <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
-                        /100
-                      </span>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                          <BedDouble className="w-3 h-3 text-violet-500" />
+                          Sleep
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {formatDurationMinutes(metrics.totalMinutes)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                          <Zap className="w-3 h-3 text-amber-400" />
+                          Avg. Energy
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {metrics.avgEnergy}/10
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
-                      <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                        <BedDouble className="w-3.5 h-3.5 text-violet-500" />
-                        Sleep
-                      </span>
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        {formatDurationMinutes(metrics.totalMinutes)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
-                      <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        Avg. Energy
-                      </span>
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        {metrics.avgEnergy}/10
-                      </span>
-                    </div>
+                  {/* 5-pillar Why We Sleep micro breakdown */}
+                  <div className="grid grid-cols-5 gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
+                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Core Sleep Duration (max 40)">
+                      Dur {metrics.scoreBreakdown.durationPts}/40
+                    </span>
+                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Bedtime & 06:00-06:30 Wake Timing (max 20)">
+                      Time {metrics.scoreBreakdown.timingPts}/20
+                    </span>
+                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Circadian Regularity vs Recent Days (max 15)">
+                      Reg {metrics.scoreBreakdown.regularityPts}/15
+                    </span>
+                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Nap & Trigger Hygiene (max 15)">
+                      Hyg {metrics.scoreBreakdown.hygienePts}/15
+                    </span>
+                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Restored Energy Alignment (max 10)">
+                      En {metrics.scoreBreakdown.energyPts}/10
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+
+            {/* Bottom Panel: Offline Why We Sleep Personalized Suggestions */}
+            <div className="nodrag nowheel flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/45 p-2">
+              <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
+                <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                  <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                  Why We Sleep Suggestions
+                </h4>
+                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                  Target 06:00–06:30 AM · {metrics.suggestions.length}{' '}
+                  {metrics.suggestions.length === 1 ? 'insight' : 'insights'} (offline)
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                {metrics.suggestions.map((item) => {
+                  const style = SUGGESTION_STYLES[item.severity];
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-lg border px-2.5 py-1.5 space-y-0.5 ${style.card}`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {item.severity === 'good' && (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide shrink-0 ${style.badge}`}
+                        >
+                          {item.tag}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {item.title}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-snug">
+                        {item.reason}
+                      </p>
+                      <p className={`text-[10.5px] font-semibold leading-snug ${style.action}`}>
+                        Next step: {item.action}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
         )}
       </div>
 
@@ -769,7 +1003,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <div>
                   <h3 className="font-bold text-sm">Submit &amp; lock {selectedDate}?</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">
-                    Once locked, sleep times, nap, goal, and energy ratings for{' '}
+                    Once locked, sleep times, nap, goal, energy ratings, and logged factors for{' '}
                     <span className="font-semibold text-slate-800 dark:text-slate-100">
                       {selectedDate}
                     </span>{' '}

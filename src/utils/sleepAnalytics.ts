@@ -1,5 +1,7 @@
+import type { JournalEntry } from '../types/journal';
 import {
   DEFAULT_SLEEP_CONFIG,
+  DEFAULT_SLEEP_TRIGGERS,
   type SleepConfig,
   type SleepEnergyRatings,
   type SleepEntry,
@@ -13,14 +15,43 @@ import {
   type HistoryRange,
 } from './journalAnalytics';
 
+export type SleepSuggestionSeverity = 'critical' | 'warn' | 'tip' | 'good';
+
+export interface SleepSuggestion {
+  id: string;
+  severity: SleepSuggestionSeverity;
+  tag: string;
+  title: string;
+  reason: string;
+  action: string;
+}
+
+export interface SleepScoreBreakdown {
+  durationPts: number;
+  timingPts: number;
+  regularityPts: number;
+  hygienePts: number;
+  energyPts: number;
+}
+
+export interface SleepMetricsContext {
+  dateKey?: string;
+  storeEntries?: Record<string, SleepEntry>;
+  config?: SleepConfig;
+  journalEntry?: JournalEntry;
+}
+
 export interface SleepEntryMetrics {
   mainSleepMinutes: number;
   napMinutes: number;
   totalMinutes: number;
+  effectiveRecoveryMinutes: number;
   goalMinutes: number;
   deficitMinutes: number;
   avgEnergy: number;
   score: number;
+  scoreBreakdown: SleepScoreBreakdown;
+  suggestions: SleepSuggestion[];
 }
 
 export interface SleepHistoryReportData {
@@ -165,13 +196,125 @@ export function computeAverageEnergy(energy: SleepEnergyRatings): number {
   return Number((sum / 4).toFixed(1));
 }
 
+function circularTimeDiffMinutesFromMins(aMins: number, bMins: number): number {
+  const diff = Math.abs(aMins - bMins) % 1440;
+  return Math.min(diff, 1440 - diff);
+}
+
+export function circularTimeDiffMinutes(aHHMM: string, bHHMM: string): number {
+  return circularTimeDiffMinutesFromMins(parseTimeToMinutes(aHHMM), parseTimeToMinutes(bHHMM));
+}
+
+function formatMinsTo12Hour(totalMins: number): string {
+  const normalized = ((Math.round(totalMins) % 1440) + 1440) % 1440;
+  const h = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  return formatTime12Hour(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+}
+
+const SEVERITY_RANK: Record<SleepSuggestionSeverity, number> = {
+  critical: 0,
+  warn: 1,
+  tip: 2,
+  good: 3,
+};
+
+function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string): SleepSuggestion | null {
+  const trimmed = customText.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  if (/(stress|exam|assignment|deadline|overthink|worry|anxiet|viva|submission|panic)/.test(lower)) {
+    return {
+      id: 'custom-stress',
+      severity: 'warn',
+      tag: 'Mental Load',
+      title: 'Calm sympathetic overdrive before bed',
+      reason: `Note ("${trimmed}") points to cognitive stress, which elevates cortisol and delays slow-wave NREM onset (Why We Sleep, Ch. 12-13).`,
+      action: `Spend 5 min writing tomorrow's worries onto paper 1h before bed. If still awake >20 min in bed, step into dim light and read until sleepy (Tip #12).`,
+    };
+  }
+
+  if (/(noise|hostel|roommate|traffic|horn|loud|party|disturb)/.test(lower)) {
+    return {
+      id: 'custom-noise',
+      severity: 'warn',
+      tag: 'Environment',
+      title: 'Shield NREM cycles from night noise',
+      reason: `Note ("${trimmed}") flags acoustic fragmentation, pulling you out of deep NREM and late-morning REM cycles.`,
+      action: 'Use comfortable foam earplugs or steady fan/brown noise tonight so brief hostel/street spikes do not trigger awakenings.',
+    };
+  }
+
+  if (/(hot|heat|warm|sweat|humid|summer|fan|ac|temperature)/.test(lower)) {
+    return {
+      id: 'custom-heat',
+      severity: 'warn',
+      tag: 'Thermal Drop',
+      title: 'Lower core body heat before sleep',
+      reason: `Note ("${trimmed}") interferes with the ~1 deg C core temperature drop your brain needs to initiate and hold sleep (Ch. 13, ~18.3 deg C ideal).`,
+      action: 'Take a warm/lukewarm shower 45 min before bed (vasodilation dumps core heat) and maximize fan cross-breeze in your room.',
+    };
+  }
+
+  if (/(cod|debug|project|reel|instagram|youtube|movie|anime|game|scroll|phone|laptop|series)/.test(lower)) {
+    return {
+      id: 'custom-arousal',
+      severity: 'warn',
+      tag: 'Pre-Sleep Loop',
+      title: 'Close active screens & loops earlier',
+      reason: `Note ("${trimmed}") combines dopaminergic focus with blue LED light that suppresses melatonin by >50% (Ch. 13).`,
+      action: `Set a hard stop 45 min before ${idealBedLabel} and keep your phone across the room overnight.`,
+    };
+  }
+
+  if (/(tea|chai|coffee|caffeine|cola|monster|redbull|red bull|energy drink)/.test(lower)) {
+    return {
+      id: 'custom-caffeine',
+      severity: 'warn',
+      tag: 'Adenosine',
+      title: 'Watch hidden late-day caffeine',
+      reason: `Note ("${trimmed}") may involve caffeine, whose 5-7h half-life blocks adenosine receptors and trims deep NREM by up to ~20% (Ch. 2).`,
+      action: 'Move chai/coffee before 2:00 PM so adenosine receptors are clear by bedtime.',
+    };
+  }
+
+  if (/(travel|bus|train|fest|outing|hangout|late class|college)/.test(lower)) {
+    return {
+      id: 'custom-schedule',
+      severity: 'tip',
+      tag: 'Recovery Plan',
+      title: 'Stabilize rhythm after schedule disruption',
+      reason: `You noted "${trimmed}". Irregular nights temporarily misalign circadian timing without permanently ruining your week if anchored cleanly.`,
+      action: `Avoid taking a long/post-3 PM nap today, protect ${idealBedLabel} lights-out tonight, and hold your 06:00-06:30 AM wake anchor.`,
+    };
+  }
+
+  return {
+    id: 'custom-general',
+    severity: 'tip',
+    tag: 'Personal Factor',
+    title: 'Account for today’s logged sleep factor',
+    reason: `You noted "${trimmed}" as a factor affecting today’s sleep/energy curve.`,
+    action: `Protect a calm 30-45 min wind-down before ${idealBedLabel} tonight and avoid caffeine or naps after 2:30-3:00 PM.`,
+  };
+}
+
 /**
- * Computes total sleep, deficit vs goal, average energy, and 0-100 score:
- * 60% from sleep duration vs goal + 40% from average daily energy.
+ * Computes science-grounded Why We Sleep metrics & offline personalized coaching:
+ * - Duration (40 pts): core night sleep + capped <=45m pre-3PM nap bonus; steep drop <6.5h
+ * - Timing (20 pts): 06:00-06:30 AM morning habit + deep-NREM bedtime window
+ * - Regularity (15 pts): circadian stability vs recent logged entries
+ * - Hygiene (15 pts): post-3PM/long nap trap + caffeine, screens, late workout, heavy meal
+ * - Energy Alignment (10 pts): subjective restoration minus short-sleep hyper-arousal masking
  */
 export function computeSleepEntryMetrics(
-  entry: Pick<SleepEntry, 'sleepAt' | 'wakeAt' | 'napEnabled' | 'napStart' | 'napEnd' | 'energy'>,
-  goalMinutes: number
+  entry: Pick<
+    SleepEntry,
+    'sleepAt' | 'wakeAt' | 'napEnabled' | 'napStart' | 'napEnd' | 'energy' | 'triggers' | 'customTrigger'
+  >,
+  goalMinutes: number,
+  context?: SleepMetricsContext
 ): SleepEntryMetrics {
   const safeGoal = Math.max(1, Math.round(goalMinutes));
   const mainSleepMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
@@ -180,18 +323,344 @@ export function computeSleepEntryMetrics(
   const deficitMinutes = totalMinutes - safeGoal;
   const avgEnergy = computeAverageEnergy(entry.energy);
 
-  const sleepScore = Math.min(1, totalMinutes / safeGoal) * 60;
-  const energyScore = (avgEnergy / 10) * 40;
-  const score = Math.max(0, Math.min(100, Math.round(sleepScore + energyScore)));
+  const sleepMins = parseTimeToMinutes(entry.sleepAt);
+  const wakeMins = parseTimeToMinutes(entry.wakeAt);
+  const napStartMins = parseTimeToMinutes(entry.napStart);
+  const napEndMins = parseTimeToMinutes(entry.napEnd);
+  const triggers = entry.triggers ?? DEFAULT_SLEEP_TRIGGERS;
+
+  const targetWakeStr = context?.config?.targetWakeTime ?? DEFAULT_SLEEP_CONFIG.targetWakeTime ?? '06:15';
+  const targetWakeMins = parseTimeToMinutes(targetWakeStr);
+  const idealSleepMins = ((targetWakeMins - safeGoal) % 1440 + 1440) % 1440;
+  const idealBedLabel = formatMinsTo12Hour(idealSleepMins);
+
+  // 1. Core Sleep Duration (0-40 pts)
+  // Healthy short pre-3PM power nap grants small partial credit; late/long naps grant zero credit.
+  const isPost3PmNap =
+    entry.napEnabled &&
+    (napStartMins >= 900 || napEndMins > 930 || napEndMins < napStartMins);
+  const isLongNap = entry.napEnabled && napMinutes > 45;
+  const napRecoveryCredit =
+    entry.napEnabled && !isPost3PmNap && !isLongNap && napMinutes > 0
+      ? Math.min(20, Math.round(napMinutes * 0.5))
+      : 0;
+  const effectiveRecoveryMinutes = mainSleepMinutes + napRecoveryCredit;
+
+  const nightFloor = Math.min(safeGoal, 390); // 6h 30m biological threshold
+  let durationPts: number;
+  if (mainSleepMinutes >= safeGoal) {
+    durationPts = 40;
+  } else if (effectiveRecoveryMinutes >= nightFloor) {
+    const span = Math.max(1, safeGoal - nightFloor);
+    const ratio = Math.min(1, (effectiveRecoveryMinutes - nightFloor) / span);
+    durationPts = Math.round(26 + ratio * 14);
+  } else {
+    durationPts = Math.round(26 * Math.pow(Math.max(0, effectiveRecoveryMinutes) / nightFloor, 1.55));
+  }
+
+  // 2. Timing & Early-Morning Habit Alignment (0-20 pts)
+  const wakeDiffFromTarget = circularTimeDiffMinutesFromMins(wakeMins, targetWakeMins);
+  let wakePts = 0;
+  if (wakeDiffFromTarget <= 20) wakePts = 10;
+  else if (wakeDiffFromTarget <= 45) wakePts = 7;
+  else if (wakeDiffFromTarget <= 90) wakePts = 4;
+  else if (wakeDiffFromTarget <= 150) wakePts = 2;
+
+  const bedDiffFromIdeal = circularTimeDiffMinutesFromMins(sleepMins, idealSleepMins);
+  let bedPts = 0;
+  if (bedDiffFromIdeal <= 30) bedPts = 10;
+  else if (bedDiffFromIdeal <= 60) bedPts = 8;
+  else if (bedDiffFromIdeal <= 95) bedPts = 5;
+  else if (bedDiffFromIdeal <= 150) bedPts = 2;
+
+  const timingPts = wakePts + bedPts;
+
+  // 3. Circadian Regularity vs Recent Logged Entries (0-15 pts)
+  let peerEntries: SleepEntry[] = [];
+  if (context?.storeEntries) {
+    const allPeers = Object.values(context.storeEntries)
+      .filter((item) => isSleepEntryLogged(item) && item.date !== context.dateKey)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const earlierPeers = context.dateKey
+      ? allPeers.filter((item) => item.date < context.dateKey!)
+      : allPeers;
+    peerEntries = (earlierPeers.length > 0 ? earlierPeers : allPeers).slice(0, 7);
+  }
+
+  let regularityPts: number;
+  let avgScheduleShift = 0;
+  if (peerEntries.length === 0) {
+    regularityPts = wakeDiffFromTarget <= 30 ? 12 : 8;
+  } else {
+    let bedShiftSum = 0;
+    let wakeShiftSum = 0;
+    for (const peer of peerEntries) {
+      bedShiftSum += circularTimeDiffMinutes(entry.sleepAt, peer.sleepAt);
+      wakeShiftSum += circularTimeDiffMinutes(entry.wakeAt, peer.wakeAt);
+    }
+    avgScheduleShift = (bedShiftSum / peerEntries.length + wakeShiftSum / peerEntries.length) / 2;
+    if (avgScheduleShift <= 20) regularityPts = 15;
+    else if (avgScheduleShift <= 40) regularityPts = 12;
+    else if (avgScheduleShift <= 65) regularityPts = 8;
+    else if (avgScheduleShift <= 95) regularityPts = 4;
+    else if (avgScheduleShift <= 130) regularityPts = 2;
+    else regularityPts = 0;
+  }
+
+  // 4. Nap & Sleep Hygiene (0-15 pts)
+  let hygienePenalty = 0;
+  if (isPost3PmNap) hygienePenalty += 6;
+  if (isLongNap) hygienePenalty += 3;
+  if (triggers.lateCaffeine) hygienePenalty += 5;
+  if (triggers.screensBeforeBed) hygienePenalty += 4;
+  if (triggers.lateWorkout) hygienePenalty += 3;
+  if (triggers.heavyLateMeal) hygienePenalty += 3;
+  const hygienePts = Math.max(0, 15 - hygienePenalty);
+
+  // 5. Energy Restoration Alignment (0-10 pts)
+  const isVeryShortNight = mainSleepMinutes < 360;
+  const hasNightHyperarousal = isVeryShortNight && entry.energy.night >= 7;
+  const hasMorningMasking = isVeryShortNight && entry.energy.morning >= 8;
+  const energyPenalty = (hasNightHyperarousal ? 3 : 0) + (hasMorningMasking ? 2 : 0);
+  const energyPts = Math.max(0, Math.min(10, Math.round(avgEnergy - energyPenalty)));
+
+  const scoreBreakdown: SleepScoreBreakdown = {
+    durationPts,
+    timingPts,
+    regularityPts,
+    hygienePts,
+    energyPts,
+  };
+
+  const score = Math.max(
+    0,
+    Math.min(100, durationPts + timingPts + regularityPts + hygienePts + energyPts)
+  );
+
+  // Personalized Offline Coaching Suggestions (Why We Sleep)
+  const suggestions: SleepSuggestion[] = [];
+  const bedFromNoon = sleepMins < 720 ? sleepMins + 1440 : sleepMins;
+
+  if (isPost3PmNap) {
+    suggestions.push({
+      id: 'post-3pm-nap',
+      severity: 'critical',
+      tag: 'Nap Trap',
+      title: `Post-3 PM nap (${formatTime12Hour(entry.napStart)}) hurts night drive`,
+      reason:
+        'Afternoon naps after 3:00 PM bleed off adenosine (sleep pressure), making it harder to fall asleep in time for a 06:15 AM wake-up (Tip #7).',
+      action:
+        'Skip naps after 3:00 PM; if heavy post-lecture fatigue hits, cap a power nap at 20-25 min before 2:30 PM.',
+    });
+  } else if (isLongNap) {
+    suggestions.push({
+      id: 'long-nap',
+      severity: 'warn',
+      tag: 'Nap Length',
+      title: `${formatDurationMinutes(napMinutes)} nap risks inertia`,
+      reason:
+        'Naps over 45 min dip into deep slow-wave sleep, triggering grogginess and stealing nighttime sleep pressure (Ch. 2, Ch. 5).',
+      action: 'Trim daytime naps to 20-30 min before 3:00 PM so nocturnal sleep stays deep.',
+    });
+  }
+
+  if (mainSleepMinutes < 390) {
+    suggestions.push({
+      id: 'short-core-sleep',
+      severity: 'critical',
+      tag: 'Core Sleep Deficit',
+      title: `Only ${formatDurationMinutes(mainSleepMinutes)} nocturnal sleep`,
+      reason:
+        'Under 6.5h night sleep impairs hippocampal memory encoding by up to ~40% and cannot be repaid on weekends like a credit card (Ch. 7, Ch. 15).',
+      action: `Protect at least ${formatDurationMinutes(safeGoal)} uninterrupted tonight by starting wind-down 30 min before ${idealBedLabel}.`,
+    });
+  } else if (mainSleepMinutes < safeGoal) {
+    suggestions.push({
+      id: 'mild-core-deficit',
+      severity: 'tip',
+      tag: 'Sleep Opportunity',
+      title: `${formatDurationMinutes(safeGoal - mainSleepMinutes)} short of night goal`,
+      reason:
+        'Losing the final morning hour disproportionately trims REM sleep (Ch. 3), which handles emotional balance and creative coding problem-solving.',
+      action: `Shift lights-out ~${Math.min(45, safeGoal - mainSleepMinutes)}m earlier tonight while holding your 06:00-06:30 AM wake-up.`,
+    });
+  }
+
+  if (bedFromNoon > 1425) {
+    // Sleeping past 23:45
+    suggestions.push({
+      id: 'late-bedtime',
+      severity: bedFromNoon >= 1500 ? 'critical' : 'warn',
+      tag: 'Deep NREM Loss',
+      title: `Bedtime at ${formatTime12Hour(entry.sleepAt)} misses early NREM peak`,
+      reason:
+        'Your brain front-loads restorative deep NREM in the first half of the night; sleeping past midnight compresses NREM before morning duties (Ch. 3).',
+      action: `Aim for ${idealBedLabel} lights-out so 7.5h fits cleanly before your 06:00-06:30 AM wake target.`,
+    });
+  }
+
+  if (wakeDiffFromTarget > 45) {
+    suggestions.push({
+      id: 'wake-habit-drift',
+      severity: 'warn',
+      tag: '06:15 AM Habit',
+      title: `Waking at ${formatTime12Hour(entry.wakeAt)} delays tomorrow’s clock`,
+      reason:
+        'Sleeping past your 06:00-06:30 AM window pushes tonight’s natural melatonin rise later, reinforcing late-night alertness (Tip #1).',
+      action:
+        'Lock a 06:00-06:30 AM alarm daily (even Sunday/holidays) and step into Pune morning sunlight for 20-30 min right after waking (Tip #11).',
+    });
+  }
+
+  if (peerEntries.length >= 1 && avgScheduleShift >= 60) {
+    suggestions.push({
+      id: 'schedule-regularity',
+      severity: 'warn',
+      tag: 'Circadian Jetlag',
+      title: `~${Math.round(avgScheduleShift)}m schedule drift vs recent days`,
+      reason:
+        'Why We Sleep Tip #1 highlights schedule regularity above all else—hour+ swings create social jetlag and fragment REM.',
+      action: 'Hold wake time steady first (06:00-06:30 AM); bedtime naturally follows after 3-4 consistent mornings.',
+    });
+  }
+
+  if (hasNightHyperarousal || hasMorningMasking) {
+    suggestions.push({
+      id: 'baseline-resetting',
+      severity: 'warn',
+      tag: 'Adrenaline Mask',
+      title: `High energy (${entry.energy.morning}/${entry.energy.night}) masks short sleep`,
+      reason:
+        'Feeling wired despite <6h night sleep reflects sympathetic stress ("baseline resetting", Ch. 7), not genuine neurological recovery.',
+      action: 'Avoid trusting the late evening second wind—start dimming lights and closing work screens by 10:00 PM.',
+    });
+  }
+
+  if (triggers.lateCaffeine) {
+    suggestions.push({
+      id: 'trigger-caffeine',
+      severity: 'warn',
+      tag: 'Caffeine Half-Life',
+      title: 'Post-2 PM caffeine cuts deep sleep ~20%',
+      reason:
+        'Caffeine’s 5-7h half-life keeps blocking brain adenosine receptors past midnight, hollowing out deep NREM even if you still fall asleep (Ch. 2).',
+      action: 'Make 2:00 PM your daily cutoff for coffee, strong chai, and caffeinated drinks.',
+    });
+  }
+
+  if (triggers.screensBeforeBed) {
+    suggestions.push({
+      id: 'trigger-screens',
+      severity: 'warn',
+      tag: 'Melatonin Block',
+      title: 'Pre-bed screens suppress melatonin >50%',
+      reason:
+        'Short-wavelength LED light from phones/laptops tricks your suprachiasmatic nucleus that dusk hasn’t started, shifting REM 1-3h later (Ch. 13).',
+      action: `Enable warm/Night Light at sunset and park screens 45-60 min before ${idealBedLabel}.`,
+    });
+  }
+
+  if (triggers.lateWorkout) {
+    suggestions.push({
+      id: 'trigger-workout',
+      severity: 'tip',
+      tag: 'Core Heat',
+      title: 'Late exercise keeps core temp elevated',
+      reason:
+        'Sleep onset requires a ~1 deg C core body temperature drop; training within 2h of bed slows cooling (Ch. 13).',
+      action: 'Move gym/runs earlier, or take a warm shower 45 min pre-bed to rapidly vent heat.',
+    });
+  }
+
+  if (triggers.heavyLateMeal) {
+    suggestions.push({
+      id: 'trigger-meal',
+      severity: 'tip',
+      tag: 'Late Digestion',
+      title: 'Heavy late meal fragments light NREM',
+      reason:
+        'Late digestive heat and blood flow interfere with thermal cooling and deep slow-wave continuity (Tip #5).',
+      action: 'Finish dinner 2.5-3h before bed, keeping late snacks very light if studying late.',
+    });
+  }
+
+  const customSuggestion = buildCustomTriggerSuggestion(entry.customTrigger ?? '', idealBedLabel);
+  if (customSuggestion) {
+    suggestions.push(customSuggestion);
+  }
+
+  if (context?.journalEntry) {
+    const je = context.journalEntry;
+    const didHeavyLearning = Boolean(
+      je.pillars['p-dsa'] ||
+        je.pillars['p-core-cs'] ||
+        je.pillars['p-project'] ||
+        je.habits['h-dsa'] ||
+        je.habits['h-project'] ||
+        je.habits['h-study']
+    );
+    const didDayExercise = Boolean(je.habits['h-exercise'] || je.pillars['p-perf']);
+
+    if (didHeavyLearning && mainSleepMinutes < 420) {
+      suggestions.push({
+        id: 'journal-memory-link',
+        severity: 'tip',
+        tag: 'Study Retention',
+        title: 'First-night sleep locks in today’s DSA & CS work',
+        reason:
+          'Journal shows technical study today—lab studies in Ch. 6-7 show hippocampal coding memory requires first-night spindles & REM to transfer safely.',
+        action: 'Wrap studying 30 min early tonight rather than trading sleep for one extra problem.',
+      });
+    } else if (didDayExercise && !triggers.lateWorkout) {
+      suggestions.push({
+        id: 'journal-exercise-good',
+        severity: 'good',
+        tag: 'Habit Synergy',
+        title: 'Daytime exercise supports deeper NREM tonight',
+        reason:
+          'Your Journal logs physical training today without late-night overheating—building stronger adenosine pressure for tonight (Ch. 13).',
+        action: 'Hydrate well this afternoon and keep evening lights dim after 10:00 PM.',
+      });
+    }
+  }
+
+  if (wakeDiffFromTarget <= 20) {
+    suggestions.push({
+      id: 'morning-anchor-win',
+      severity: 'good',
+      tag: '06:15 Habit',
+      title: `On-target ${formatTime12Hour(entry.wakeAt)} morning wake-up`,
+      reason:
+        'Waking inside your 06:00-06:30 AM window stabilizes cortisol awakening and sets your ~10:30 PM melatonin timer cleanly (Tip #1).',
+      action: 'Get 20 min outdoor morning light in Pune and repeat the same wake time tomorrow.',
+    });
+  }
+
+  if (suggestions.length === 0 || (score >= 85 && suggestions.every((s) => s.severity === 'good'))) {
+    suggestions.push({
+      id: 'optimal-alignment',
+      severity: 'good',
+      tag: 'Walker Benchmark',
+      title: 'Strong NREM + REM alignment for today',
+      reason:
+        'Core night duration, timing, nap hygiene, and restored daytime energy align closely with Why We Sleep recovery principles.',
+      action: 'Keep bed & wake times within +/-20 min tomorrow—including holidays.',
+    });
+  }
+
+  suggestions.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 
   return {
     mainSleepMinutes,
     napMinutes,
     totalMinutes,
+    effectiveRecoveryMinutes,
     goalMinutes: safeGoal,
     deficitMinutes,
     avgEnergy,
     score,
+    scoreBreakdown,
+    suggestions: suggestions.slice(0, 5),
   };
 }
 
@@ -294,7 +763,11 @@ export function computeSleepHistoryReport(
 
   for (const entry of entriesInRange) {
     const goal = getGoalMinutesForDate(store.config, entry.date);
-    const metrics = computeSleepEntryMetrics(entry, goal);
+    const metrics = computeSleepEntryMetrics(entry, goal, {
+      dateKey: entry.date,
+      storeEntries: store.entries,
+      config: store.config,
+    });
     totalSleepSum += metrics.totalMinutes;
     avgEnergySum += metrics.avgEnergy;
     scoreSum += metrics.score;
@@ -340,6 +813,19 @@ export function computeSleepHistoryReport(
   };
 }
 
+export function getSleepTriggerLabels(
+  entry: Pick<SleepEntry, 'triggers' | 'customTrigger'>
+): string[] {
+  const labels: string[] = [];
+  const t = entry.triggers;
+  if (t?.lateCaffeine) labels.push('Caffeine >2 PM');
+  if (t?.screensBeforeBed) labels.push('Screens <1h');
+  if (t?.lateWorkout) labels.push('Late workout');
+  if (t?.heavyLateMeal) labels.push('Heavy/late meal');
+  if (entry.customTrigger?.trim()) labels.push(entry.customTrigger.trim());
+  return labels;
+}
+
 export function buildSleepMarkdownReport(
   report: SleepHistoryReportData,
   store: SleepStore
@@ -372,7 +858,12 @@ export function buildSleepMarkdownReport(
   } else {
     for (const entry of report.loggedEntries) {
       const goal = getGoalMinutesForDate(store.config, entry.date);
-      const m = computeSleepEntryMetrics(entry, goal);
+      const m = computeSleepEntryMetrics(entry, goal, {
+        dateKey: entry.date,
+        storeEntries: store.entries,
+        config: store.config,
+      });
+      const factorLabels = getSleepTriggerLabels(entry);
       lines.push('');
       lines.push(
         `### ${entry.date} — Score ${m.score}/100 (${formatDurationMinutes(m.totalMinutes)} vs ${formatDurationMinutes(m.goalMinutes)} goal, ${formatSignedDurationMinutes(m.deficitMinutes)})`
@@ -385,8 +876,17 @@ export function buildSleepMarkdownReport(
         }`
       );
       lines.push(
+        `- **Breakdown:** Duration ${m.scoreBreakdown.durationPts}/40 · Timing ${m.scoreBreakdown.timingPts}/20 · Regularity ${m.scoreBreakdown.regularityPts}/15 · Hygiene ${m.scoreBreakdown.hygienePts}/15 · Energy ${m.scoreBreakdown.energyPts}/10`
+      );
+      lines.push(
         `- **Energy:** Morning ${entry.energy.morning}/10, Afternoon ${entry.energy.afternoon}/10, Evening ${entry.energy.evening}/10, Night ${entry.energy.night}/10 (Avg ${m.avgEnergy}/10)`
       );
+      if (factorLabels.length > 0) {
+        lines.push(`- **Factors:** ${factorLabels.join(', ')}`);
+      }
+      if (m.suggestions[0]) {
+        lines.push(`- **Top Why We Sleep Advice:** [${m.suggestions[0].tag}] ${m.suggestions[0].title} — ${m.suggestions[0].action}`);
+      }
     }
   }
 
@@ -431,28 +931,77 @@ export function runSleepAnalyticsSanityChecks(): { passed: boolean; failures: st
     'Goal change should apply on edited day and future days'
   );
 
-  // 4. Score & Nap math + month-boundary streak with today-not-logged fallback
-  const metrics = computeSleepEntryMetrics(
+  // 4. Science scoring: 02:30->07:30 + 6:00 PM nap should score much lower than 22:45->06:15 clean night
+  const poorMetrics = computeSleepEntryMetrics(
     {
-      sleepAt: '02:15',
-      wakeAt: '08:30',
+      sleepAt: '02:30',
+      wakeAt: '07:30',
       napEnabled: true,
-      napStart: '13:00',
-      napEnd: '14:00',
-      energy: { morning: 6, afternoon: 4, evening: 7, night: 5 },
+      napStart: '18:00',
+      napEnd: '18:45',
+      energy: { morning: 8, afternoon: 7, evening: 6, night: 8 },
     },
-    450
+    450,
+    { dateKey: '2026-12-02', config: DEFAULT_SLEEP_CONFIG }
   );
   check(
-    metrics.mainSleepMinutes === 375 &&
-      metrics.napMinutes === 60 &&
-      metrics.totalMinutes === 435 &&
-      metrics.deficitMinutes === -15 &&
-      metrics.avgEnergy === 5.5 &&
-      metrics.score === 80,
-    `Unexpected sleep metrics calculation: ${JSON.stringify(metrics)}`
+    poorMetrics.mainSleepMinutes === 300 &&
+      poorMetrics.napMinutes === 45 &&
+      poorMetrics.totalMinutes === 345 &&
+      poorMetrics.deficitMinutes === -105 &&
+      poorMetrics.score < 55 &&
+      poorMetrics.suggestions.some((s) => s.id === 'post-3pm-nap') &&
+      poorMetrics.suggestions.some((s) => s.id === 'short-core-sleep') &&
+      poorMetrics.suggestions.some((s) => s.id === 'late-bedtime'),
+    `Unexpected poor sleep scoring/suggestions: ${JSON.stringify(poorMetrics)}`
   );
 
+  const idealMetrics = computeSleepEntryMetrics(
+    {
+      sleepAt: '22:45',
+      wakeAt: '06:15',
+      napEnabled: false,
+      napStart: '13:00',
+      napEnd: '13:20',
+      energy: { morning: 8, afternoon: 8, evening: 7, night: 6 },
+    },
+    450,
+    { dateKey: '2026-12-02', config: DEFAULT_SLEEP_CONFIG }
+  );
+  check(
+    idealMetrics.mainSleepMinutes === 450 &&
+      idealMetrics.score >= 88 &&
+      idealMetrics.suggestions.some((s) => s.id === 'morning-anchor-win'),
+    `Unexpected ideal morning-person score: ${JSON.stringify(idealMetrics)}`
+  );
+
+  // 5. Custom typeable trigger keyword diagnosis + Sleep triggers
+  const customMetrics = computeSleepEntryMetrics(
+    {
+      sleepAt: '23:15',
+      wakeAt: '06:30',
+      napEnabled: false,
+      napStart: '13:00',
+      napEnd: '13:25',
+      energy: { morning: 6, afternoon: 6, evening: 6, night: 6 },
+      triggers: {
+        lateCaffeine: true,
+        screensBeforeBed: false,
+        lateWorkout: false,
+        heavyLateMeal: false,
+      },
+      customTrigger: 'exam stress',
+    },
+    450,
+    { dateKey: '2026-12-02', config: DEFAULT_SLEEP_CONFIG }
+  );
+  check(
+    customMetrics.suggestions.some((s) => s.id === 'custom-stress') &&
+      customMetrics.suggestions.some((s) => s.id === 'trigger-caffeine'),
+    `Expected custom-stress & trigger-caffeine suggestions: ${JSON.stringify(customMetrics.suggestions)}`
+  );
+
+  // 6. Month-boundary streak with today-not-logged fallback
   const streakStore: SleepStore = {
     config: DEFAULT_SLEEP_CONFIG,
     entries: {

@@ -700,10 +700,10 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
             id,
             type: 'sleep',
             position: {
-              x: Math.round(center.x - 340),
-              y: Math.round(center.y - 210),
+              x: Math.round(center.x - 360),
+              y: Math.round(center.y - 270),
             },
-            style: { width: 680, height: 420 },
+            style: { width: 720, height: 540 },
             data: { title: 'Sleep & Energy' },
           };
           logActivity('Added Sleep & Energy card', id);

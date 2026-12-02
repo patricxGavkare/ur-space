@@ -5,6 +5,20 @@ export interface SleepEnergyRatings {
   night: number;
 }
 
+export interface SleepTriggers {
+  lateCaffeine: boolean;
+  screensBeforeBed: boolean;
+  lateWorkout: boolean;
+  heavyLateMeal: boolean;
+}
+
+export const DEFAULT_SLEEP_TRIGGERS: SleepTriggers = {
+  lateCaffeine: false,
+  screensBeforeBed: false,
+  lateWorkout: false,
+  heavyLateMeal: false,
+};
+
 export interface SleepEntry {
   /** ISO calendar date key formatted as YYYY-MM-DD (local time) */
   date: string;
@@ -18,6 +32,10 @@ export interface SleepEntry {
   /** 24-hour HH:MM string */
   napEnd: string;
   energy: SleepEnergyRatings;
+  /** Daily sleep-disruptor tags for science-based diagnostics */
+  triggers?: SleepTriggers;
+  /** Optional custom typeable factor/note for that day */
+  customTrigger?: string;
   /** Once submitted & locked, this day becomes permanently read-only */
   locked?: boolean;
   updatedAt: string;
@@ -35,6 +53,8 @@ export interface SleepConfig {
   defaultNapStart: string;
   defaultNapEnd: string;
   goalMinutes: number;
+  /** Target early wake habit time (default 06:15 for 6:00-6:30 AM target) */
+  targetWakeTime?: string;
   goalVersions?: SleepGoalVersion[];
 }
 
@@ -54,6 +74,7 @@ export const DEFAULT_SLEEP_CONFIG: SleepConfig = {
   defaultNapStart: '13:00',
   defaultNapEnd: '13:45',
   goalMinutes: 450, // 7h 30m
+  targetWakeTime: '06:15', // 6:00-6:30 AM early-morning habit
 };
 
 export function createDefaultSleepStore(): SleepStore {
