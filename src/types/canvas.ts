@@ -43,16 +43,27 @@ export interface TodoData extends Record<string, unknown> {
   updatedAt?: string;
 }
 
+export type HabitFrequency = 'daily' | 'weekdays' | 'weekly_target';
+
 export interface HabitItem {
   id: string;
   name: string;
   days: Record<string, boolean>; // YYYY-MM-DD -> completed
+  counts?: Record<string, number>; // YYYY-MM-DD -> completed count (when targetCount > 1)
+  frozenDays?: Record<string, boolean>; // YYYY-MM-DD -> planned skip / streak freeze
+  color?: string;
+  frequency?: HabitFrequency;
+  weeklyTarget?: number;
+  targetCount?: number;
+  unit?: string;
   streak: number;
+  createdAt?: string;
 }
 
 export interface HabitData extends Record<string, unknown> {
   title: string;
   habits: HabitItem[];
+  showHeatmap?: boolean;
   updatedAt?: string;
 }
 

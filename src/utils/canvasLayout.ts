@@ -9,7 +9,7 @@ interface Size {
 const DEFAULT_SIZES: Record<string, Size> = {
   sticky: { width: 256, height: 210 },
   todo: { width: 288, height: 270 },
-  habit: { width: 420, height: 250 },
+  habit: { width: 520, height: 380 },
   fileLink: { width: 260, height: 230 },
   sketch: { width: 320, height: 240 },
   journal: { width: 1100, height: 760 },
@@ -232,15 +232,15 @@ export function buildNodesFromPlan(
   const zoneId = `zone-ai-${stamp}`;
   const notes = plan.notes.slice(0, 3);
 
-  const zoneWidth = Math.max(660, notes.length * 290 + 60);
-  const zoneHeight = 560;
+  const zoneWidth = Math.max(840, notes.length * 290 + 60);
+  const zoneHeight = 620;
 
   const zoneNode: Node = {
     id: zoneId,
     type: 'groupZone',
     position: { x: origin.x, y: origin.y },
-    data: { label: plan.zoneTitle, color: '#6366f1' },
-    style: { zIndex: -1, width: zoneWidth, height: zoneHeight },
+    data: { label: plan.zoneTitle, color: '#6366f1', fontSize: 14 },
+    style: { zIndex: -10, width: zoneWidth, height: zoneHeight },
   };
 
   const noteNodes: Node[] = notes.map((note, idx) => ({
@@ -277,9 +277,10 @@ export function buildNodesFromPlan(
     type: 'habit',
     parentId: zoneId,
     position: { x: 340, y: 295 },
-    style: { width: 320, height: 240 },
+    style: { width: 460, height: 300 },
     data: {
       title: plan.habitTitle || 'Consistency Tracker',
+      showHeatmap: true,
       habits: plan.habits.map((name, idx) => ({
         id: `${stamp}-h-${idx}`,
         name,
