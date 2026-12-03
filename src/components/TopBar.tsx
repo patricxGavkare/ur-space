@@ -2,8 +2,9 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
   PenTool, BookOpen, BedDouble, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
-  Download, Upload, Edit2, Check, Grid3x3
+  Download, Upload, Edit2, Check, Grid3x3, Search
 } from 'lucide-react';
+import type { Node as FlowNode } from '@xyflow/react';
 import type { NodeType, Workspace } from '../types/canvas';
 
 interface TopBarProps {
@@ -27,6 +28,8 @@ interface TopBarProps {
   saveStatus: 'saved' | 'saving' | 'error';
   snapToGrid: boolean;
   onToggleSnapToGrid: () => void;
+  nodes: FlowNode[];
+  onJumpToNode: (nodeId: string) => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -50,12 +53,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   saveStatus,
   snapToGrid,
   onToggleSnapToGrid,
+  nodes,
+  onJumpToNode,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
   const [newSpaceName, setNewSpaceName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const findRef = useRef<HTMLDivElement | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0];
@@ -66,10 +75,63 @@ export const TopBar: React.FC<TopBarProps> = ({
         setMenuOpen(false);
         setEditingId(null);
       }
+      if (findRef.current && !findRef.current.contains(e.target as Node)) {
+        setFindOpen(false);
+      }
+    };
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setFindOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            window.setTimeout(() => findInputRef.current?.focus(), 20);
+          }
+          return next;
+        });
+      } else if (e.key === 'Escape') {
+        setFindOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleShortcut);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleShortcut);
+    };
   }, []);
+
+  const nodeSearchItems = nodes
+    .map((n) => {
+      const d = (n.data || {}) as Record<string, unknown>;
+      const rawName = String(d.label || d.title || d.fileName || '').trim();
+      const name = rawName || (n.type === 'groupZone' ? 'Untitled Zone' : String(n.type || 'Card'));
+      const typeLabel =
+        n.type === 'groupZone'
+          ? n.parentId
+            ? 'Sub-zone'
+            : 'Zone'
+          : n.type === 'fileLink'
+            ? 'Pinned File'
+            : n.type === 'journal'
+              ? 'Journal'
+              : n.type === 'sleep'
+                ? 'Sleep'
+                : n.type === 'habit'
+                  ? 'Habits'
+                  : n.type === 'todo'
+                    ? 'To-Do'
+                    : n.type === 'sketch'
+                      ? 'Sketch'
+                      : 'Sticky Note';
+      return { id: n.id, type: n.type || 'sticky', name, typeLabel, isZone: n.type === 'groupZone' };
+    })
+    .filter((item) => {
+      const q = findQuery.trim().toLowerCase();
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q) || item.typeLabel.toLowerCase().includes(q);
+    })
+    .sort((a, b) => Number(b.isZone) - Number(a.isZone));
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -382,8 +444,64 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {/* Right Controls: Ask Gemini + Dark / Light Mode Switch */}
+      {/* Right Controls: Find/Jump + Ask Gemini + Dark / Light Mode Switch */}
       <div className="flex items-center gap-2 pointer-events-auto shrink-0">
+        <div ref={findRef} className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setFindOpen((o) => {
+                const next = !o;
+                if (next) window.setTimeout(() => findInputRef.current?.focus(), 20);
+                return next;
+              });
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl shadow-xl border text-xs font-semibold backdrop-blur-md transition bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Find & jump to any Zone or Card (Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-indigo-500" />
+            <span className="hidden sm:inline">Find</span>
+          </button>
+
+          {findOpen && (
+            <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2.5 text-slate-800 dark:text-slate-100 z-50">
+              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mb-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  ref={findInputRef}
+                  type="text"
+                  value={findQuery}
+                  onChange={(e) => setFindQuery(e.target.value)}
+                  placeholder="Jump to zone or card..."
+                  className="flex-1 bg-transparent text-xs outline-none placeholder:text-slate-400"
+                />
+              </div>
+              <div className="max-h-64 overflow-y-auto space-y-1">
+                {nodeSearchItems.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 text-center py-3">No matching items</p>
+                ) : (
+                  nodeSearchItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onJumpToNode(item.id);
+                        setFindOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-left transition"
+                    >
+                      <span className="text-xs font-medium truncate">{item.name}</span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 shrink-0">
+                        {item.typeLabel}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={onToggleAi}

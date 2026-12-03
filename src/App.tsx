@@ -12,6 +12,7 @@ import {
   type Node,
   type OnNodeDrag,
   type OnNodesChange,
+  type Viewport,
   BackgroundVariant,
   useReactFlow,
   ReactFlowProvider,
@@ -81,6 +82,7 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onActivity;
     delete data.onEditSketch;
     delete data.onToast;
+    delete data.onAddSubZone;
     return { ...n, data };
   });
 }
@@ -165,9 +167,11 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     [store]
   );
 
-  const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>(activeWorkspace.nodes);
+  const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>(
+    sortZonesFirst(activeWorkspace.nodes)
+  );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(activeWorkspace.edges);
-  const { setCenter, fitView, screenToFlowPosition } = useReactFlow();
+  const { setCenter, fitView, setViewport, screenToFlowPosition } = useReactFlow();
 
   // History stacks (full { nodes, edges } snapshots)
   const [past, setPast] = useState<CanvasSnapshot[]>([]);
@@ -841,13 +845,31 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
       if (!target) return;
       const abs = getAbsolutePosition(target, nodeMap);
       const size = getNodeDimensions(target);
+      const zoom =
+        target.type === 'groupZone'
+          ? Math.min(1, Math.max(0.45, 760 / Math.max(size.width, size.height)))
+          : 1.05;
       setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
-        zoom: 1.15,
-        duration: 750,
+        zoom,
+        duration: 650,
       });
     },
     [setCenter]
   );
+
+  const handleMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
+    const rounded: Viewport = {
+      x: Math.round(viewport.x * 10) / 10,
+      y: Math.round(viewport.y * 10) / 10,
+      zoom: Math.round(viewport.zoom * 1000) / 1000,
+    };
+    setStore((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((ws) =>
+        ws.id === prev.activeWorkspaceId ? { ...ws, viewport: rounded } : ws
+      ),
+    }));
+  }, []);
 
   // Workspace Switcher handlers (always snapshot current canvas into store before switching)
   const handleSelectWorkspace = useCallback(
@@ -864,13 +886,19 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
 
       const nextStore = { ...synced, activeWorkspaceId: workspaceId };
       setStore(nextStore);
-      setNodes(target.nodes);
+      setNodes(sortZonesFirst(target.nodes));
       setEdges(target.edges);
       setPast([]);
       setFuture([]);
-      window.setTimeout(() => fitView({ duration: 400, padding: 0.15 }), 60);
+      window.setTimeout(() => {
+        if (target.viewport) {
+          setViewport(target.viewport, { duration: 400 });
+        } else {
+          fitView({ duration: 400, padding: 0.15 });
+        }
+      }, 60);
     },
-    [flushPendingEditSnapshot, setNodes, setEdges, fitView]
+    [flushPendingEditSnapshot, setNodes, setEdges, fitView, setViewport]
   );
 
   const handleCreateWorkspace = useCallback(
@@ -1135,6 +1163,8 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         saveStatus={saveStatus}
         snapToGrid={snapToGrid}
         onToggleSnapToGrid={() => setSnapToGrid((s) => !s)}
+        nodes={nodes}
+        onJumpToNode={handleNavigateToNode}
       />
 
       <ReactFlow
@@ -1145,11 +1175,13 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         onConnect={onConnect}
         onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
+        onMoveEnd={handleMoveEnd}
         nodeTypes={nodeTypes}
         snapToGrid={snapToGrid}
         snapGrid={[20, 20]}
-        fitView
-        minZoom={0.2}
+        defaultViewport={activeWorkspace.viewport}
+        fitView={!activeWorkspace.viewport}
+        minZoom={0.05}
         maxZoom={2}
         defaultEdgeOptions={{ animated: true }}
         proOptions={{ hideAttribution: true }}
