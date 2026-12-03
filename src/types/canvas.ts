@@ -159,14 +159,17 @@ export interface IpcSaveResult {
   mtimeMs?: number | null;
 }
 
+export interface SelectedFileInfo extends Record<string, unknown> {
+  fileName: string;
+  filePath: string;
+  fileType: FileLinkData['fileType'];
+}
+
 export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   showItemInFolder?: (filePath: string) => Promise<void>;
-  selectFile?: () => Promise<{
-    fileName: string;
-    filePath: string;
-    fileType: FileLinkData['fileType'];
-  } | null>;
+  selectFile?: () => Promise<SelectedFileInfo | null>;
+  selectFiles?: () => Promise<SelectedFileInfo[]>;
   getPathForFile?: (file: File) => string;
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;

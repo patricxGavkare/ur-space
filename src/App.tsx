@@ -750,44 +750,70 @@ function CanvasApp({
           logActivity('Added Habit Tracker', id);
           break;
         case 'fileLink': {
-          const electronApi = (
-            window as unknown as {
-              electron?: {
-                selectFile?: () => Promise<{
-                  fileName: string;
-                  filePath: string;
-                  fileType: FileLinkData['fileType'];
-                } | null>;
-              };
-            }
-          ).electron;
+          const electronApi = getElectronBridge();
 
-          let fileData: FileLinkData = { fileName: '', filePath: '', fileType: 'pdf' };
-          if (electronApi?.selectFile) {
+          let pickedFiles: FileLinkData[] = [];
+          if (electronApi?.selectFiles) {
+            const picked = await electronApi.selectFiles();
+            if (!picked || picked.length === 0) return;
+            pickedFiles = picked;
+          } else if (electronApi?.selectFile) {
             const picked = await electronApi.selectFile();
             if (!picked) return;
-            fileData = picked;
+            pickedFiles = [picked];
+          } else {
+            pickedFiles = [{ fileName: '', filePath: '', fileType: 'pdf' }];
           }
 
-          const isImage = fileData.fileType === 'image';
-          const defaultWidth = isImage ? 280 : 260;
-          const defaultHeight = isImage ? 260 : 230;
+          const stamp = Date.now();
+          const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(pickedFiles.length))));
+          const rows = Math.ceil(pickedFiles.length / cols);
+          const colStep = 300;
+          const rowStep = 280;
+          const gridOriginX = Math.round(center.x - ((cols - 1) * colStep) / 2);
+          const gridOriginY = Math.round(center.y - ((rows - 1) * rowStep) / 2);
 
-          newNode = {
-            id,
-            type: 'fileLink',
-            position: {
-              x: Math.round(center.x - defaultWidth / 2 + jitter()),
-              y: Math.round(center.y - defaultHeight / 2 + jitter()),
-            },
-            style: { width: defaultWidth, height: defaultHeight },
-            data: fileData,
-          };
-          logActivity(
-            fileData.fileName ? `Pinned file "${fileData.fileName}"` : 'Added File Link card',
-            id
-          );
-          break;
+          const createdFileNodes: Node[] = pickedFiles.map((fileData, idx) => {
+            const isImage = fileData.fileType === 'image';
+            const defaultWidth = isImage ? 280 : 260;
+            const defaultHeight = isImage ? 260 : 230;
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            const offsetX = pickedFiles.length === 1 ? jitter() : 0;
+            const offsetY = pickedFiles.length === 1 ? jitter() : 0;
+
+            return {
+              id: `${id}-${stamp}-${idx}`,
+              type: 'fileLink',
+              position: {
+                x: Math.round(gridOriginX + col * colStep - defaultWidth / 2 + offsetX),
+                y: Math.round(gridOriginY + row * rowStep - defaultHeight / 2 + offsetY),
+              },
+              style: { width: defaultWidth, height: defaultHeight },
+              data: fileData,
+            };
+          });
+
+          pushSnapshot();
+          setNodes((nds) => {
+            let next = sortZonesFirst([...nds, ...createdFileNodes]);
+            for (const created of createdFileNodes) {
+              next = applyZoneContainment(next, created.id);
+            }
+            return next;
+          });
+
+          const activityLabel =
+            pickedFiles.length === 1
+              ? pickedFiles[0].fileName
+                ? `Pinned file "${pickedFiles[0].fileName}"`
+                : 'Added File Link card'
+              : `Pinned ${pickedFiles.length} files`;
+          logActivity(activityLabel, createdFileNodes[0]?.id);
+          if (pickedFiles.length > 1) {
+            showToast(activityLabel);
+          }
+          return;
         }
         case 'groupZone':
           newNode = {
@@ -848,7 +874,7 @@ function CanvasApp({
         return newNode.type === 'groupZone' ? next : applyZoneContainment(next, newNode.id);
       });
     },
-    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity]
+    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
   );
 
   // Dynamic AI Workspace Generation

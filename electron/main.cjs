@@ -82,25 +82,15 @@ ipcMain.handle('show-item-in-folder', async (_event, filePath) => {
   shell.showItemInFolder(filePath);
 });
 
-// 3. Native Windows File Picker
-ipcMain.handle('select-file', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Select a document to pin to UR_SPACE',
-    properties: ['openFile'],
-    filters: [
-      { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif', 'ico', 'heic', 'zip'] },
-      { name: 'PDF Files', extensions: ['pdf'] },
-      { name: 'Word Documents', extensions: ['doc', 'docx'] },
-      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'heic'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-  });
+const FILE_PICKER_FILTERS = [
+  { name: 'All Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif', 'ico', 'heic', 'zip'] },
+  { name: 'PDF Files', extensions: ['pdf'] },
+  { name: 'Word Documents', extensions: ['doc', 'docx'] },
+  { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'heic'] },
+  { name: 'All Files', extensions: ['*'] },
+];
 
-  if (result.canceled || result.filePaths.length === 0) {
-    return null;
-  }
-
-  const selectedPath = result.filePaths[0];
+function buildPickedFileEntry(selectedPath) {
   const fileName = path.basename(selectedPath);
   const ext = path.extname(selectedPath).toLowerCase();
 
@@ -115,6 +105,35 @@ ipcMain.handle('select-file', async () => {
     filePath: selectedPath,
     fileType,
   };
+}
+
+// 3. Native Windows File Picker (single & multi-select)
+ipcMain.handle('select-file', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select a document to pin to UR_SPACE',
+    properties: ['openFile'],
+    filters: FILE_PICKER_FILTERS,
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+
+  return buildPickedFileEntry(result.filePaths[0]);
+});
+
+ipcMain.handle('select-files', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select one or more documents to pin to UR_SPACE',
+    properties: ['openFile', 'multiSelections'],
+    filters: FILE_PICKER_FILTERS,
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return [];
+  }
+
+  return result.filePaths.map(buildPickedFileEntry);
 });
 
 function isValidWorkspaceStoreObject(parsed) {
