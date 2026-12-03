@@ -246,6 +246,250 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                      7-Day Sleep Debt
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Weekend catch-up only partly helps
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p
+                      className={`text-base font-bold ${
+                        report.sevenDayDebt.debtMinutes > 180
+                          ? 'text-rose-500'
+                          : report.sevenDayDebt.debtMinutes > 0
+                            ? 'text-amber-500'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatDurationMinutes(report.sevenDayDebt.debtMinutes)}
+                      {report.sevenDayDebt.isCapped ? '+' : ''}
+                    </p>
+                    {report.sevenDayDebt.isCapped && (
+                      <p className="text-[10px] text-slate-400">Capped at 15h</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                      Social Jetlag (14d)
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Weekday vs weekend sleep midpoint shift
+                    </p>
+                  </div>
+                  <p className="text-base font-bold text-slate-800 dark:text-slate-100 text-right">
+                    {report.socialJetlagMinutes !== null
+                      ? formatDurationMinutes(report.socialJetlagMinutes)
+                      : 'Need wkday + wknd'}
+                  </p>
+                </div>
+              </div>
+
+              {/* 14-Day Sleep Duration & Schedule Band Chart */}
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/25 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold text-xs text-slate-800 dark:text-slate-100">
+                    14-Day Sleep Chart (Bars = Hours Asleep, Dashed = Goal, Band = Bed to Wake)
+                  </h3>
+                  <div className="flex items-center gap-3 text-[10.5px] text-slate-500 dark:text-slate-300">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
+                      Met goal
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block" />
+                      Under goal
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 border-t-2 border-dashed border-violet-500 inline-block" />
+                      Goal ({formatDurationMinutes(store.config.goalMinutes)})
+                    </span>
+                  </div>
+                </div>
+
+                {(() => {
+                  const pts = report.chart14Days;
+                  const chartW = 700;
+                  const leftPad = 42;
+                  const rightPad = 10;
+                  const plotW = chartW - leftPad - rightPad;
+                  const colW = plotW / 14;
+                  const maxH = 12;
+                  const barPlotH = 88;
+                  const bandPlotH = 96;
+                  const bandMaxHours = 22; // 6:00 PM (0) to 4:00 PM (+22h)
+                  const latestGoalHours = store.config.goalMinutes / 60;
+                  const goalY = Math.max(4, Math.min(barPlotH - 4, barPlotH - (Math.min(maxH, latestGoalHours) / maxH) * barPlotH));
+
+                  return (
+                    <div className="space-y-2">
+                      {/* Bars: Hours asleep + Goal line */}
+                      <svg viewBox={`0 0 ${chartW} ${barPlotH + 14}`} className="w-full h-24 overflow-visible">
+                        {[0, 4, 8, 12].map((hr) => {
+                          const y = barPlotH - (hr / maxH) * barPlotH + 4;
+                          return (
+                            <g key={hr}>
+                              <line
+                                x1={leftPad}
+                                y1={y}
+                                x2={chartW - rightPad}
+                                y2={y}
+                                className="stroke-slate-200 dark:stroke-slate-800"
+                                strokeWidth="1"
+                              />
+                              <text
+                                x={leftPad - 5}
+                                y={y + 3}
+                                textAnchor="end"
+                                className="fill-slate-400 text-[9px]"
+                              >
+                                {hr}h
+                              </text>
+                            </g>
+                          );
+                        })}
+                        <line
+                          x1={leftPad}
+                          y1={goalY + 4}
+                          x2={chartW - rightPad}
+                          y2={goalY + 4}
+                          className="stroke-violet-500"
+                          strokeWidth="1.5"
+                          strokeDasharray="4 3"
+                        />
+                        {pts.map((pt, idx) => {
+                          const x = leftPad + idx * colW + colW * 0.22;
+                          const w = Math.max(8, colW * 0.56);
+                          if (!pt.logged) {
+                            return (
+                              <rect
+                                key={pt.dateKey}
+                                x={x}
+                                y={barPlotH}
+                                width={w}
+                                height={4}
+                                rx={2}
+                                className="fill-slate-200 dark:fill-slate-800"
+                              >
+                                <title>{pt.shortLabel}: No log</title>
+                              </rect>
+                            );
+                          }
+                          const clampedH = Math.min(maxH, Math.max(0.2, pt.hoursAsleep));
+                          const hPx = (clampedH / maxH) * barPlotH;
+                          const y = barPlotH - hPx + 4;
+                          const met = pt.hoursAsleep >= pt.goalHours;
+                          return (
+                            <rect
+                              key={pt.dateKey}
+                              x={x}
+                              y={y}
+                              width={w}
+                              height={Math.max(3, hPx)}
+                              rx={3}
+                              className={met ? 'fill-emerald-500' : 'fill-amber-400'}
+                            >
+                              <title>
+                                {pt.shortLabel}: {pt.hoursAsleep.toFixed(1)}h asleep (goal {pt.goalHours.toFixed(1)}h) · {pt.sleepAtLabel} → {pt.wakeAtLabel}
+                              </title>
+                            </rect>
+                          );
+                        })}
+                      </svg>
+
+                      {/* Band: Bed to Wake times */}
+                      <svg viewBox={`0 0 ${chartW} ${bandPlotH + 22}`} className="w-full h-28 overflow-visible">
+                        {[
+                          { offset: 2, label: '8 PM' },
+                          { offset: 6, label: '12 AM' },
+                          { offset: 10, label: '4 AM' },
+                          { offset: 14, label: '8 AM' },
+                          { offset: 18, label: '12 PM' },
+                        ].map((tick) => {
+                          const y = (tick.offset / bandMaxHours) * bandPlotH + 4;
+                          return (
+                            <g key={tick.offset}>
+                              <line
+                                x1={leftPad}
+                                y1={y}
+                                x2={chartW - rightPad}
+                                y2={y}
+                                className="stroke-slate-200 dark:stroke-slate-800"
+                                strokeWidth="1"
+                              />
+                              <text
+                                x={leftPad - 5}
+                                y={y + 3}
+                                textAnchor="end"
+                                className="fill-slate-400 text-[9px]"
+                              >
+                                {tick.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        {pts.map((pt, idx) => {
+                          const xCenter = leftPad + idx * colW + colW / 2;
+                          const x = leftPad + idx * colW + colW * 0.25;
+                          const w = Math.max(8, colW * 0.5);
+                          const showLabel = idx % 2 === 0 || idx === pts.length - 1;
+                          return (
+                            <g key={pt.dateKey}>
+                              {pt.logged &&
+                                pt.sleepOffsetHours !== null &&
+                                pt.wakeOffsetHours !== null && (() => {
+                                  const topY =
+                                    (Math.max(0, Math.min(bandMaxHours, pt.sleepOffsetHours)) /
+                                      bandMaxHours) *
+                                      bandPlotH +
+                                    4;
+                                  const botY =
+                                    (Math.max(0, Math.min(bandMaxHours, pt.wakeOffsetHours)) /
+                                      bandMaxHours) *
+                                      bandPlotH +
+                                    4;
+                                  const h = Math.max(4, botY - topY);
+                                  return (
+                                    <rect
+                                      x={x}
+                                      y={topY}
+                                      width={w}
+                                      height={h}
+                                      rx={3}
+                                      className="fill-violet-500/80 dark:fill-violet-400/80"
+                                    >
+                                      <title>
+                                        {pt.shortLabel}: {pt.sleepAtLabel} → {pt.wakeAtLabel} ({pt.hoursAsleep.toFixed(1)}h asleep)
+                                      </title>
+                                    </rect>
+                                  );
+                                })()}
+                              {showLabel && (
+                                <text
+                                  x={xCenter}
+                                  y={bandPlotH + 17}
+                                  textAnchor="middle"
+                                  className="fill-slate-500 dark:fill-slate-400 text-[9px]"
+                                >
+                                  {pt.shortLabel}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    </div>
+                  );
+                })()}
+              </section>
+
               <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/25 p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-semibold text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">

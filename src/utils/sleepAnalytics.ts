@@ -67,6 +67,25 @@ export interface SleepEntryMetrics {
   suggestions: SleepSuggestion[];
 }
 
+export interface SevenDaySleepDebtResult {
+  debtMinutes: number;
+  loggedDays: number;
+  isCapped: boolean;
+  capMinutes: number;
+}
+
+export interface Sleep14DayChartPoint {
+  dateKey: string;
+  shortLabel: string;
+  logged: boolean;
+  hoursAsleep: number;
+  goalHours: number;
+  sleepOffsetHours: number | null;
+  wakeOffsetHours: number | null;
+  sleepAtLabel: string;
+  wakeAtLabel: string;
+}
+
 export interface SleepHistoryReportData {
   range: HistoryRange;
   rangeStartKey: string | null;
@@ -79,6 +98,9 @@ export interface SleepHistoryReportData {
   avgSleepMinutes: number;
   avgEnergy: number;
   avgScore: number;
+  sevenDayDebt: SevenDaySleepDebtResult;
+  socialJetlagMinutes: number | null;
+  chart14Days: Sleep14DayChartPoint[];
   loggedEntries: SleepEntry[];
 }
 
@@ -949,6 +971,104 @@ export function computeSleepConsistency30Days(store: SleepStore, todayKey: strin
   return Math.round((count / 30) * 100);
 }
 
+const SEVEN_DAY_DEBT_CAP_MINUTES = 900; // 15h cap
+
+/**
+ * Computes rolling 7-day sleep debt ending at `anchorDateKey`.
+ * Extra catch-up sleep only partially repays prior debt (50% credit).
+ */
+export function compute7DaySleepDebt(
+  store: SleepStore,
+  anchorDateKey: string
+): SevenDaySleepDebtResult {
+  let debt = 0;
+  let loggedDays = 0;
+
+  for (let i = 6; i >= 0; i--) {
+    const key = shiftDateKey(anchorDateKey, -i);
+    const entry = store.entries[key];
+    if (!isSleepEntryLogged(entry)) continue;
+    loggedDays++;
+
+    const goal = getGoalMinutesForDate(store.config, key);
+    const inBed = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
+    const latency = clampOptionalNonNegInt(entry.sleepLatencyMinutes, 300) ?? 0;
+    const awake = clampOptionalNonNegInt(entry.nightAwakeMinutes, 480) ?? 0;
+    const nap = entry.napEnabled ? computeSegmentMinutes(entry.napStart, entry.napEnd) : 0;
+    const asleep = Math.max(0, inBed - latency - awake) + nap;
+    const delta = goal - asleep;
+
+    if (delta > 0) {
+      debt += delta;
+    } else if (delta < 0) {
+      debt = Math.max(0, debt - Math.round(Math.abs(delta) * 0.5));
+    }
+  }
+
+  const rounded = Math.max(0, Math.round(debt));
+  return {
+    debtMinutes: Math.min(SEVEN_DAY_DEBT_CAP_MINUTES, rounded),
+    loggedDays,
+    isCapped: rounded > SEVEN_DAY_DEBT_CAP_MINUTES,
+    capMinutes: SEVEN_DAY_DEBT_CAP_MINUTES,
+  };
+}
+
+export function buildSleep14DayChart(
+  store: SleepStore,
+  anchorDateKey: string
+): Sleep14DayChartPoint[] {
+  const points: Sleep14DayChartPoint[] = [];
+
+  for (let i = 13; i >= 0; i--) {
+    const dateKey = shiftDateKey(anchorDateKey, -i);
+    const shortLabel = formatShortDate(dateKey);
+    const goalMinutes = getGoalMinutesForDate(store.config, dateKey);
+    const goalHours = Number((goalMinutes / 60).toFixed(2));
+    const entry = store.entries[dateKey];
+
+    if (!isSleepEntryLogged(entry)) {
+      points.push({
+        dateKey,
+        shortLabel,
+        logged: false,
+        hoursAsleep: 0,
+        goalHours,
+        sleepOffsetHours: null,
+        wakeOffsetHours: null,
+        sleepAtLabel: '',
+        wakeAtLabel: '',
+      });
+      continue;
+    }
+
+    const inBed = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
+    const latency = clampOptionalNonNegInt(entry.sleepLatencyMinutes, 300) ?? 0;
+    const awake = clampOptionalNonNegInt(entry.nightAwakeMinutes, 480) ?? 0;
+    const nap = entry.napEnabled ? computeSegmentMinutes(entry.napStart, entry.napEnd) : 0;
+    const asleepTotal = Math.max(0, inBed - latency - awake) + nap;
+    const hoursAsleep = Number((asleepTotal / 60).toFixed(2));
+
+    const sleepMins = parseTimeToMinutes(entry.sleepAt);
+    const sleepOffsetHours = sleepMins >= 1080 ? (sleepMins - 1080) / 60 : (sleepMins + 360) / 60;
+    const wakeOffsetHours = Math.min(24, sleepOffsetHours + inBed / 60);
+
+    points.push({
+      dateKey,
+      shortLabel,
+      logged: true,
+      hoursAsleep,
+      goalHours,
+      sleepOffsetHours: Number(sleepOffsetHours.toFixed(2)),
+      wakeOffsetHours: Number(wakeOffsetHours.toFixed(2)),
+      sleepAtLabel: formatTime12Hour(entry.sleepAt),
+      wakeAtLabel: formatTime12Hour(entry.wakeAt),
+    });
+  }
+
+  return points;
+}
+
 export function getTotalLoggedSleepEntriesCount(store: SleepStore): number {
   return Object.values(store.entries).filter((e) => isSleepEntryLogged(e)).length;
 }
@@ -1049,6 +1169,9 @@ export function computeSleepHistoryReport(
     avgSleepMinutes,
     avgEnergy,
     avgScore,
+    sevenDayDebt: compute7DaySleepDebt(store, todayKey),
+    socialJetlagMinutes: computeSocialJetlagMinutes(store.entries, todayKey, 14),
+    chart14Days: buildSleep14DayChart(store, todayKey),
     loggedEntries: matchingEntries,
   };
 }
@@ -1089,6 +1212,8 @@ export function buildSleepMarkdownReport(
     `- **Average sleep:** ${formatDurationMinutes(report.avgSleepMinutes)}`,
     `- **Average energy:** ${report.avgEnergy}/10`,
     `- **Average score:** ${report.avgScore}/100`,
+    `- **7-day sleep debt:** ${formatDurationMinutes(report.sevenDayDebt.debtMinutes)}${report.sevenDayDebt.isCapped ? ' (capped at 15h)' : ''} (weekend catch-up only partly helps)`,
+    `- **Social jetlag (14d):** ${report.socialJetlagMinutes !== null ? formatDurationMinutes(report.socialJetlagMinutes) : 'Need weekday + weekend logs'}`,
     '',
     '## Daily Sleep & Energy Logs',
   ];

@@ -49,6 +49,7 @@ import {
 } from '../../utils/journalAnalytics';
 import {
   applyGoalMinutesForward,
+  compute7DaySleepDebt,
   computeSleepCurrentStreak,
   computeSleepEntryMetrics,
   formatDurationMinutes,
@@ -361,6 +362,9 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     journalEntry: activeJournalEntry,
   });
   const currentStreak = sleepStore ? computeSleepCurrentStreak(sleepStore, todayKey) : 0;
+  const sevenDayDebt = sleepStore
+    ? compute7DaySleepDebt(sleepStore, selectedDate)
+    : { debtMinutes: 0, loggedDays: 0, isCapped: false, capMinutes: 900 };
 
   const updateCurrentDraft = (updater: (prev: SleepDraft) => SleepDraft) => {
     if (isLocked || !sleepStore) return;
@@ -1160,8 +1164,12 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         How is this scored?
                       </button>
                     </div>
-                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                      Streak: {currentStreak}d
+                    <span
+                      className="text-[10px] font-medium text-slate-500 dark:text-slate-300"
+                      title="Rolling 7-day sleep debt (weekend catch-up only partly helps)"
+                    >
+                      Streak: {currentStreak}d · 7d debt: {formatDurationMinutes(sevenDayDebt.debtMinutes)}
+                      {sevenDayDebt.isCapped ? '+' : ''}
                     </span>
                   </div>
 
