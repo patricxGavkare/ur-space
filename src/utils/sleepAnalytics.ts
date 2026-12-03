@@ -29,10 +29,20 @@ export interface SleepSuggestion {
 
 export interface SleepScoreBreakdown {
   durationPts: number;
-  timingPts: number;
+  durationMax: number;
   regularityPts: number;
-  hygienePts: number;
+  regularityMax: number;
+  qualityPts: number;
+  qualityMax: number;
+  wakeTargetPts: number;
+  wakeTargetMax: number;
+  habitsPts: number;
+  habitsMax: number;
   energyPts: number;
+  energyMax: number;
+  qualityRedistributed: boolean;
+  wakeTargetRedistributed: boolean;
+  scoreVersion: 2;
 }
 
 export interface SleepMetricsContext {
@@ -223,6 +233,59 @@ export function circularTimeDiffMinutes(aHHMM: string, bHHMM: string): number {
   return circularTimeDiffMinutesFromMins(parseTimeToMinutes(aHHMM), parseTimeToMinutes(bHHMM));
 }
 
+function circularMeanMinutes(minuteValues: number[]): number | null {
+  if (minuteValues.length === 0) return null;
+  let sinSum = 0;
+  let cosSum = 0;
+  for (const mins of minuteValues) {
+    const theta = ((mins % 1440) / 1440) * 2 * Math.PI;
+    sinSum += Math.sin(theta);
+    cosSum += Math.cos(theta);
+  }
+  const avgSin = sinSum / minuteValues.length;
+  const avgCos = cosSum / minuteValues.length;
+  if (Math.hypot(avgSin, avgCos) < 1e-6) return null;
+  const angle = Math.atan2(avgSin, avgCos);
+  const normalizedAngle = angle >= 0 ? angle : angle + 2 * Math.PI;
+  return Math.round((normalizedAngle / (2 * Math.PI)) * 1440) % 1440;
+}
+
+/**
+ * Computes social jetlag (difference in minutes between average weekday sleep midpoint
+ * and average weekend sleep midpoint) across a rolling window ending at `anchorDateKey`.
+ * Returns `null` when both weekday and weekend logged days are not present.
+ */
+export function computeSocialJetlagMinutes(
+  storeEntries: Record<string, SleepEntry> | undefined,
+  anchorDateKey: string,
+  windowDays = 14
+): number | null {
+  if (!storeEntries) return null;
+  const startKey = shiftDateKey(anchorDateKey, -(Math.max(1, windowDays) - 1));
+  const weekdayMidpoints: number[] = [];
+  const weekendMidpoints: number[] = [];
+
+  for (const entry of Object.values(storeEntries)) {
+    if (!isSleepEntryLogged(entry)) continue;
+    if (entry.date < startKey || entry.date > anchorDateKey) continue;
+    const parsed = parseDateKey(entry.date);
+    if (!parsed) continue;
+    const inBed = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
+    const midpoint = (parseTimeToMinutes(entry.sleepAt) + inBed / 2) % 1440;
+    const day = parsed.getDay();
+    if (day === 0 || day === 6) {
+      weekendMidpoints.push(midpoint);
+    } else {
+      weekdayMidpoints.push(midpoint);
+    }
+  }
+
+  const weekdayMean = circularMeanMinutes(weekdayMidpoints);
+  const weekendMean = circularMeanMinutes(weekendMidpoints);
+  if (weekdayMean === null || weekendMean === null) return null;
+  return Math.round(circularTimeDiffMinutesFromMins(weekdayMean, weekendMean));
+}
+
 function formatMinsTo12Hour(totalMins: number): string {
   const normalized = ((Math.round(totalMins) % 1440) + 1440) % 1440;
   const h = Math.floor(normalized / 60);
@@ -368,10 +431,20 @@ export function computeSleepEntryMetrics(
       score: 0,
       scoreBreakdown: {
         durationPts: 0,
-        timingPts: 0,
+        durationMax: 35,
         regularityPts: 0,
-        hygienePts: 0,
+        regularityMax: 25,
+        qualityPts: 0,
+        qualityMax: 15,
+        wakeTargetPts: 0,
+        wakeTargetMax: 10,
+        habitsPts: 0,
+        habitsMax: 10,
         energyPts: 0,
+        energyMax: 5,
+        qualityRedistributed: false,
+        wakeTargetRedistributed: false,
+        scoreVersion: 2,
       },
       suggestions: [
         {
@@ -388,9 +461,17 @@ export function computeSleepEntryMetrics(
   }
 
   const timeInBedMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
-  const latencyMins = clampOptionalNonNegInt(entry.sleepLatencyMinutes, 300) ?? 0;
-  const awakeMins = clampOptionalNonNegInt(entry.nightAwakeMinutes, 480) ?? 0;
-  const timeAsleepMinutes = Math.max(0, timeInBedMinutes - latencyMins - awakeMins);
+  const latencyMins = clampOptionalNonNegInt(entry.sleepLatencyMinutes, 300);
+  const wakeCount = clampOptionalNonNegInt(entry.nightWakeCount, 30);
+  const awakeMins = clampOptionalNonNegInt(entry.nightAwakeMinutes, 480);
+  const restedRating =
+    entry.restedRating !== undefined && Number.isFinite(entry.restedRating)
+      ? Math.max(1, Math.min(5, Math.round(entry.restedRating)))
+      : undefined;
+  const timeAsleepMinutes = Math.max(
+    0,
+    timeInBedMinutes - (latencyMins ?? 0) - (awakeMins ?? 0)
+  );
   const mainSleepMinutes = timeAsleepMinutes;
   const totalMinutes = timeAsleepMinutes + napMinutes;
   const deficitMinutes = totalMinutes - safeGoal;
@@ -401,13 +482,12 @@ export function computeSleepEntryMetrics(
   const napEndMins = parseTimeToMinutes(entry.napEnd);
   const triggers = entry.triggers ?? DEFAULT_SLEEP_TRIGGERS;
 
-  const targetWakeStr = context?.config?.targetWakeTime ?? DEFAULT_SLEEP_CONFIG.targetWakeTime ?? '06:15';
-  const targetWakeMins = parseTimeToMinutes(targetWakeStr);
-  const idealSleepMins = ((targetWakeMins - safeGoal) % 1440 + 1440) % 1440;
-  const idealBedLabel = formatMinsTo12Hour(idealSleepMins);
+  const targetWakeStr = context?.config?.targetWakeTime;
+  const hasWakeTarget = isValidSleepTimeString(targetWakeStr);
+  const targetWakeMins = hasWakeTarget ? parseTimeToMinutes(targetWakeStr!) : 0;
+  const idealSleepMins = hasWakeTarget ? ((targetWakeMins - safeGoal) % 1440 + 1440) % 1440 : 0;
+  const idealBedLabel = hasWakeTarget ? formatMinsTo12Hour(idealSleepMins) : 'your target bedtime';
 
-  // 1. Core Sleep Duration (0-40 pts)
-  // Healthy short pre-3PM power nap grants small partial credit; late/long naps grant zero credit.
   const isPost3PmNap =
     entry.napEnabled &&
     isValidSleepTimeString(entry.napStart) &&
@@ -420,36 +500,20 @@ export function computeSleepEntryMetrics(
       : 0;
   const effectiveRecoveryMinutes = mainSleepMinutes + napRecoveryCredit;
 
-  const nightFloor = Math.min(safeGoal, 390); // 6h 30m biological threshold
-  let durationPts: number;
-  if (mainSleepMinutes >= safeGoal) {
-    durationPts = 40;
-  } else if (effectiveRecoveryMinutes >= nightFloor) {
-    const span = Math.max(1, safeGoal - nightFloor);
-    const ratio = Math.min(1, (effectiveRecoveryMinutes - nightFloor) / span);
-    durationPts = Math.round(26 + ratio * 14);
+  // Score v2 (total normalized to 0..100, redistributing skipped optional weights):
+  // 1. Duration (35): full marks 7-9h asleep (420..540m), tapering below 7h and gently above 9.5h
+  let durationRatio: number;
+  if (timeAsleepMinutes >= 420 && timeAsleepMinutes <= 540) {
+    durationRatio = 1;
+  } else if (timeAsleepMinutes > 540 && timeAsleepMinutes <= 570) {
+    durationRatio = 1 - ((timeAsleepMinutes - 540) / 30) * 0.05;
+  } else if (timeAsleepMinutes > 570) {
+    durationRatio = Math.max(0.55, 0.95 - ((timeAsleepMinutes - 570) / 180) * 0.4);
   } else {
-    durationPts = Math.round(26 * Math.pow(Math.max(0, effectiveRecoveryMinutes) / nightFloor, 1.55));
+    durationRatio = Math.pow(Math.max(0, timeAsleepMinutes) / 420, 1.6);
   }
 
-  // 2. Timing & Early-Morning Habit Alignment (0-20 pts)
-  const wakeDiffFromTarget = circularTimeDiffMinutesFromMins(wakeMins, targetWakeMins);
-  let wakePts = 0;
-  if (wakeDiffFromTarget <= 20) wakePts = 10;
-  else if (wakeDiffFromTarget <= 45) wakePts = 7;
-  else if (wakeDiffFromTarget <= 90) wakePts = 4;
-  else if (wakeDiffFromTarget <= 150) wakePts = 2;
-
-  const bedDiffFromIdeal = circularTimeDiffMinutesFromMins(sleepMins, idealSleepMins);
-  let bedPts = 0;
-  if (bedDiffFromIdeal <= 30) bedPts = 10;
-  else if (bedDiffFromIdeal <= 60) bedPts = 8;
-  else if (bedDiffFromIdeal <= 95) bedPts = 5;
-  else if (bedDiffFromIdeal <= 150) bedPts = 2;
-
-  const timingPts = wakePts + bedPts;
-
-  // 3. Circadian Regularity vs Recent Logged Entries (0-15 pts)
+  // 2. Regularity (25): bedtime & wake variability over last 7 logged days + weekday/weekend social jetlag
   let peerEntries: SleepEntry[] = [];
   if (context?.storeEntries) {
     const allPeers = Object.values(context.storeEntries)
@@ -461,10 +525,10 @@ export function computeSleepEntryMetrics(
     peerEntries = (earlierPeers.length > 0 ? earlierPeers : allPeers).slice(0, 7);
   }
 
-  let regularityPts: number;
   let avgScheduleShift = 0;
+  let regularityRatio: number;
   if (peerEntries.length === 0) {
-    regularityPts = wakeDiffFromTarget <= 30 ? 12 : 8;
+    regularityRatio = 0.72;
   } else {
     let bedShiftSum = 0;
     let wakeShiftSum = 0;
@@ -473,42 +537,143 @@ export function computeSleepEntryMetrics(
       wakeShiftSum += circularTimeDiffMinutes(entry.wakeAt, peer.wakeAt);
     }
     avgScheduleShift = (bedShiftSum / peerEntries.length + wakeShiftSum / peerEntries.length) / 2;
-    if (avgScheduleShift <= 20) regularityPts = 15;
-    else if (avgScheduleShift <= 40) regularityPts = 12;
-    else if (avgScheduleShift <= 65) regularityPts = 8;
-    else if (avgScheduleShift <= 95) regularityPts = 4;
-    else if (avgScheduleShift <= 130) regularityPts = 2;
-    else regularityPts = 0;
+    const shiftRatio =
+      avgScheduleShift <= 15
+        ? 1
+        : Math.max(0, 1 - (avgScheduleShift - 15) / 105);
+
+    let jetlagPenalty = 0;
+    if (context?.storeEntries && context?.dateKey) {
+      const syntheticCandidate: SleepEntry = {
+        date: context.dateKey,
+        sleepAt: entry.sleepAt,
+        wakeAt: entry.wakeAt,
+        napEnabled: entry.napEnabled,
+        napStart: entry.napStart,
+        napEnd: entry.napEnd,
+        energy: entry.energy,
+        updatedAt: 'candidate',
+      };
+      const jetlag = computeSocialJetlagMinutes(
+        { ...context.storeEntries, [context.dateKey]: syntheticCandidate },
+        context.dateKey,
+        14
+      );
+      if (jetlag !== null && jetlag > 30) {
+        jetlagPenalty = Math.min(0.25, ((jetlag - 30) / 120) * 0.25);
+      }
+    }
+    regularityRatio = Math.max(0, shiftRatio - jetlagPenalty);
   }
 
-  // 4. Nap & Sleep Hygiene (0-15 pts)
-  let hygienePenalty = 0;
-  if (isPost3PmNap) hygienePenalty += 6;
-  if (isLongNap) hygienePenalty += 3;
-  if (triggers.lateCaffeine) hygienePenalty += 5;
-  if (triggers.screensBeforeBed) hygienePenalty += 4;
-  if (triggers.lateWorkout) hygienePenalty += 3;
-  if (triggers.heavyLateMeal) hygienePenalty += 3;
-  const hygienePts = Math.max(0, 15 - hygienePenalty);
+  // 3. Sleep quality (15): latency, awake time / wake-ups, rested feeling; redistribute if none entered
+  const qualitySubScores: number[] = [];
+  if (latencyMins !== undefined) {
+    if (latencyMins <= 20) qualitySubScores.push(1);
+    else if (latencyMins <= 60) qualitySubScores.push(1 - ((latencyMins - 20) / 40) * 0.6);
+    else qualitySubScores.push(Math.max(0.1, 0.4 - ((latencyMins - 60) / 60) * 0.3));
+  }
+  if (awakeMins !== undefined || wakeCount !== undefined) {
+    const awakeParts: number[] = [];
+    if (awakeMins !== undefined) {
+      if (awakeMins <= 10) awakeParts.push(1);
+      else if (awakeMins <= 60) awakeParts.push(1 - ((awakeMins - 10) / 50) * 0.7);
+      else awakeParts.push(Math.max(0.1, 0.3 - ((awakeMins - 60) / 60) * 0.2));
+    }
+    if (wakeCount !== undefined) {
+      if (wakeCount <= 1) awakeParts.push(1);
+      else if (wakeCount === 2) awakeParts.push(0.7);
+      else if (wakeCount === 3) awakeParts.push(0.45);
+      else awakeParts.push(0.2);
+    }
+    qualitySubScores.push(awakeParts.reduce((a, b) => a + b, 0) / awakeParts.length);
+  }
+  if (restedRating !== undefined) {
+    qualitySubScores.push(Math.max(0.1, Math.min(1, 0.1 + ((restedRating - 1) / 4) * 0.9)));
+  }
+  const hasQualityInputs = qualitySubScores.length > 0;
+  const qualityRatio = hasQualityInputs
+    ? qualitySubScores.reduce((a, b) => a + b, 0) / qualitySubScores.length
+    : 0;
 
-  // 5. Energy Restoration Alignment (0-10 pts)
+  // 4. Wake target (10): ONLY when user explicitly set targetWakeTime, otherwise redistribute
+  const wakeDiffFromTarget = hasWakeTarget
+    ? circularTimeDiffMinutesFromMins(wakeMins, targetWakeMins)
+    : 0;
+  let wakeTargetRatio = 0;
+  if (hasWakeTarget) {
+    if (wakeDiffFromTarget <= 15) wakeTargetRatio = 1;
+    else if (wakeDiffFromTarget <= 30) wakeTargetRatio = 0.85;
+    else if (wakeDiffFromTarget <= 60) wakeTargetRatio = 0.6;
+    else if (wakeDiffFromTarget <= 90) wakeTargetRatio = 0.35;
+    else if (wakeDiffFromTarget <= 150) wakeTargetRatio = 0.15;
+  }
+
+  // 5. Habits (10): triggers + late/long nap
+  let habitsDeduction = 0;
+  if (triggers.lateCaffeine) habitsDeduction += 0.3;
+  if (triggers.screensBeforeBed) habitsDeduction += 0.25;
+  if (triggers.lateWorkout) habitsDeduction += 0.2;
+  if (triggers.heavyLateMeal) habitsDeduction += 0.2;
+  if (isPost3PmNap) habitsDeduction += 0.35;
+  else if (isLongNap) habitsDeduction += 0.2;
+  const habitsRatio = Math.max(0, 1 - habitsDeduction);
+
+  // 6. Energy (5)
   const isVeryShortNight = mainSleepMinutes < 360;
   const hasNightHyperarousal = isVeryShortNight && entry.energy.night >= 7;
   const hasMorningMasking = isVeryShortNight && entry.energy.morning >= 8;
-  const energyPenalty = (hasNightHyperarousal ? 3 : 0) + (hasMorningMasking ? 2 : 0);
-  const energyPts = Math.max(0, Math.min(10, Math.round(avgEnergy - energyPenalty)));
+  const energyPenalty = (hasNightHyperarousal ? 0.25 : 0) + (hasMorningMasking ? 0.2 : 0);
+  const energyRatio = Math.max(0, Math.min(1, avgEnergy / 10 - energyPenalty));
+
+  // Distribute weights across active components to sum to exactly 100 max pts
+  const activeWeightSum =
+    35 + 25 + (hasQualityInputs ? 15 : 0) + (hasWakeTarget ? 10 : 0) + 10 + 5;
+  const weightScale = 100 / activeWeightSum;
+
+  let durationMax = Math.round(35 * weightScale);
+  const regularityMax = Math.round(25 * weightScale);
+  const qualityMax = hasQualityInputs ? Math.round(15 * weightScale) : 0;
+  const wakeTargetMax = hasWakeTarget ? Math.round(10 * weightScale) : 0;
+  const habitsMax = Math.round(10 * weightScale);
+  const energyMax = Math.round(5 * weightScale);
+  const maxSum = durationMax + regularityMax + qualityMax + wakeTargetMax + habitsMax + energyMax;
+  if (maxSum !== 100) {
+    durationMax += 100 - maxSum;
+  }
+
+  const durationPts = Math.max(0, Math.min(durationMax, Math.round(durationRatio * durationMax)));
+  const regularityPts = Math.max(0, Math.min(regularityMax, Math.round(regularityRatio * regularityMax)));
+  const qualityPts = hasQualityInputs
+    ? Math.max(0, Math.min(qualityMax, Math.round(qualityRatio * qualityMax)))
+    : 0;
+  const wakeTargetPts = hasWakeTarget
+    ? Math.max(0, Math.min(wakeTargetMax, Math.round(wakeTargetRatio * wakeTargetMax)))
+    : 0;
+  const habitsPts = Math.max(0, Math.min(habitsMax, Math.round(habitsRatio * habitsMax)));
+  const energyPts = Math.max(0, Math.min(energyMax, Math.round(energyRatio * energyMax)));
 
   const scoreBreakdown: SleepScoreBreakdown = {
     durationPts,
-    timingPts,
+    durationMax,
     regularityPts,
-    hygienePts,
+    regularityMax,
+    qualityPts,
+    qualityMax,
+    wakeTargetPts,
+    wakeTargetMax,
+    habitsPts,
+    habitsMax,
     energyPts,
+    energyMax,
+    qualityRedistributed: !hasQualityInputs,
+    wakeTargetRedistributed: !hasWakeTarget,
+    scoreVersion: 2,
   };
 
   const score = Math.max(
     0,
-    Math.min(100, durationPts + timingPts + regularityPts + hygienePts + energyPts)
+    Math.min(100, durationPts + regularityPts + qualityPts + wakeTargetPts + habitsPts + energyPts)
   );
 
   // Personalized Offline Coaching Suggestions (Why We Sleep)
@@ -573,16 +738,15 @@ export function computeSleepEntryMetrics(
     });
   }
 
-  if (wakeDiffFromTarget > 45) {
+  if (hasWakeTarget && wakeDiffFromTarget > 45) {
     suggestions.push({
       id: 'wake-habit-drift',
       severity: 'warn',
-      tag: '06:15 AM Habit',
-      title: `Waking at ${formatTime12Hour(entry.wakeAt)} delays tomorrow’s clock`,
+      tag: `${formatTime12Hour(targetWakeStr!)} Target`,
+      title: `Waking at ${formatTime12Hour(entry.wakeAt)} drifts from your ${formatTime12Hour(targetWakeStr!)} target`,
       reason:
-        'Sleeping past your 06:00-06:30 AM window pushes tonight’s natural melatonin rise later, reinforcing late-night alertness (Tip #1).',
-      action:
-        'Lock a 06:00-06:30 AM alarm daily (even Sunday/holidays) and step into Pune morning sunlight for 20-30 min right after waking (Tip #11).',
+        'Waking much later than your target wake time pushes your body clock later, making it harder to feel sleepy at your usual bedtime.',
+      action: `Keep your ${formatTime12Hour(targetWakeStr!)} wake anchor steady and get morning daylight soon after waking.`,
     });
   }
 
@@ -698,15 +862,15 @@ export function computeSleepEntryMetrics(
     }
   }
 
-  if (wakeDiffFromTarget <= 20) {
+  if (hasWakeTarget && wakeDiffFromTarget <= 20) {
     suggestions.push({
       id: 'morning-anchor-win',
       severity: 'good',
-      tag: '06:15 Habit',
+      tag: `${formatTime12Hour(targetWakeStr!)} Target`,
       title: `On-target ${formatTime12Hour(entry.wakeAt)} morning wake-up`,
       reason:
-        'Waking inside your 06:00-06:30 AM window stabilizes cortisol awakening and sets your ~10:30 PM melatonin timer cleanly (Tip #1).',
-      action: 'Get 20 min outdoor morning light in Pune and repeat the same wake time tomorrow.',
+        'Waking close to your target wake time supports a steady circadian rhythm and consistent evening sleep drive.',
+      action: 'Get morning daylight soon after waking and keep your wake time steady tomorrow.',
     });
   }
 
@@ -964,9 +1128,20 @@ export function buildSleepMarkdownReport(
         if (entry.restedRating !== undefined) parts.push(`Rested ${entry.restedRating}/5`);
         lines.push(`- **Sleep Quality:** ${parts.join(' · ')}`);
       }
-      lines.push(
-        `- **Breakdown:** Duration ${m.scoreBreakdown.durationPts}/40 · Timing ${m.scoreBreakdown.timingPts}/20 · Regularity ${m.scoreBreakdown.regularityPts}/15 · Hygiene ${m.scoreBreakdown.hygienePts}/15 · Energy ${m.scoreBreakdown.energyPts}/10`
-      );
+      const bd = m.scoreBreakdown;
+      const parts = [
+        `Duration ${bd.durationPts}/${bd.durationMax}`,
+        `Regularity ${bd.regularityPts}/${bd.regularityMax}`,
+        bd.qualityRedistributed
+          ? 'Quality redistributed'
+          : `Quality ${bd.qualityPts}/${bd.qualityMax}`,
+        bd.wakeTargetRedistributed
+          ? 'Wake target skipped'
+          : `Wake target ${bd.wakeTargetPts}/${bd.wakeTargetMax}`,
+        `Habits ${bd.habitsPts}/${bd.habitsMax}`,
+        `Energy ${bd.energyPts}/${bd.energyMax}`,
+      ];
+      lines.push(`- **Breakdown (Score v${bd.scoreVersion}):** ${parts.join(' · ')}`);
       lines.push(
         `- **Energy:** Morning ${entry.energy.morning}/10, Afternoon ${entry.energy.afternoon}/10, Evening ${entry.energy.evening}/10, Night ${entry.energy.night}/10 (Avg ${m.avgEnergy}/10)`
       );
@@ -1020,7 +1195,7 @@ export function runSleepAnalyticsSanityChecks(): { passed: boolean; failures: st
     'Goal change should apply on edited day and future days'
   );
 
-  // 4. Science scoring: 02:30->07:30 + 6:00 PM nap should score much lower than 22:45->06:15 clean night
+  // 4. Score v2 & redistribution: poor 5h night + late nap should score much lower than 7.5h clean night
   const poorMetrics = computeSleepEntryMetrics(
     {
       sleepAt: '02:30',
@@ -1038,10 +1213,18 @@ export function runSleepAnalyticsSanityChecks(): { passed: boolean; failures: st
       poorMetrics.napMinutes === 45 &&
       poorMetrics.totalMinutes === 345 &&
       poorMetrics.deficitMinutes === -105 &&
-      poorMetrics.score < 55 &&
+      poorMetrics.score < 65 &&
+      poorMetrics.scoreBreakdown.qualityRedistributed &&
+      poorMetrics.scoreBreakdown.wakeTargetRedistributed &&
+      poorMetrics.scoreBreakdown.durationMax +
+        poorMetrics.scoreBreakdown.regularityMax +
+        poorMetrics.scoreBreakdown.qualityMax +
+        poorMetrics.scoreBreakdown.wakeTargetMax +
+        poorMetrics.scoreBreakdown.habitsMax +
+        poorMetrics.scoreBreakdown.energyMax ===
+        100 &&
       poorMetrics.suggestions.some((s) => s.id === 'post-3pm-nap') &&
-      poorMetrics.suggestions.some((s) => s.id === 'short-core-sleep') &&
-      poorMetrics.suggestions.some((s) => s.id === 'late-bedtime'),
+      poorMetrics.suggestions.some((s) => s.id === 'short-core-sleep'),
     `Unexpected poor sleep scoring/suggestions: ${JSON.stringify(poorMetrics)}`
   );
 
@@ -1053,15 +1236,23 @@ export function runSleepAnalyticsSanityChecks(): { passed: boolean; failures: st
       napStart: '13:00',
       napEnd: '13:20',
       energy: { morning: 8, afternoon: 8, evening: 7, night: 6 },
+      restedRating: 5,
+      sleepLatencyMinutes: 10,
+      nightAwakeMinutes: 0,
     },
     450,
-    { dateKey: '2026-12-02', config: DEFAULT_SLEEP_CONFIG }
+    {
+      dateKey: '2026-12-02',
+      config: { ...DEFAULT_SLEEP_CONFIG, targetWakeTime: '06:15' },
+    }
   );
   check(
-    idealMetrics.mainSleepMinutes === 450 &&
+    idealMetrics.mainSleepMinutes === 440 &&
+      !idealMetrics.scoreBreakdown.qualityRedistributed &&
+      !idealMetrics.scoreBreakdown.wakeTargetRedistributed &&
       idealMetrics.score >= 88 &&
       idealMetrics.suggestions.some((s) => s.id === 'morning-anchor-win'),
-    `Unexpected ideal morning-person score: ${JSON.stringify(idealMetrics)}`
+    `Unexpected ideal sleep Score v2: ${JSON.stringify(idealMetrics)}`
   );
 
   // 5. Custom typeable trigger keyword diagnosis + Sleep triggers

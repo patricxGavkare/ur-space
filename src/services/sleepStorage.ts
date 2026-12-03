@@ -80,6 +80,8 @@ function normalizeConfig(rawConfig: unknown): SleepConfig | null {
         .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
     : undefined;
 
+  const parsedTargetWake = normalizeTimeString(rawConfig.targetWakeTime, '');
+
   return {
     defaultSleepAt: normalizeTimeString(
       rawConfig.defaultSleepAt,
@@ -98,10 +100,7 @@ function normalizeConfig(rawConfig: unknown): SleepConfig | null {
       DEFAULT_SLEEP_CONFIG.defaultNapEnd
     ),
     goalMinutes: Math.round(goalMinutes),
-    targetWakeTime: normalizeTimeString(
-      rawConfig.targetWakeTime,
-      DEFAULT_SLEEP_CONFIG.targetWakeTime ?? '06:15'
-    ),
+    ...(parsedTargetWake ? { targetWakeTime: parsedTargetWake } : {}),
     ...(rawVersions && rawVersions.length > 0 ? { goalVersions: rawVersions } : {}),
   };
 }
@@ -141,6 +140,9 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
       triggers: normalizeTriggers(rawEntry.triggers),
       ...(trimmedCustomTrigger ? { customTrigger: trimmedCustomTrigger } : {}),
       locked: typeof rawEntry.locked === 'boolean' ? rawEntry.locked : undefined,
+      ...(typeof rawEntry.scoreVersion === 'number' && Number.isFinite(rawEntry.scoreVersion)
+        ? { scoreVersion: Math.round(rawEntry.scoreVersion) }
+        : {}),
       updatedAt: typeof rawEntry.updatedAt === 'string' ? rawEntry.updatedAt : '',
     };
   }

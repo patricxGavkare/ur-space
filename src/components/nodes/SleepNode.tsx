@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
   History,
   Lock,
   Minus,
@@ -19,6 +20,7 @@ import {
   Sunrise,
   Sunset,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import type { NodeCallbacks, SleepNodeData } from '../../types/canvas';
@@ -52,6 +54,7 @@ import {
   formatDurationMinutes,
   formatSignedDurationMinutes,
   formatSleepNightSpan,
+  formatTime12Hour,
   getGoalMinutesForDate,
   isSleepEntryLogged,
   isValidSleepTimeString,
@@ -226,6 +229,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<SleepStore | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [isScoreInfoOpen, setIsScoreInfoOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const onToastRef = useRef(nodeData.onToast);
 
@@ -302,17 +306,18 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!isSubmitConfirmOpen) return;
+    if (!isSubmitConfirmOpen && !isScoreInfoOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         setIsSubmitConfirmOpen(false);
+        setIsScoreInfoOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isSubmitConfirmOpen]);
+  }, [isSubmitConfirmOpen, isScoreInfoOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -325,7 +330,6 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     defaultNapStart: '13:00',
     defaultNapEnd: '13:45',
     goalMinutes: 450,
-    targetWakeTime: '06:15',
   };
 
   const activeDraft: SleepDraft = isLocked
@@ -378,6 +382,23 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     scheduleSleepSave(nextStore, (status) => setSaveState(status));
   };
 
+  const handleSetTargetWakeTime = (nextTime: string | undefined) => {
+    if (!sleepStore) return;
+    const cleaned = nextTime && isValidSleepTimeString(nextTime) ? nextTime : undefined;
+    const nextConfig: SleepConfig = { ...sleepStore.config };
+    if (cleaned) {
+      nextConfig.targetWakeTime = cleaned;
+    } else {
+      delete nextConfig.targetWakeTime;
+    }
+    const nextStore: SleepStore = {
+      ...sleepStore,
+      config: nextConfig,
+    };
+    setSleepStore(nextStore);
+    scheduleSleepSave(nextStore, (status) => setSaveState(status));
+  };
+
   const handleSaveEntry = async (shouldLock: boolean) => {
     if (!sleepStore || isLocked) return;
     if (!isValidSleepTimeString(activeDraft.sleepAt) || !isValidSleepTimeString(activeDraft.wakeAt)) {
@@ -410,6 +431,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       triggers: { ...activeDraft.triggers },
       ...(trimmedCustom ? { customTrigger: trimmedCustom } : {}),
       locked: shouldLock,
+      scoreVersion: 2,
       updatedAt: new Date().toISOString(),
     };
 
@@ -1120,13 +1142,24 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </div>
                 </div>
 
-                {/* Today's Science-Backed Score */}
-                <div className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col gap-2">
+                {/* Today's Score v2 */}
+                <div className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      Today&apos;s Score
-                    </h4>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-amber-400" />
+                        Today&apos;s Score
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setIsScoreInfoOpen((v) => !v)}
+                        className="nodrag inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-400 hover:underline"
+                        title="See Score v2 formula and point distribution"
+                      >
+                        <HelpCircle className="w-3 h-3" />
+                        How is this scored?
+                      </button>
+                    </div>
                     <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
                       Streak: {currentStreak}d
                     </span>
@@ -1175,41 +1208,63 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
-                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                          <Zap className="w-3 h-3 text-amber-400" />
-                          Avg. Energy
+                      <div className="nodrag flex items-center justify-between gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10.5px]">
+                        <span className="text-slate-600 dark:text-slate-300 truncate">
+                          Target wake
                         </span>
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {metrics.avgEnergy}/10
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="time"
+                            value={sleepStore.config.targetWakeTime ?? ''}
+                            onChange={(e) => handleSetTargetWakeTime(e.target.value || undefined)}
+                            title="Optional target wake time (unset by default)"
+                            className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0 text-[10px] font-semibold outline-none w-[74px]"
+                          />
+                          {sleepStore.config.targetWakeTime && (
+                            <button
+                              type="button"
+                              onClick={() => handleSetTargetWakeTime(undefined)}
+                              title="Clear target wake time"
+                              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* 5-pillar Why We Sleep micro breakdown */}
-                  <div className="grid grid-cols-5 gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
-                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Core Sleep Duration (max 40)">
-                      Dur {metrics.scoreBreakdown.durationPts}/40
+                  {/* Score v2 active breakdown */}
+                  <div className="flex flex-wrap gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
+                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Duration asleep (7-9h full marks)">
+                      Dur {metrics.scoreBreakdown.durationPts}/{metrics.scoreBreakdown.durationMax}
                     </span>
-                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Bedtime & 06:00-06:30 Wake Timing (max 20)">
-                      Time {metrics.scoreBreakdown.timingPts}/20
+                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Schedule regularity + social jetlag">
+                      Reg {metrics.scoreBreakdown.regularityPts}/{metrics.scoreBreakdown.regularityMax}
                     </span>
-                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Circadian Regularity vs Recent Days (max 15)">
-                      Reg {metrics.scoreBreakdown.regularityPts}/15
+                    {!metrics.scoreBreakdown.qualityRedistributed && (
+                      <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Sleep quality (latency, awake time, rested)">
+                        Qual {metrics.scoreBreakdown.qualityPts}/{metrics.scoreBreakdown.qualityMax}
+                      </span>
+                    )}
+                    {!metrics.scoreBreakdown.wakeTargetRedistributed && (
+                      <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Wake target alignment">
+                        Wake {metrics.scoreBreakdown.wakeTargetPts}/{metrics.scoreBreakdown.wakeTargetMax}
+                      </span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daily habits & nap hygiene">
+                      Hab {metrics.scoreBreakdown.habitsPts}/{metrics.scoreBreakdown.habitsMax}
                     </span>
-                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Nap & Trigger Hygiene (max 15)">
-                      Hyg {metrics.scoreBreakdown.hygienePts}/15
-                    </span>
-                    <span className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-center truncate" title="Restored Energy Alignment (max 10)">
-                      En {metrics.scoreBreakdown.energyPts}/10
+                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daytime energy">
+                      En {metrics.scoreBreakdown.energyPts}/{metrics.scoreBreakdown.energyMax}
                     </span>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Bottom Panel: Offline Why We Sleep Personalized Suggestions */}
+            {/* Bottom Panel: Offline Personalized Suggestions */}
             <div className="nodrag nowheel flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/45 p-2">
               <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
                 <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
@@ -1217,7 +1272,10 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   Why We Sleep Suggestions
                 </h4>
                 <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                  Target 06:00–06:30 AM · {metrics.suggestions.length}{' '}
+                  {sleepStore.config.targetWakeTime
+                    ? `Target ${formatTime12Hour(sleepStore.config.targetWakeTime)} · `
+                    : ''}
+                  {metrics.suggestions.length}{' '}
                   {metrics.suggestions.length === 1 ? 'insight' : 'insights'} (offline)
                 </span>
               </div>
@@ -1327,6 +1385,103 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <Lock className="w-3.5 h-3.5" />
                   Yes, Submit &amp; Lock
                 </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {isScoreInfoOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="How is this scored"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsScoreInfoOpen(false);
+            }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-4 max-w-md w-full text-slate-800 dark:text-slate-100 space-y-2.5"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm flex items-center gap-1.5">
+                  <HelpCircle className="w-4 h-4 text-violet-500" />
+                  How Sleep Score v2 works (0–100)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsScoreInfoOpen(false)}
+                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-300 leading-relaxed">
+                Scores are always recomputed dynamically from your logged values. Optional weights
+                that you leave blank are redistributed proportionally across active categories instead
+                of scoring zero.
+              </p>
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Duration (base 35)</strong> — 7–9h asleep gets full marks; tapers below 7h
+                    and gently above 9.5h
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.durationPts}/{metrics.scoreBreakdown.durationMax}
+                  </strong>
+                </div>
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Regularity (base 25)</strong> — bed/wake consistency over last 7 logged
+                    days + weekday/weekend social jetlag
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.regularityPts}/{metrics.scoreBreakdown.regularityMax}
+                  </strong>
+                </div>
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Sleep quality (base 15)</strong> — fall-asleep latency, awake time /
+                    wake-ups, rested rating
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.qualityRedistributed
+                      ? 'Redistributed'
+                      : `${metrics.scoreBreakdown.qualityPts}/${metrics.scoreBreakdown.qualityMax}`}
+                  </strong>
+                </div>
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Wake target (base 10)</strong> — alignment with your optional target wake
+                    time
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.wakeTargetRedistributed
+                      ? 'Unset (skipped)'
+                      : `${metrics.scoreBreakdown.wakeTargetPts}/${metrics.scoreBreakdown.wakeTargetMax}`}
+                  </strong>
+                </div>
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Habits (base 10)</strong> — caffeine, screens, late workout, heavy meal,
+                    late/long nap
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.habitsPts}/{metrics.scoreBreakdown.habitsMax}
+                  </strong>
+                </div>
+                <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
+                  <span>
+                    <strong>Energy (base 5)</strong> — average daytime energy rating
+                  </span>
+                  <strong className="shrink-0 ml-2">
+                    {metrics.scoreBreakdown.energyPts}/{metrics.scoreBreakdown.energyMax}
+                  </strong>
+                </div>
               </div>
             </div>
           </div>,

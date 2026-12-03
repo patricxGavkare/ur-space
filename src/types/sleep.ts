@@ -46,6 +46,8 @@ export interface SleepEntry {
   customTrigger?: string;
   /** Once submitted & locked, this day becomes permanently read-only */
   locked?: boolean;
+  /** Score formula version stored when entry was saved (scores are recomputed dynamically) */
+  scoreVersion?: number;
   updatedAt: string;
 }
 
@@ -61,7 +63,7 @@ export interface SleepConfig {
   defaultNapStart: string;
   defaultNapEnd: string;
   goalMinutes: number;
-  /** Target early wake habit time (default 06:15 for 6:00-6:30 AM target) */
+  /** Target wake time (unset until the user explicitly chooses one) */
   targetWakeTime?: string;
   goalVersions?: SleepGoalVersion[];
 }
@@ -82,7 +84,6 @@ export const DEFAULT_SLEEP_CONFIG: SleepConfig = {
   defaultNapStart: '13:00',
   defaultNapEnd: '13:45',
   goalMinutes: 450, // 7h 30m
-  targetWakeTime: '06:15', // 6:00-6:30 AM early-morning habit
 };
 
 export function createDefaultSleepStore(): SleepStore {
