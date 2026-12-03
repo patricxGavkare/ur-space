@@ -21,7 +21,6 @@ export interface NodeCallbacks {
   onEditSketch?: (id: string) => void;
   onToast?: (message: string) => void;
   onAddSubZone?: (parentZoneId: string) => void;
-  onToggleZoneCollapse?: (zoneId: string) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {
@@ -81,8 +80,6 @@ export interface GroupZoneData extends Record<string, unknown> {
   description?: string;
   color: string;
   fontSize?: number;
-  collapsed?: boolean;
-  expandedHeight?: number;
 }
 
 export interface SketchStroke {

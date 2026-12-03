@@ -64,12 +64,7 @@ function getNodeDepth(node: Node, nodeMap: Map<string, Node>): number {
   return depth;
 }
 
-export function getCollapsedZoneHeight(fontSize = 14): number {
-  const safeFont = Math.max(12, Math.min(42, Math.round(Number(fontSize) || 14)));
-  return Math.max(54, Math.round(safeFont * 1.25 + 32));
-}
-
-export function getDescendantIds(rootId: string, nodes: Node[]): Set<string> {
+function getDescendantIds(rootId: string, nodes: Node[]): Set<string> {
   const descendants = new Set<string>();
   const queue = [rootId];
 
@@ -84,36 +79,6 @@ export function getDescendantIds(rootId: string, nodes: Node[]): Set<string> {
   }
 
   return descendants;
-}
-
-export function hasCollapsedAncestor(node: Node, nodeMap: Map<string, Node>): boolean {
-  let currentParentId = node.parentId;
-  const visited = new Set<string>();
-
-  while (currentParentId && !visited.has(currentParentId)) {
-    visited.add(currentParentId);
-    const parent = nodeMap.get(currentParentId);
-    if (!parent) break;
-    if ((parent.data as Record<string, unknown> | undefined)?.collapsed) {
-      return true;
-    }
-    currentParentId = parent.parentId;
-  }
-
-  return false;
-}
-
-/**
- * Synchronizes React Flow's `hidden` flag on all nodes based on whether any
- * ancestor zone/sub-zone is currently collapsed, preserving nested zone state.
- */
-export function reconcileZoneVisibility(nodes: Node[]): Node[] {
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  return nodes.map((node) => {
-    const shouldHide = hasCollapsedAncestor(node, nodeMap);
-    if (Boolean(node.hidden) === shouldHide) return node;
-    return { ...node, hidden: shouldHide };
-  });
 }
 
 /**
@@ -167,7 +132,6 @@ export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[]
 
   for (const candidate of nodes) {
     if (candidate.type !== 'groupZone' || blockedIds.has(candidate.id)) continue;
-    if ((candidate.data as Record<string, unknown> | undefined)?.collapsed) continue;
 
     const zAbs = getAbsolutePosition(candidate, nodeMap);
     const zSize = getNodeDimensions(candidate);
