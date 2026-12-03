@@ -53,6 +53,8 @@ import {
   formatSignedDurationMinutes,
   formatSleepNightSpan,
   getGoalMinutesForDate,
+  isSleepEntryLogged,
+  isValidSleepTimeString,
   type SleepSuggestionSeverity,
 } from '../../utils/sleepAnalytics';
 import { SleepHistoryModal } from '../SleepHistoryModal';
@@ -126,17 +128,17 @@ function getBarColorClass(score0to10: number, key: keyof SleepEnergyRatings): st
   return 'bg-rose-500';
 }
 
-function entryToDraft(config: SleepConfig, entry?: SleepEntry): SleepDraft {
+function entryToDraft(entry?: SleepEntry): SleepDraft {
   return {
-    sleepAt: entry?.sleepAt ?? config.defaultSleepAt,
-    wakeAt: entry?.wakeAt ?? config.defaultWakeAt,
+    sleepAt: entry?.sleepAt ?? '',
+    wakeAt: entry?.wakeAt ?? '',
     napEnabled: entry?.napEnabled ?? false,
-    napStart: entry?.napStart ?? config.defaultNapStart,
-    napEnd: entry?.napEnd ?? config.defaultNapEnd,
+    napStart: entry?.napStart ?? '',
+    napEnd: entry?.napEnd ?? '',
     energy: {
-      morning: entry?.energy.morning ?? 6,
+      morning: entry?.energy.morning ?? 5,
       afternoon: entry?.energy.afternoon ?? 5,
-      evening: entry?.energy.evening ?? 6,
+      evening: entry?.energy.evening ?? 5,
       night: entry?.energy.night ?? 5,
     },
     triggers: {
@@ -150,11 +152,10 @@ function entryToDraft(config: SleepConfig, entry?: SleepEntry): SleepDraft {
 }
 
 function normalizeDraftWithBaseline(
-  config: SleepConfig,
   savedEntry: SleepEntry | undefined,
   rawDraft: Partial<SleepDraft> | undefined
 ): SleepDraft {
-  const baseline = entryToDraft(config, savedEntry);
+  const baseline = entryToDraft(savedEntry);
   if (!rawDraft) return baseline;
   return {
     ...baseline,
@@ -173,13 +174,12 @@ function normalizeDraftWithBaseline(
 }
 
 function isSleepDraftDirty(
-  config: SleepConfig,
   savedEntry: SleepEntry | undefined,
   rawDraft: Partial<SleepDraft> | undefined
 ): boolean {
   if (!rawDraft) return false;
-  const baseline = entryToDraft(config, savedEntry);
-  const draft = normalizeDraftWithBaseline(config, savedEntry, rawDraft);
+  const baseline = entryToDraft(savedEntry);
+  const draft = normalizeDraftWithBaseline(savedEntry, rawDraft);
   return (
     draft.sleepAt !== baseline.sleepAt ||
     draft.wakeAt !== baseline.wakeAt ||
@@ -317,12 +317,18 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   };
 
   const activeDraft: SleepDraft = isLocked
-    ? entryToDraft(fallbackConfig, savedEntry)
-    : normalizeDraftWithBaseline(fallbackConfig, savedEntry, draftsByDate[selectedDate]);
+    ? entryToDraft(savedEntry)
+    : normalizeDraftWithBaseline(savedEntry, draftsByDate[selectedDate]);
+
+  const hasExplicitTimes =
+    isValidSleepTimeString(activeDraft.sleepAt) && isValidSleepTimeString(activeDraft.wakeAt);
+
+  const yesterdayEntry = sleepStore?.entries[shiftDateKey(selectedDate, -1)];
+  const hasYesterdayEntry = isSleepEntryLogged(yesterdayEntry);
 
   const hasUnsavedChanges =
     !isLocked && sleepStore
-      ? isSleepDraftDirty(sleepStore.config, savedEntry, draftsByDate[selectedDate])
+      ? isSleepDraftDirty(savedEntry, draftsByDate[selectedDate])
       : false;
 
   const activeGoalMinutes = sleepStore
@@ -343,7 +349,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const updateCurrentDraft = (updater: (prev: SleepDraft) => SleepDraft) => {
     if (isLocked || !sleepStore) return;
     setDraftsByDate((prev) => {
-      const base = normalizeDraftWithBaseline(sleepStore.config, savedEntry, prev[selectedDate]);
+      const base = normalizeDraftWithBaseline(savedEntry, prev[selectedDate]);
       return {
         ...prev,
         [selectedDate]: updater(base),
@@ -362,6 +368,10 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handleSaveEntry = async (shouldLock: boolean) => {
     if (!sleepStore || isLocked) return;
+    if (!isValidSleepTimeString(activeDraft.sleepAt) || !isValidSleepTimeString(activeDraft.wakeAt)) {
+      nodeData.onToast?.('Set both Sleep at and Wake up at times before saving.');
+      return;
+    }
     const targetDate = selectedDate;
     const trimmedCustom = activeDraft.customTrigger.trim();
 
@@ -648,6 +658,45 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             <div className="shrink-0 grid grid-cols-12 gap-2.5 items-stretch">
               {/* Left Column (6 cols): Times, Nap, Summary, Daily Factors, Save */}
               <div className="col-span-6 flex flex-col gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2">
+                {!isLocked && (
+                  <div className="nodrag flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!hasYesterdayEntry}
+                      onClick={() => {
+                        if (!yesterdayEntry) return;
+                        updateCurrentDraft((prev) => ({
+                          ...prev,
+                          sleepAt: yesterdayEntry.sleepAt,
+                          wakeAt: yesterdayEntry.wakeAt,
+                        }));
+                      }}
+                      title={
+                        hasYesterdayEntry
+                          ? "Copy yesterday's sleep & wake times"
+                          : 'No logged sleep for yesterday'
+                      }
+                      className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed truncate"
+                    >
+                      Same as yesterday
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCurrentDraft((prev) => ({
+                          ...prev,
+                          sleepAt: fallbackConfig.defaultSleepAt,
+                          wakeAt: fallbackConfig.defaultWakeAt,
+                        }))
+                      }
+                      title="Fill usual sleep & wake times from config"
+                      className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition truncate"
+                    >
+                      My usual times
+                    </button>
+                  </div>
+                )}
+
                 {/* Sleep at */}
                 <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
                   <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
@@ -659,7 +708,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     value={activeDraft.sleepAt}
                     disabled={isLocked}
                     onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value || '00:00' }))
+                      updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value }))
                     }
                     className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
                   />
@@ -676,7 +725,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     value={activeDraft.wakeAt}
                     disabled={isLocked}
                     onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value || '06:15' }))
+                      updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value }))
                     }
                     className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
                   />
@@ -693,7 +742,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       value={activeDraft.napStart}
                       disabled={isLocked || !activeDraft.napEnabled}
                       onChange={(e) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napStart: e.target.value || '13:00' }))
+                        updateCurrentDraft((prev) => ({ ...prev, napStart: e.target.value }))
                       }
                       className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
                     />
@@ -703,7 +752,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       value={activeDraft.napEnd}
                       disabled={isLocked || !activeDraft.napEnabled}
                       onChange={(e) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napEnd: e.target.value || '13:30' }))
+                        updateCurrentDraft((prev) => ({ ...prev, napEnd: e.target.value }))
                       }
                       className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
                     />
@@ -715,7 +764,18 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     aria-label="Toggle afternoon nap"
                     disabled={isLocked}
                     onClick={() =>
-                      updateCurrentDraft((prev) => ({ ...prev, napEnabled: !prev.napEnabled }))
+                      updateCurrentDraft((prev) => ({
+                        ...prev,
+                        napEnabled: !prev.napEnabled,
+                        napStart:
+                          !prev.napEnabled && !prev.napStart
+                            ? fallbackConfig.defaultNapStart || '13:00'
+                            : prev.napStart,
+                        napEnd:
+                          !prev.napEnabled && !prev.napEnd
+                            ? fallbackConfig.defaultNapEnd || '13:45'
+                            : prev.napEnd,
+                      }))
                     }
                     className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
                       activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
@@ -730,7 +790,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
                       <BedDouble className="w-3.5 h-3.5 text-violet-500" />
-                      Night: {formatDurationMinutes(metrics.mainSleepMinutes)}
+                      Night: {hasExplicitTimes ? formatDurationMinutes(metrics.mainSleepMinutes) : '--'}
                     </span>
                     {activeDraft.napEnabled && (
                       <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -742,7 +802,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <div className="grid grid-cols-3 gap-1.5 text-center items-center">
                     <div>
                       <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                        {formatDurationMinutes(metrics.totalMinutes)}
+                        {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
                       </p>
                       <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
                         Total
@@ -783,15 +843,17 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <div>
                       <p
                         className={`text-xs font-bold leading-tight ${
-                          metrics.deficitMinutes < 0
-                            ? 'text-rose-500'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                          !hasExplicitTimes
+                            ? 'text-slate-400 dark:text-slate-500'
+                            : metrics.deficitMinutes < 0
+                              ? 'text-rose-500'
+                              : 'text-emerald-600 dark:text-emerald-400'
                         }`}
                       >
-                        {formatSignedDurationMinutes(metrics.deficitMinutes)}
+                        {hasExplicitTimes ? formatSignedDurationMinutes(metrics.deficitMinutes) : '--'}
                       </p>
                       <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                        {metrics.deficitMinutes < 0 ? 'Deficit' : 'Surplus'}
+                        {!hasExplicitTimes || metrics.deficitMinutes >= 0 ? 'Surplus' : 'Deficit'}
                       </p>
                     </div>
                   </div>
@@ -854,8 +916,14 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 ) : (
                   <button
                     type="button"
+                    disabled={!hasExplicitTimes}
                     onClick={() => setIsSubmitConfirmOpen(true)}
-                    className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition"
+                    title={
+                      hasExplicitTimes
+                        ? 'Save sleep log'
+                        : 'Set both Sleep at and Wake up at times first'
+                    }
+                    className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Save Today&apos;s Sleep</span>
@@ -960,7 +1028,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
                         <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {metrics.score}
+                          {hasExplicitTimes ? metrics.score : '--'}
                         </span>
                         <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
                           /100
@@ -975,7 +1043,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           Sleep
                         </span>
                         <span className="font-semibold text-slate-900 dark:text-white">
-                          {formatDurationMinutes(metrics.totalMinutes)}
+                          {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">

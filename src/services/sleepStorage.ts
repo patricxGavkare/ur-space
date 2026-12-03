@@ -112,11 +112,11 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
       typeof rawEntry.customTrigger === 'string' ? rawEntry.customTrigger.trim() : '';
     entries[dateKey] = {
       date: typeof rawEntry.date === 'string' ? rawEntry.date : dateKey,
-      sleepAt: normalizeTimeString(rawEntry.sleepAt, config.defaultSleepAt),
-      wakeAt: normalizeTimeString(rawEntry.wakeAt, config.defaultWakeAt),
+      sleepAt: normalizeTimeString(rawEntry.sleepAt, ''),
+      wakeAt: normalizeTimeString(rawEntry.wakeAt, ''),
       napEnabled: Boolean(rawEntry.napEnabled),
-      napStart: normalizeTimeString(rawEntry.napStart, config.defaultNapStart),
-      napEnd: normalizeTimeString(rawEntry.napEnd, config.defaultNapEnd),
+      napStart: normalizeTimeString(rawEntry.napStart, ''),
+      napEnd: normalizeTimeString(rawEntry.napEnd, ''),
       energy: {
         morning: clampEnergy(rawEnergy.morning),
         afternoon: clampEnergy(rawEnergy.afternoon),

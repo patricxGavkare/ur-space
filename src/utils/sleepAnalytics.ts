@@ -70,6 +70,10 @@ export interface SleepHistoryReportData {
   loggedEntries: SleepEntry[];
 }
 
+export function isValidSleepTimeString(hhmm: string | undefined): boolean {
+  return typeof hhmm === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm.trim());
+}
+
 export function parseTimeToMinutes(hhmm: string): number {
   const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!match) return 0;
@@ -82,6 +86,7 @@ export function parseTimeToMinutes(hhmm: string): number {
  * Computes elapsed minutes from `startHHMM` to `endHHMM`, wrapping cleanly past midnight.
  */
 export function computeSegmentMinutes(startHHMM: string, endHHMM: string): number {
+  if (!isValidSleepTimeString(startHHMM) || !isValidSleepTimeString(endHHMM)) return 0;
   const start = parseTimeToMinutes(startHHMM);
   const end = parseTimeToMinutes(endHHMM);
   if (end >= start) return end - start;
@@ -121,7 +126,12 @@ export function formatSleepNightSpan(wakeDateKey: string): string {
 }
 
 export function isSleepEntryLogged(entry: SleepEntry | undefined): boolean {
-  return Boolean(entry && entry.updatedAt);
+  return Boolean(
+    entry &&
+      entry.updatedAt &&
+      isValidSleepTimeString(entry.sleepAt) &&
+      isValidSleepTimeString(entry.wakeAt)
+  );
 }
 
 /**
@@ -323,11 +333,43 @@ export function computeSleepEntryMetrics(
   context?: SleepMetricsContext
 ): SleepEntryMetrics {
   const safeGoal = Math.max(1, Math.round(goalMinutes));
-  const mainSleepMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
+  const avgEnergy = computeAverageEnergy(entry.energy);
   const napMinutes = entry.napEnabled ? computeSegmentMinutes(entry.napStart, entry.napEnd) : 0;
+
+  if (!isValidSleepTimeString(entry.sleepAt) || !isValidSleepTimeString(entry.wakeAt)) {
+    return {
+      mainSleepMinutes: 0,
+      napMinutes,
+      totalMinutes: napMinutes,
+      effectiveRecoveryMinutes: napMinutes,
+      goalMinutes: safeGoal,
+      deficitMinutes: 0,
+      avgEnergy,
+      score: 0,
+      scoreBreakdown: {
+        durationPts: 0,
+        timingPts: 0,
+        regularityPts: 0,
+        hygienePts: 0,
+        energyPts: 0,
+      },
+      suggestions: [
+        {
+          id: 'empty-day-prompt',
+          severity: 'tip',
+          tag: 'New Day',
+          title: 'Set sleep and wake times to log this night',
+          reason:
+            'New days start blank so untouched defaults are never counted toward your streak, consistency, or averages.',
+          action: 'Enter Sleep at and Wake up at, or click "Same as yesterday" / "My usual times".',
+        },
+      ],
+    };
+  }
+
+  const mainSleepMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
   const totalMinutes = mainSleepMinutes + napMinutes;
   const deficitMinutes = totalMinutes - safeGoal;
-  const avgEnergy = computeAverageEnergy(entry.energy);
 
   const sleepMins = parseTimeToMinutes(entry.sleepAt);
   const wakeMins = parseTimeToMinutes(entry.wakeAt);
@@ -344,6 +386,8 @@ export function computeSleepEntryMetrics(
   // Healthy short pre-3PM power nap grants small partial credit; late/long naps grant zero credit.
   const isPost3PmNap =
     entry.napEnabled &&
+    isValidSleepTimeString(entry.napStart) &&
+    isValidSleepTimeString(entry.napEnd) &&
     (napStartMins >= 900 || napEndMins > 930 || napEndMins < napStartMins);
   const isLongNap = entry.napEnabled && napMinutes > 45;
   const napRecoveryCredit =
