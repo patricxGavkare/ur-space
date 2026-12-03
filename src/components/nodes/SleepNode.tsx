@@ -21,6 +21,7 @@ import {
   Sunrise,
   Sunset,
   Trash2,
+  Unlock,
   X,
   Zap,
 } from 'lucide-react';
@@ -329,6 +330,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<SleepStore | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [isUnlockConfirmOpen, setIsUnlockConfirmOpen] = useState(false);
   const [isScoreInfoOpen, setIsScoreInfoOpen] = useState(false);
   const [expandedInsightIds, setExpandedInsightIds] = useState<Record<string, boolean>>({});
   const [showAllInsights, setShowAllInsights] = useState(false);
@@ -408,18 +410,19 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!isSubmitConfirmOpen && !isScoreInfoOpen) return;
+    if (!isSubmitConfirmOpen && !isUnlockConfirmOpen && !isScoreInfoOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         setIsSubmitConfirmOpen(false);
+        setIsUnlockConfirmOpen(false);
         setIsScoreInfoOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isSubmitConfirmOpen, isScoreInfoOpen]);
+  }, [isSubmitConfirmOpen, isUnlockConfirmOpen, isScoreInfoOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -502,6 +505,44 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     };
     setSleepStore(nextStore);
     scheduleSleepSave(nextStore, (status) => setSaveState(status));
+  };
+
+  const handleUnlockEntry = async () => {
+    if (!sleepStore || !savedEntry || !savedEntry.locked) return;
+    const targetDate = selectedDate;
+    const nextEntry: SleepEntry = {
+      ...savedEntry,
+      locked: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextStore: SleepStore = {
+      ...sleepStore,
+      entries: {
+        ...sleepStore.entries,
+        [targetDate]: nextEntry,
+      },
+    };
+
+    setIsUnlockConfirmOpen(false);
+    setSaveState('saving');
+    const res = await saveSleepStoreDetailedAsync(nextStore);
+    if (!res.ok) {
+      if (res.reason === 'conflict') {
+        setPendingConflictStore(nextStore);
+        setSaveState('conflict');
+        nodeData.onToast?.('Data changed on disk by another process - reload');
+      } else {
+        setSaveState('error');
+        nodeData.onToast?.('Error: Failed to unlock sleep log on disk!');
+      }
+      return;
+    }
+
+    setPendingConflictStore(null);
+    setSaveState('saved');
+    setSleepStore(nextStore);
+    nodeData.onToast?.(`Unlocked sleep log for ${targetDate}`);
+    nodeData.onActivity?.(`Unlocked sleep (${targetDate})`, id);
   };
 
   const handleSaveEntry = async (shouldLock: boolean) => {
@@ -1065,11 +1106,21 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   />
                 </div>
 
-                {/* Save / Submit Button or Locked Pill */}
+                {/* Save / Submit Button or Locked + Unlock Bar */}
                 {isLocked ? (
-                  <div className="h-8 shrink-0 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
-                    <Lock className="w-3.5 h-3.5" />
-                    Submitted &amp; Locked
+                  <div className="nodrag h-8 shrink-0 flex items-center justify-between gap-1.5 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5" />
+                      Submitted &amp; Locked
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsUnlockConfirmOpen(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
+                    >
+                      <Unlock className="w-3 h-3" />
+                      Unlock this day
+                    </button>
                   </div>
                 ) : (
                   <button
@@ -1498,11 +1549,11 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <div>
                   <h3 className="font-bold text-sm">Submit &amp; lock {selectedDate}?</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">
-                    Once locked, sleep times, nap, goal, energy ratings, and logged factors for{' '}
+                    Once locked, sleep times, nap, goal, quality, energy ratings, and logged factors for{' '}
                     <span className="font-semibold text-slate-800 dark:text-slate-100">
                       {selectedDate}
                     </span>{' '}
-                    cannot be edited again.
+                    become read-only until you choose to unlock this day.
                   </p>
                 </div>
               </div>
@@ -1528,6 +1579,59 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 >
                   <Lock className="w-3.5 h-3.5" />
                   Yes, Submit &amp; Lock
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {isUnlockConfirmOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm unlock sleep entry"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsUnlockConfirmOpen(false);
+            }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-md w-full text-slate-800 dark:text-slate-100"
+            >
+              <div className="flex items-start gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Unlock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">Unlock {selectedDate}?</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">
+                    Unlocking makes{' '}
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      {selectedDate}
+                    </span>{' '}
+                    editable again so you can update sleep times, quality metrics, energy ratings, or
+                    factors.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsUnlockConfirmOpen(false)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleUnlockEntry()}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  Yes, Unlock Day
                 </button>
               </div>
             </div>
