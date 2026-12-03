@@ -10,6 +10,7 @@ import {
 } from '../types/sleep';
 import {
   formatReadableDate,
+  formatShortDate,
   parseDateKey,
   shiftDateKey,
   type HistoryRange,
@@ -112,6 +113,11 @@ export function formatTime12Hour(hhmm: string): string {
   const suffix = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatSleepNightSpan(wakeDateKey: string): string {
+  const sleepNightKey = shiftDateKey(wakeDateKey, -1);
+  return `Night of ${formatShortDate(sleepNightKey)} → ${formatShortDate(wakeDateKey)}`;
 }
 
 export function isSleepEntryLogged(entry: SleepEntry | undefined): boolean {

@@ -20,7 +20,7 @@ export const DEFAULT_SLEEP_TRIGGERS: SleepTriggers = {
 };
 
 export interface SleepEntry {
-  /** ISO calendar date key formatted as YYYY-MM-DD (local time) */
+  /** Wake-up calendar date key formatted as YYYY-MM-DD (local time) */
   date: string;
   /** 24-hour HH:MM string */
   sleepAt: string;

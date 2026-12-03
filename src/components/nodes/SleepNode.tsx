@@ -51,6 +51,7 @@ import {
   computeSleepEntryMetrics,
   formatDurationMinutes,
   formatSignedDurationMinutes,
+  formatSleepNightSpan,
   getGoalMinutesForDate,
   type SleepSuggestionSeverity,
 } from '../../utils/sleepAnalytics';
@@ -483,38 +484,46 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
 
         {/* Date Navigator */}
-        <div className="nodrag flex items-center gap-1 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
-            className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
-            title="Previous day"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[11px] font-semibold px-1.5 min-w-[125px] text-center">
-            {formatReadableDate(selectedDate)}
+        <div className="nodrag flex flex-col items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-1 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
+              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+              title="Previous wake-up day"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span
+              className="text-[11px] font-semibold px-1.5 min-w-[125px] text-center"
+              title="Entry date is the wake-up date"
+            >
+              {formatReadableDate(selectedDate)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
+              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+              title="Next wake-up day"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedDate(todayKey)}
+              disabled={isToday}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
+                isToday
+                  ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 cursor-default'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
+              }`}
+            >
+              Today
+            </button>
+          </div>
+          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+            {formatSleepNightSpan(selectedDate)} (wake-up date)
           </span>
-          <button
-            type="button"
-            onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
-            className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
-            title="Next day"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedDate(todayKey)}
-            disabled={isToday}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
-              isToday
-                ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 cursor-default'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
-            }`}
-          >
-            Today
-          </button>
         </div>
 
         <div className="nodrag flex items-center gap-1 shrink-0">
