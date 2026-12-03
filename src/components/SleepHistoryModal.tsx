@@ -314,7 +314,9 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                             <div className="px-4 pb-3.5 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5 bg-slate-50/50 dark:bg-slate-950/30 text-xs">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                                  Goal: {formatDurationMinutes(m.goalMinutes)} ·{' '}
+                                  In bed: {formatDurationMinutes(m.timeInBedMinutes)} · Asleep:{' '}
+                                  {formatDurationMinutes(m.timeAsleepMinutes)} · Goal:{' '}
+                                  {formatDurationMinutes(m.goalMinutes)} ·{' '}
                                   {entry.napEnabled
                                     ? `Nap: ${formatTime12Hour(entry.napStart)}–${formatTime12Hour(entry.napEnd)} (${formatDurationMinutes(m.napMinutes)})`
                                     : 'No nap logged'}
@@ -330,6 +332,33 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                                   Open in card
                                 </button>
                               </div>
+                              {(entry.sleepLatencyMinutes !== undefined ||
+                                entry.nightWakeCount !== undefined ||
+                                entry.nightAwakeMinutes !== undefined ||
+                                entry.restedRating !== undefined) && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                                  {entry.sleepLatencyMinutes !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                      Latency: <strong>{entry.sleepLatencyMinutes}m</strong>
+                                    </span>
+                                  )}
+                                  {entry.nightWakeCount !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                      Wake-ups: <strong>{entry.nightWakeCount}</strong>
+                                    </span>
+                                  )}
+                                  {entry.nightAwakeMinutes !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                      Awake: <strong>{entry.nightAwakeMinutes}m</strong>
+                                    </span>
+                                  )}
+                                  {entry.restedRating !== undefined && (
+                                    <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                      Rested: <strong>{entry.restedRating}/5</strong>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                               <div className="grid grid-cols-4 gap-2 text-[11px]">
                                 <div className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                                   Morning: <strong>{entry.energy.morning}/10</strong>

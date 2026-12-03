@@ -36,6 +36,13 @@ function clampEnergy(val: unknown, fallback = 5): number {
   return Math.max(0, Math.min(10, Math.round(num)));
 }
 
+function normalizeOptionalInt(val: unknown, min: number, max: number): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
 function normalizeTimeString(val: unknown, fallback: string): string {
   return typeof val === 'string' && /^\d{2}:\d{2}$/.test(val) ? val : fallback;
 }
@@ -110,6 +117,10 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
     const rawEnergy = isRecord(rawEntry.energy) ? rawEntry.energy : {};
     const trimmedCustomTrigger =
       typeof rawEntry.customTrigger === 'string' ? rawEntry.customTrigger.trim() : '';
+    const sleepLatencyMinutes = normalizeOptionalInt(rawEntry.sleepLatencyMinutes, 0, 300);
+    const nightWakeCount = normalizeOptionalInt(rawEntry.nightWakeCount, 0, 30);
+    const nightAwakeMinutes = normalizeOptionalInt(rawEntry.nightAwakeMinutes, 0, 480);
+    const restedRating = normalizeOptionalInt(rawEntry.restedRating, 1, 5);
     entries[dateKey] = {
       date: typeof rawEntry.date === 'string' ? rawEntry.date : dateKey,
       sleepAt: normalizeTimeString(rawEntry.sleepAt, ''),
@@ -123,6 +134,10 @@ function normalizeSleepStore(candidate: unknown): SleepStore | null {
         evening: clampEnergy(rawEnergy.evening),
         night: clampEnergy(rawEnergy.night),
       },
+      ...(sleepLatencyMinutes !== undefined ? { sleepLatencyMinutes } : {}),
+      ...(nightWakeCount !== undefined ? { nightWakeCount } : {}),
+      ...(nightAwakeMinutes !== undefined ? { nightAwakeMinutes } : {}),
+      ...(restedRating !== undefined ? { restedRating } : {}),
       triggers: normalizeTriggers(rawEntry.triggers),
       ...(trimmedCustomTrigger ? { customTrigger: trimmedCustomTrigger } : {}),
       locked: typeof rawEntry.locked === 'boolean' ? rawEntry.locked : undefined,

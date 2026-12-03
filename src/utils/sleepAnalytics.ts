@@ -44,6 +44,8 @@ export interface SleepMetricsContext {
 
 export interface SleepEntryMetrics {
   mainSleepMinutes: number;
+  timeInBedMinutes: number;
+  timeAsleepMinutes: number;
   napMinutes: number;
   totalMinutes: number;
   effectiveRecoveryMinutes: number;
@@ -324,10 +326,26 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
  * - Hygiene (15 pts): post-3PM/long nap trap + caffeine, screens, late workout, heavy meal
  * - Energy Alignment (10 pts): subjective restoration minus short-sleep hyper-arousal masking
  */
+function clampOptionalNonNegInt(val: number | undefined, max: number): number | undefined {
+  if (val === undefined || val === null || !Number.isFinite(val)) return undefined;
+  return Math.max(0, Math.min(max, Math.round(val)));
+}
+
 export function computeSleepEntryMetrics(
   entry: Pick<
     SleepEntry,
-    'sleepAt' | 'wakeAt' | 'napEnabled' | 'napStart' | 'napEnd' | 'energy' | 'triggers' | 'customTrigger'
+    | 'sleepAt'
+    | 'wakeAt'
+    | 'napEnabled'
+    | 'napStart'
+    | 'napEnd'
+    | 'energy'
+    | 'sleepLatencyMinutes'
+    | 'nightWakeCount'
+    | 'nightAwakeMinutes'
+    | 'restedRating'
+    | 'triggers'
+    | 'customTrigger'
   >,
   goalMinutes: number,
   context?: SleepMetricsContext
@@ -339,6 +357,8 @@ export function computeSleepEntryMetrics(
   if (!isValidSleepTimeString(entry.sleepAt) || !isValidSleepTimeString(entry.wakeAt)) {
     return {
       mainSleepMinutes: 0,
+      timeInBedMinutes: 0,
+      timeAsleepMinutes: 0,
       napMinutes,
       totalMinutes: napMinutes,
       effectiveRecoveryMinutes: napMinutes,
@@ -367,8 +387,12 @@ export function computeSleepEntryMetrics(
     };
   }
 
-  const mainSleepMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
-  const totalMinutes = mainSleepMinutes + napMinutes;
+  const timeInBedMinutes = computeSegmentMinutes(entry.sleepAt, entry.wakeAt);
+  const latencyMins = clampOptionalNonNegInt(entry.sleepLatencyMinutes, 300) ?? 0;
+  const awakeMins = clampOptionalNonNegInt(entry.nightAwakeMinutes, 480) ?? 0;
+  const timeAsleepMinutes = Math.max(0, timeInBedMinutes - latencyMins - awakeMins);
+  const mainSleepMinutes = timeAsleepMinutes;
+  const totalMinutes = timeAsleepMinutes + napMinutes;
   const deficitMinutes = totalMinutes - safeGoal;
 
   const sleepMins = parseTimeToMinutes(entry.sleepAt);
@@ -702,6 +726,8 @@ export function computeSleepEntryMetrics(
 
   return {
     mainSleepMinutes,
+    timeInBedMinutes,
+    timeAsleepMinutes,
     napMinutes,
     totalMinutes,
     effectiveRecoveryMinutes,
@@ -919,12 +945,25 @@ export function buildSleepMarkdownReport(
         `### ${entry.date} — Score ${m.score}/100 (${formatDurationMinutes(m.totalMinutes)} vs ${formatDurationMinutes(m.goalMinutes)} goal, ${formatSignedDurationMinutes(m.deficitMinutes)})`
       );
       lines.push(
-        `- **Schedule:** Sleep ${formatTime12Hour(entry.sleepAt)} → Wake ${formatTime12Hour(entry.wakeAt)}${
+        `- **Schedule:** Sleep ${formatTime12Hour(entry.sleepAt)} → Wake ${formatTime12Hour(entry.wakeAt)} (In bed ${formatDurationMinutes(m.timeInBedMinutes)}, Asleep ${formatDurationMinutes(m.timeAsleepMinutes)})${
           entry.napEnabled
             ? ` + Nap ${formatTime12Hour(entry.napStart)}–${formatTime12Hour(entry.napEnd)} (${formatDurationMinutes(m.napMinutes)})`
             : ''
         }`
       );
+      if (
+        entry.sleepLatencyMinutes !== undefined ||
+        entry.nightWakeCount !== undefined ||
+        entry.nightAwakeMinutes !== undefined ||
+        entry.restedRating !== undefined
+      ) {
+        const parts: string[] = [];
+        if (entry.sleepLatencyMinutes !== undefined) parts.push(`Latency ${entry.sleepLatencyMinutes}m`);
+        if (entry.nightWakeCount !== undefined) parts.push(`Wake-ups ${entry.nightWakeCount}`);
+        if (entry.nightAwakeMinutes !== undefined) parts.push(`Awake ${entry.nightAwakeMinutes}m`);
+        if (entry.restedRating !== undefined) parts.push(`Rested ${entry.restedRating}/5`);
+        lines.push(`- **Sleep Quality:** ${parts.join(' · ')}`);
+      }
       lines.push(
         `- **Breakdown:** Duration ${m.scoreBreakdown.durationPts}/40 · Timing ${m.scoreBreakdown.timingPts}/20 · Regularity ${m.scoreBreakdown.regularityPts}/15 · Hygiene ${m.scoreBreakdown.hygienePts}/15 · Energy ${m.scoreBreakdown.energyPts}/10`
       );

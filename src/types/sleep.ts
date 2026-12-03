@@ -32,6 +32,14 @@ export interface SleepEntry {
   /** 24-hour HH:MM string */
   napEnd: string;
   energy: SleepEnergyRatings;
+  /** Optional minutes to fall asleep (sleep onset latency) */
+  sleepLatencyMinutes?: number;
+  /** Optional number of night wake-ups */
+  nightWakeCount?: number;
+  /** Optional total minutes spent awake during night wake-ups */
+  nightAwakeMinutes?: number;
+  /** Optional subjective rested feeling upon waking (1-5) */
+  restedRating?: number;
   /** Daily sleep-disruptor tags for science-based diagnostics */
   triggers?: SleepTriggers;
   /** Optional custom typeable factor/note for that day */

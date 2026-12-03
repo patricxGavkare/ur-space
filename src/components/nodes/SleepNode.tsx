@@ -68,6 +68,10 @@ interface SleepDraft {
   napStart: string;
   napEnd: string;
   energy: SleepEnergyRatings;
+  sleepLatencyMinutes?: number;
+  nightWakeCount?: number;
+  nightAwakeMinutes?: number;
+  restedRating?: number;
   triggers: SleepTriggers;
   customTrigger: string;
 }
@@ -141,6 +145,10 @@ function entryToDraft(entry?: SleepEntry): SleepDraft {
       evening: entry?.energy.evening ?? 5,
       night: entry?.energy.night ?? 5,
     },
+    sleepLatencyMinutes: entry?.sleepLatencyMinutes,
+    nightWakeCount: entry?.nightWakeCount,
+    nightAwakeMinutes: entry?.nightAwakeMinutes,
+    restedRating: entry?.restedRating,
     triggers: {
       lateCaffeine: Boolean(entry?.triggers?.lateCaffeine),
       screensBeforeBed: Boolean(entry?.triggers?.screensBeforeBed),
@@ -190,6 +198,10 @@ function isSleepDraftDirty(
     draft.energy.afternoon !== baseline.energy.afternoon ||
     draft.energy.evening !== baseline.energy.evening ||
     draft.energy.night !== baseline.energy.night ||
+    draft.sleepLatencyMinutes !== baseline.sleepLatencyMinutes ||
+    draft.nightWakeCount !== baseline.nightWakeCount ||
+    draft.nightAwakeMinutes !== baseline.nightAwakeMinutes ||
+    draft.restedRating !== baseline.restedRating ||
     draft.triggers.lateCaffeine !== baseline.triggers.lateCaffeine ||
     draft.triggers.screensBeforeBed !== baseline.triggers.screensBeforeBed ||
     draft.triggers.lateWorkout !== baseline.triggers.lateWorkout ||
@@ -383,6 +395,18 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       napStart: activeDraft.napStart,
       napEnd: activeDraft.napEnd,
       energy: { ...activeDraft.energy },
+      ...(activeDraft.sleepLatencyMinutes !== undefined
+        ? { sleepLatencyMinutes: activeDraft.sleepLatencyMinutes }
+        : {}),
+      ...(activeDraft.nightWakeCount !== undefined
+        ? { nightWakeCount: activeDraft.nightWakeCount }
+        : {}),
+      ...(activeDraft.nightAwakeMinutes !== undefined
+        ? { nightAwakeMinutes: activeDraft.nightAwakeMinutes }
+        : {}),
+      ...(activeDraft.restedRating !== undefined
+        ? { restedRating: activeDraft.restedRating }
+        : {}),
       triggers: { ...activeDraft.triggers },
       ...(trimmedCustom ? { customTrigger: trimmedCustom } : {}),
       locked: shouldLock,
@@ -787,13 +811,20 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
                 {/* Sleep Summary (Total / Goal / Deficit) */}
                 <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 shrink-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                      <BedDouble className="w-3.5 h-3.5 text-violet-500" />
-                      Night: {hasExplicitTimes ? formatDurationMinutes(metrics.mainSleepMinutes) : '--'}
+                  <div className="flex items-center justify-between mb-1 gap-1">
+                    <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
+                      <BedDouble className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                      {hasExplicitTimes ? (
+                        <>
+                          In bed {formatDurationMinutes(metrics.timeInBedMinutes)} · Asleep{' '}
+                          {formatDurationMinutes(metrics.timeAsleepMinutes)}
+                        </>
+                      ) : (
+                        <>In bed -- · Asleep --</>
+                      )}
                     </span>
                     {activeDraft.napEnabled && (
-                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
                         +{formatDurationMinutes(metrics.napMinutes)} nap
                       </span>
                     )}
@@ -935,12 +966,41 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               <div className="col-span-6 flex flex-col gap-2">
                 {/* Energy Level (0 - 10) */}
                 <div className="flex-1 min-h-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col justify-between">
-                  <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 shrink-0">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    Energy Level (0 - 10)
-                  </h4>
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-400" />
+                      Energy (0-10) &amp; Quality
+                    </h4>
+                    <div className="nodrag flex items-center gap-1">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">Rested:</span>
+                      {[1, 2, 3, 4, 5].map((rating) => {
+                        const isSelected = activeDraft.restedRating === rating;
+                        return (
+                          <button
+                            key={rating}
+                            type="button"
+                            disabled={isLocked}
+                            title={`How rested do I feel? ${rating}/5 (click again to clear)`}
+                            onClick={() =>
+                              updateCurrentDraft((prev) => ({
+                                ...prev,
+                                restedRating: prev.restedRating === rating ? undefined : rating,
+                              }))
+                            }
+                            className={`w-4 h-4 rounded text-[10px] font-bold transition disabled:opacity-60 ${
+                              isSelected
+                                ? 'bg-violet-600 text-white'
+                                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                            }`}
+                          >
+                            {rating}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                  <div className="space-y-2 my-auto">
+                  <div className="space-y-1.5 my-1">
                     {ENERGY_SLOTS.map(({ key, label, icon: Icon, iconColor }) => {
                       const value = activeDraft.energy[key];
                       const barColor = getBarColorClass(value, key);
@@ -988,6 +1048,75 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         </div>
                       );
                     })}
+                  </div>
+
+                  <div className="nodrag grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0">
+                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Minutes to fall asleep">
+                        Fall asleep
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={300}
+                        placeholder="m"
+                        value={activeDraft.sleepLatencyMinutes ?? ''}
+                        disabled={isLocked}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateCurrentDraft((prev) => ({
+                            ...prev,
+                            sleepLatencyMinutes:
+                              val === '' ? undefined : Math.max(0, Math.min(300, Math.round(Number(val)))),
+                          }));
+                        }}
+                        className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Number of night wake-ups">
+                        Wake-ups
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        placeholder="#"
+                        value={activeDraft.nightWakeCount ?? ''}
+                        disabled={isLocked}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateCurrentDraft((prev) => ({
+                            ...prev,
+                            nightWakeCount:
+                              val === '' ? undefined : Math.max(0, Math.min(30, Math.round(Number(val)))),
+                          }));
+                        }}
+                        className="w-8 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Total minutes awake at night">
+                        Awake
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={480}
+                        placeholder="m"
+                        value={activeDraft.nightAwakeMinutes ?? ''}
+                        disabled={isLocked}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateCurrentDraft((prev) => ({
+                            ...prev,
+                            nightAwakeMinutes:
+                              val === '' ? undefined : Math.max(0, Math.min(480, Math.round(Number(val)))),
+                          }));
+                        }}
+                        className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                      />
+                    </label>
                   </div>
                 </div>
 
