@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
-import { Layers, Palette, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Layers, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
 
 type GroupZoneNodeData = GroupZoneData & NodeCallbacks;
@@ -48,6 +48,15 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const [isColorOpen, setIsColorOpen] = useState(false);
   const colorMenuRef = useRef<HTMLDivElement | null>(null);
+  const isToolbarOpen = nodeData.controlsCollapsed === false;
+
+  const handleToggleToolbar = () => {
+    const nextCollapsed = isToolbarOpen;
+    if (nextCollapsed) {
+      setIsColorOpen(false);
+    }
+    nodeData.onUpdate?.(id, { controlsCollapsed: nextCollapsed }, false);
+  };
 
   const hasChildren = useNodesStore((state) => state.nodes.some((n) => n.parentId === id));
   const isSubZone = useNodesStore((state) =>
@@ -144,109 +153,140 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           />
         </div>
 
-        {/* Zone Action Toolbar */}
+        {/* Zone Action Toolbar (collapsible via chevron toggle so zone name keeps full width) */}
         <div className="nodrag flex items-center gap-1 shrink-0 pt-0.5">
-          {/* Increase / Decrease Name Font Size */}
-          <div className="flex items-center rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => handleAdjustFontSize(-4)}
-              disabled={fontSize <= MIN_LABEL_SIZE}
-              className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
-              title="Decrease zone name size"
-            >
-              A-
-            </button>
-            <span className="px-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 border-x border-slate-200/80 dark:border-slate-700/80">
-              {fontSize}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleAdjustFontSize(4)}
-              disabled={fontSize >= MAX_LABEL_SIZE}
-              className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
-              title="Increase zone name size"
-            >
-              A+
-            </button>
-          </div>
-
-          {/* Add Nested Sub-zone */}
-          <button
-            type="button"
-            onClick={() => nodeData.onAddSubZone?.(id)}
-            style={{
-              backgroundColor: hexToRgba(zoneColor, 0.14),
-              borderColor: hexToRgba(zoneColor, 0.35),
-            }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold text-slate-800 dark:text-slate-100 hover:brightness-110 transition"
-            title="Create a sub-zone inside this zone"
+          <div
+            aria-hidden={!isToolbarOpen}
+            className={`grid transition-[grid-template-columns,opacity] duration-200 ease-out ${
+              isToolbarOpen
+                ? 'grid-cols-[1fr] opacity-100'
+                : 'grid-cols-[0fr] opacity-0 pointer-events-none'
+            }`}
           >
-            <Plus className="w-3 h-3" style={{ color: zoneColor }} />
-            <span>Sub-zone</span>
-          </button>
-
-          {/* Zone Color Options Button + Popover */}
-          <div ref={colorMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setIsColorOpen((v) => !v)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition"
-              title="Change zone color"
+            <div
+              className={`flex items-center gap-1 min-w-0 whitespace-nowrap ${
+                isToolbarOpen && isColorOpen ? 'overflow-visible' : 'overflow-hidden'
+              }`}
             >
-              <span
-                style={{ backgroundColor: zoneColor }}
-                className="w-2.5 h-2.5 rounded-full border border-white/60 shrink-0"
-              />
-              <Palette className="w-3 h-3" />
-            </button>
-
-            {isColorOpen && (
-              <div className="nodrag absolute right-0 top-full mt-1.5 z-50 w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-2.5 space-y-2">
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <span>Zone Color</span>
-                  <span>{zoneColor}</span>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {ZONE_COLOR_PRESETS.map((preset) => {
-                    const isActive = preset.hex.toLowerCase() === zoneColor.toLowerCase();
-                    return (
-                      <button
-                        key={preset.hex}
-                        type="button"
-                        onClick={() => handleSelectColor(preset.hex, true)}
-                        title={preset.name}
-                        style={{ backgroundColor: preset.hex }}
-                        className={`w-6 h-6 rounded-full transition transform hover:scale-110 ${
-                          isActive
-                            ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900'
-                            : ''
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-                <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 cursor-pointer text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                  <span>Custom color</span>
-                  <input
-                    type="color"
-                    value={zoneColor}
-                    onChange={(e) => handleSelectColor(e.target.value, false)}
-                    className="w-7 h-5 rounded border border-slate-300 dark:border-slate-600 bg-transparent cursor-pointer p-0"
-                  />
-                </label>
+              {/* Increase / Decrease Name Font Size */}
+              <div className="flex items-center rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleAdjustFontSize(-4)}
+                  disabled={fontSize <= MIN_LABEL_SIZE}
+                  className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+                  title="Decrease zone name size"
+                >
+                  A-
+                </button>
+                <span className="px-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 border-x border-slate-200/80 dark:border-slate-700/80">
+                  {fontSize}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleAdjustFontSize(4)}
+                  disabled={fontSize >= MAX_LABEL_SIZE}
+                  className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+                  title="Increase zone name size"
+                >
+                  A+
+                </button>
               </div>
-            )}
+
+              {/* Add Nested Sub-zone */}
+              <button
+                type="button"
+                onClick={() => nodeData.onAddSubZone?.(id)}
+                style={{
+                  backgroundColor: hexToRgba(zoneColor, 0.14),
+                  borderColor: hexToRgba(zoneColor, 0.35),
+                }}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold text-slate-800 dark:text-slate-100 hover:brightness-110 transition shrink-0"
+                title="Create a sub-zone inside this zone"
+              >
+                <Plus className="w-3 h-3" style={{ color: zoneColor }} />
+                <span>Sub-zone</span>
+              </button>
+
+              {/* Zone Color Options Button + Popover */}
+              <div ref={colorMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsColorOpen((v) => !v)}
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition"
+                  title="Change zone color"
+                >
+                  <span
+                    style={{ backgroundColor: zoneColor }}
+                    className="w-2.5 h-2.5 rounded-full border border-white/60 shrink-0"
+                  />
+                  <Palette className="w-3 h-3" />
+                </button>
+
+                {isColorOpen && (
+                  <div className="nodrag absolute right-0 top-full mt-1.5 z-50 w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-2.5 space-y-2 whitespace-normal">
+                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <span>Zone Color</span>
+                      <span>{zoneColor}</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {ZONE_COLOR_PRESETS.map((preset) => {
+                        const isActive = preset.hex.toLowerCase() === zoneColor.toLowerCase();
+                        return (
+                          <button
+                            key={preset.hex}
+                            type="button"
+                            onClick={() => handleSelectColor(preset.hex, true)}
+                            title={preset.name}
+                            style={{ backgroundColor: preset.hex }}
+                            className={`w-6 h-6 rounded-full transition transform hover:scale-110 ${
+                              isActive
+                                ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900'
+                                : ''
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 cursor-pointer text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      <span>Custom color</span>
+                      <input
+                        type="color"
+                        value={zoneColor}
+                        onChange={(e) => handleSelectColor(e.target.value, false)}
+                        className="w-7 h-5 rounded border border-slate-300 dark:border-slate-600 bg-transparent cursor-pointer p-0"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Delete Zone */}
+              <button
+                type="button"
+                onClick={() => nodeData.onDelete?.(id)}
+                className="p-1 hover:bg-red-500/10 text-red-500 rounded-lg transition opacity-70 hover:opacity-100 shrink-0"
+                title={isSubZone ? 'Delete sub-zone' : 'Delete zone'}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
-          {/* Delete Zone */}
+          {/* Toggle button for Zone/Sub-zone options */}
           <button
             type="button"
-            onClick={() => nodeData.onDelete?.(id)}
-            className="p-1 hover:bg-red-500/10 text-red-500 rounded-lg transition opacity-70 hover:opacity-100"
-            title={isSubZone ? 'Delete sub-zone' : 'Delete zone'}
+            onClick={handleToggleToolbar}
+            aria-expanded={isToolbarOpen}
+            aria-label={isToolbarOpen ? 'Hide zone options' : 'Show zone options'}
+            title={isToolbarOpen ? 'Hide zone options' : 'Show zone options'}
+            className="w-6 h-6 rounded-lg flex items-center justify-center border border-slate-200/80 dark:border-slate-700/80 bg-white/85 dark:bg-slate-800/85 hover:bg-slate-100 dark:hover:bg-slate-700/90 text-slate-600 dark:text-slate-200 transition shrink-0"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                isToolbarOpen ? 'rotate-0' : 'rotate-180'
+              }`}
+            />
           </button>
         </div>
       </div>

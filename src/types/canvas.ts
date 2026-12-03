@@ -80,6 +80,7 @@ export interface GroupZoneData extends Record<string, unknown> {
   description?: string;
   color: string;
   fontSize?: number;
+  controlsCollapsed?: boolean;
 }
 
 export interface SketchStroke {
