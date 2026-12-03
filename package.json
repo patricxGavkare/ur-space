@@ -10,6 +10,7 @@
     "start": "npm run build && electron .",
     "electron:dev": "cross-env NODE_ENV=development electron .",
     "desktop": "concurrently -k \"vite --port 5173\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
+    "check": "node scripts/check-store.mjs && node scripts/check-journal-analytics.mjs && node scripts/check-sleep-analytics.mjs && node scripts/check-habit-analytics.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },
