@@ -2,9 +2,24 @@ const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage } =
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { createLogger } = require('./logger.cjs');
 const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
 
 let mainWindow = null;
+
+const logger = createLogger({
+  getLogsDir: () => path.join(app.getPath('userData'), 'logs'),
+});
+
+process.on('uncaughtException', (err) => {
+  logger.error(`uncaughtException: ${err && err.stack ? err.stack : String(err)}`);
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.error(
+    `unhandledRejection: ${reason && reason.stack ? reason.stack : String(reason)}`
+  );
+});
 
 function getUserDataPaths() {
   const userData = app.getPath('userData');
@@ -142,6 +157,7 @@ const storeHandles = [
     channelPrefix: 'store',
     filePrefix: 'workspaces',
     isValid: isValidWorkspaceStoreObject,
+    logger,
   }),
   registerJsonFileStore({
     ipcMain,
@@ -149,6 +165,7 @@ const storeHandles = [
     channelPrefix: 'journal',
     filePrefix: 'journal',
     isValid: isValidJournalStoreObject,
+    logger,
   }),
   registerJsonFileStore({
     ipcMain,
@@ -156,8 +173,20 @@ const storeHandles = [
     channelPrefix: 'sleep',
     filePrefix: 'sleep',
     isValid: isValidSleepStoreObject,
+    logger,
   }),
 ];
+
+ipcMain.handle('app:open-logs-folder', async () => {
+  const logsDir = path.join(app.getPath('userData'), 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  const err = await shell.openPath(logsDir);
+  if (err) {
+    logger.warn(`Failed to open logs folder: ${err}`);
+    return { success: false, error: err };
+  }
+  return { success: true, logsDir };
+});
 
 // 5. Encrypted Secret Store via Electron safeStorage
 ipcMain.handle('secret:set', async (_event, name, value) => {
@@ -315,6 +344,7 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(() => {
+    logger.info(`App started (version=${app.getVersion()}, env=${process.env.NODE_ENV || 'production'})`);
     createWindow();
 
     app.on('activate', () => {
@@ -324,8 +354,9 @@ if (!gotTheLock) {
 }
 
 app.on('before-quit', () => {
+  logger.info('App quitting — running pre-quit backup');
   for (const handle of storeHandles) {
-    handle.takeBackupNowSync();
+    handle.takeBackupNowSync('quit');
   }
 });
 

@@ -43,6 +43,7 @@ import {
   acceptWorkspaceRecoveryAsync,
   createWorkspace,
   exportWorkspaceStoreJson,
+  getElectronBridge,
   loadThemePreference,
   loadWorkspaceStoreAsync,
   parseImportedWorkspaceStore,
@@ -1205,6 +1206,18 @@ function CanvasApp({
         onToggleSnapToGrid={() => setSnapToGrid((s) => !s)}
         nodes={nodes}
         onJumpToNode={handleNavigateToNode}
+        onOpenLogsFolder={() => {
+          const bridge = getElectronBridge();
+          if (!bridge?.openLogsFolder) {
+            showToast('Logs folder is only available in the Desktop app.');
+            return;
+          }
+          void bridge.openLogsFolder().then((res) => {
+            if (!res.success) {
+              showToast(`Could not open logs folder${res.error ? `: ${res.error}` : ''}`);
+            }
+          });
+        }}
       />
 
       <ReactFlow

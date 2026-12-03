@@ -90,6 +90,7 @@ function registerJsonFileStore({
   channelPrefix,
   filePrefix,
   isValid,
+  logger = null,
   fsApi = fs,
   retryDelayMs = READ_RETRY_DELAY_MS,
   backupIntervalMs = DEFAULT_BACKUP_INTERVAL_MS,
@@ -221,7 +222,7 @@ function registerJsonFileStore({
     }
   };
 
-  const takeBackupNowAsync = async () => {
+  const takeBackupNowAsync = async (reason = 'interval') => {
     const storePaths = getStorePaths();
     try {
       await fsApi.promises.access(storePaths.mainFile, fsApi.constants.F_OK);
@@ -233,10 +234,12 @@ function registerJsonFileStore({
     await fsApi.promises.copyFile(storePaths.mainFile, backupPath);
     lastBackupTime = Date.now();
     await pruneBackupsAsync(storePaths.userData);
-    return path.basename(backupPath);
+    const name = path.basename(backupPath);
+    logger?.info?.(`[${filePrefix}] backup taken: ${name} (reason=${reason})`);
+    return name;
   };
 
-  const takeBackupNowSync = () => {
+  const takeBackupNowSync = (reason = 'quit') => {
     const storePaths = getStorePaths();
     try {
       if (!fsApi.existsSync(storePaths.mainFile)) return null;
@@ -245,8 +248,11 @@ function registerJsonFileStore({
       fsApi.copyFileSync(storePaths.mainFile, backupPath);
       lastBackupTime = Date.now();
       pruneBackupsSync(storePaths.userData);
-      return path.basename(backupPath);
-    } catch {
+      const name = path.basename(backupPath);
+      logger?.info?.(`[${filePrefix}] backup taken: ${name} (reason=${reason})`);
+      return name;
+    } catch (err) {
+      logger?.error?.(`[${filePrefix}] backup FAILED (reason=${reason}): ${err && err.message}`);
       return null;
     }
   };
@@ -264,7 +270,7 @@ function registerJsonFileStore({
       return null;
     }
 
-    return takeBackupNowAsync();
+    return takeBackupNowAsync('interval');
   };
 
   const rotateBackupsSyncIfDue = (storePaths) => {
@@ -272,7 +278,7 @@ function registerJsonFileStore({
     initLastBackupTimeSync(storePaths);
     const now = Date.now();
     if (now - lastBackupTime < backupIntervalMs) return null;
-    return takeBackupNowSync();
+    return takeBackupNowSync('interval');
   };
 
   const quarantineCorruptFile = async (storePaths) => {
@@ -338,9 +344,11 @@ function registerJsonFileStore({
   ipcMain.handle(`${channelPrefix}:load`, async () => {
     const storePaths = getStorePaths();
     let raw = null;
+    let retryCount = 0;
 
     // Step 1: Read main file with up to 5 retries (150ms delay) on non-ENOENT I/O failures.
     for (let attempt = 0; attempt <= MAX_READ_RETRIES; attempt++) {
+      retryCount = attempt;
       try {
         raw = await fsApi.promises.readFile(storePaths.mainFile, 'utf8');
         break;
@@ -349,12 +357,18 @@ function registerJsonFileStore({
           hasLoaded = true;
           recoveryPending = false;
           rememberedMtimeMs = null;
+          logger?.info?.(
+            `[${filePrefix}] load result: source=missing(ENOENT), recoveredFrom=none, retries=${retryCount}`
+          );
           return null;
         }
         if (attempt === MAX_READ_RETRIES) {
           // I/O read failure persisted after retries; do not falsely quarantine as corrupt.
           hasLoaded = false;
           recoveryPending = false;
+          logger?.error?.(
+            `[${filePrefix}] load FAILED: source=${filePrefix}.json read error (${err && err.code}), retries=${retryCount}`
+          );
           return { error: true, filePath: storePaths.mainFile };
         }
         if (retryDelayMs > 0) {
@@ -372,15 +386,21 @@ function registerJsonFileStore({
       rememberedMtimeMs = await readStatMtimeMs(storePaths.mainFile);
       hasLoaded = true;
       recoveryPending = false;
+      logger?.info?.(
+        `[${filePrefix}] load result: source=${filePrefix}.json, recoveredFrom=none, retries=${retryCount}`
+      );
       return parsed;
     } catch {
-      await quarantineCorruptFile(storePaths);
+      const corruptName = await quarantineCorruptFile(storePaths);
 
       const bestBackup = await findBestBackupCandidate(storePaths);
       if (bestBackup) {
         // Keep hasLoaded = false until renderer explicitly accepts recovery!
         hasLoaded = false;
         recoveryPending = true;
+        logger?.warn?.(
+          `[${filePrefix}] load RECOVERED: source=${bestBackup.fileName}, recoveredFrom=${bestBackup.fileName}, corruptCopy=${corruptName || 'failed'}, retries=${retryCount}`
+        );
         return {
           ...bestBackup.parsed,
           recoveredFrom: bestBackup.fileName,
@@ -392,6 +412,9 @@ function registerJsonFileStore({
 
       hasLoaded = false;
       recoveryPending = false;
+      logger?.error?.(
+        `[${filePrefix}] load FAILED: corrupt main file (${corruptName || 'not copied'}) and no valid backup, retries=${retryCount}`
+      );
       return { error: true, filePath: storePaths.mainFile };
     }
   });
@@ -401,15 +424,18 @@ function registerJsonFileStore({
     rememberedMtimeMs = await readStatMtimeMs(storePaths.mainFile).catch(() => null);
     recoveryPending = false;
     hasLoaded = true;
+    logger?.info?.(`[${filePrefix}] accept-recovery called by user`);
     return true;
   });
 
   ipcMain.handle(`${channelPrefix}:save`, async (_event, payload, options) => {
     const force = Boolean(options && options.force);
     if (!hasLoaded || recoveryPending) {
+      const reason = recoveryPending ? 'recovery-pending' : 'not-loaded';
+      logger?.warn?.(`[${filePrefix}] save REFUSED: reason=${reason}`);
       return {
         ok: false,
-        reason: recoveryPending ? 'recovery-pending' : 'not-loaded',
+        reason,
       };
     }
 
@@ -428,9 +454,9 @@ function registerJsonFileStore({
           if (!force) {
             const diskMtimeMs = await readStatMtimeMs(storePaths.mainFile);
             if (isMtimeConflict(diskMtimeMs)) {
-              console.warn(
-                `[UR_SPACE] Stale-write guard refused save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`
-              );
+              const msg = `Stale-write guard refused save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`;
+              console.warn(`[UR_SPACE] ${msg}`);
+              logger?.warn?.(`[${filePrefix}] save REFUSED: reason=conflict (${msg})`);
               saveOutcome = {
                 ok: false,
                 reason: 'conflict',
@@ -447,6 +473,7 @@ function registerJsonFileStore({
           saveOutcome = { ok: true, mtimeMs: rememberedMtimeMs };
         } catch (err) {
           console.error(`[UR_SPACE] Failed to save ${filePrefix}:`, err);
+          logger?.error?.(`[${filePrefix}] save FAILED: ${err && err.message}`);
           saveOutcome = { ok: false, reason: 'error', error: err && err.message };
         }
       });
@@ -458,6 +485,8 @@ function registerJsonFileStore({
   ipcMain.on(`${channelPrefix}:save-sync`, (event, payload, options) => {
     const force = Boolean(options && options.force);
     if (!hasLoaded || recoveryPending) {
+      const reason = recoveryPending ? 'recovery-pending' : 'not-loaded';
+      logger?.warn?.(`[${filePrefix}] save-sync REFUSED: reason=${reason}`);
       event.returnValue = false;
       return;
     }
@@ -468,9 +497,9 @@ function registerJsonFileStore({
       if (!force) {
         const diskMtimeMs = readStatMtimeMsSync(storePaths.mainFile);
         if (isMtimeConflict(diskMtimeMs)) {
-          console.warn(
-            `[UR_SPACE] Stale-write guard refused sync save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`
-          );
+          const msg = `Stale-write guard refused sync save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`;
+          console.warn(`[UR_SPACE] ${msg}`);
+          logger?.warn?.(`[${filePrefix}] save-sync REFUSED: reason=conflict (${msg})`);
           event.returnValue = false;
           return;
         }
@@ -485,6 +514,7 @@ function registerJsonFileStore({
       event.returnValue = true;
     } catch (err) {
       console.error(`[UR_SPACE] Failed sync save for ${filePrefix}:`, err);
+      logger?.error?.(`[${filePrefix}] save-sync FAILED: ${err && err.message}`);
       try {
         if (fsApi.existsSync(tmpPath)) fsApi.unlinkSync(tmpPath);
       } catch {

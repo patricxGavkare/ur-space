@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
   PenTool, BookOpen, BedDouble, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
-  Download, Upload, Edit2, Check, Grid3x3, Search
+  Download, Upload, Edit2, Check, Grid3x3, Search, FolderOpen
 } from 'lucide-react';
 import type { Node as FlowNode } from '@xyflow/react';
 import type { NodeType, Workspace } from '../types/canvas';
@@ -30,6 +30,7 @@ interface TopBarProps {
   onToggleSnapToGrid: () => void;
   nodes: FlowNode[];
   onJumpToNode: (nodeId: string) => void;
+  onOpenLogsFolder?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -55,6 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSnapToGrid,
   nodes,
   onJumpToNode,
+  onOpenLogsFolder,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
@@ -322,6 +324,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className="hidden"
               />
             </div>
+
+            {onOpenLogsFolder && (
+              <div className="mt-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenLogsFolder();
+                    setMenuOpen(false);
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition"
+                >
+                  <FolderOpen className="w-3 h-3" /> Open log folder
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

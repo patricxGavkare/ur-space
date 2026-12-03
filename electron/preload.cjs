@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('electron', {
   fileExists: (filePath) => ipcRenderer.invoke('file:exists', filePath),
   fileThumbnail: (filePath, size) => ipcRenderer.invoke('file:thumbnail', filePath, size),
   fileReadImage: (filePath) => ipcRenderer.invoke('file:read-image', filePath),
+  openLogsFolder: () => ipcRenderer.invoke('app:open-logs-folder'),
   isDesktop: true,
 });
