@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   ReactFlow,
   Background,
-  Controls,
-  MiniMap,
   useNodesState,
   useEdgesState,
   addEdge,
@@ -30,6 +28,7 @@ import { JournalNode } from './components/nodes/JournalNode';
 import { SleepNode } from './components/nodes/SleepNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
+import { CanvasControlsCluster } from './components/CanvasControlsCluster';
 import type {
   ActivityLog,
   CanvasSnapshot,
@@ -1333,43 +1332,7 @@ function CanvasApp({
           size={1.5}
           color={darkMode ? '#334155' : '#cbd5e1'}
         />
-        <Controls
-          position="bottom-left"
-          className="!bottom-4 !left-52 !bg-white/90 dark:!bg-slate-900/90 !border !border-slate-200 dark:!border-slate-700 !rounded-xl !shadow-lg"
-        />
-        <MiniMap
-          position="bottom-left"
-          className="!bottom-4 !left-4 !bg-white/90 dark:!bg-slate-900/90 !border !border-slate-200 dark:!border-slate-700 !rounded-2xl !shadow-xl !w-44 !h-28"
-          nodeColor={(n) => {
-            switch (n.type) {
-              case 'sticky':
-                return '#fcd34d';
-              case 'todo':
-                return '#818cf8';
-              case 'habit':
-                return '#34d399';
-              case 'fileLink':
-                return '#38bdf8';
-              case 'sketch':
-                return '#c084fc';
-              case 'journal':
-                return '#10b981';
-              case 'sleep':
-                return '#8b5cf6';
-              case 'groupZone': {
-                const rawColor = (n.data as Record<string, unknown>)?.color;
-                const zoneHex =
-                  typeof rawColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawColor.trim())
-                    ? rawColor.trim()
-                    : '#6366f1';
-                return `${zoneHex}${darkMode ? '44' : '2e'}`;
-              }
-              default:
-                return '#cbd5e1';
-            }
-          }}
-          maskColor={darkMode ? 'rgba(15, 23, 42, 0.65)' : 'rgba(248, 250, 252, 0.65)'}
-        />
+        <CanvasControlsCluster darkMode={darkMode} />
       </ReactFlow>
 
       {diskConflict && (
