@@ -1272,12 +1272,12 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
             </div>
 
-            {/* Bottom Panel: Offline Personalized Suggestions */}
+            {/* Bottom Panel: Offline Sleep Guidance */}
             <div className="nodrag nowheel flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/45 p-2">
               <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
                 <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
                   <Sparkles className="w-3.5 h-3.5 text-violet-500" />
-                  Why We Sleep Suggestions
+                  Sleep Guidance
                 </h4>
                 <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
                   {sleepStore.config.targetWakeTime
@@ -1319,6 +1319,9 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   );
                 })}
               </div>
+              <p className="text-[9.5px] text-slate-500 dark:text-slate-400 pt-1 shrink-0 leading-tight">
+                General guidance, not medical advice. Ongoing trouble sleeping or heavy daytime sleepiness: see a doctor.
+              </p>
             </div>
           </>
         )}

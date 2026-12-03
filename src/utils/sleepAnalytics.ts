@@ -332,9 +332,9 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
       id: 'custom-stress',
       severity: 'warn',
       tag: 'Mental Load',
-      title: 'Calm sympathetic overdrive before bed',
-      reason: `Note ("${trimmed}") points to cognitive stress, which elevates cortisol and delays slow-wave NREM onset (Why We Sleep, Ch. 12-13).`,
-      action: `Spend 5 min writing tomorrow's worries onto paper 1h before bed. If still awake >20 min in bed, step into dim light and read until sleepy (Tip #12).`,
+      title: 'Wind down before bed when feeling stressed',
+      reason: `Note ("${trimmed}") reflects mental load, which can keep you alert and make it harder to fall asleep.`,
+      action: 'Spend a few minutes writing tomorrow’s tasks on paper before bed, and try a calm screen-free wind-down.',
     };
   }
 
@@ -343,9 +343,9 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
       id: 'custom-noise',
       severity: 'warn',
       tag: 'Environment',
-      title: 'Shield NREM cycles from night noise',
-      reason: `Note ("${trimmed}") flags acoustic fragmentation, pulling you out of deep NREM and late-morning REM cycles.`,
-      action: 'Use comfortable foam earplugs or steady fan/brown noise tonight so brief hostel/street spikes do not trigger awakenings.',
+      title: 'Reduce night noise disruptions',
+      reason: `Note ("${trimmed}") points to noise, which can wake you up or lighten sleep during the night.`,
+      action: 'Use comfortable earplugs or steady background fan noise if brief spikes are waking you.',
     };
   }
 
@@ -353,10 +353,10 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
     return {
       id: 'custom-heat',
       severity: 'warn',
-      tag: 'Thermal Drop',
-      title: 'Lower core body heat before sleep',
-      reason: `Note ("${trimmed}") interferes with the ~1 deg C core temperature drop your brain needs to initiate and hold sleep (Ch. 13, ~18.3 deg C ideal).`,
-      action: 'Take a warm/lukewarm shower 45 min before bed (vasodilation dumps core heat) and maximize fan cross-breeze in your room.',
+      tag: 'Comfort',
+      title: 'Keep your sleeping space cool',
+      reason: `Note ("${trimmed}") mentions warmth, and a hot room makes it harder to fall asleep and stay asleep comfortably.`,
+      action: 'Improve airflow or take a lukewarm shower before bed to help cool down.',
     };
   }
 
@@ -365,9 +365,9 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
       id: 'custom-arousal',
       severity: 'warn',
       tag: 'Pre-Sleep Loop',
-      title: 'Close active screens & loops earlier',
-      reason: `Note ("${trimmed}") combines dopaminergic focus with blue LED light that suppresses melatonin by >50% (Ch. 13).`,
-      action: `Set a hard stop 45 min before ${idealBedLabel} and keep your phone across the room overnight.`,
+      title: 'Wrap up screens and active tasks earlier',
+      reason: `Note ("${trimmed}") combines bright screens with engaging activity, which can delay wind-down and make it harder to fall asleep.`,
+      action: `Give yourself a quiet, screen-free buffer before ${idealBedLabel}.`,
     };
   }
 
@@ -375,10 +375,10 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
     return {
       id: 'custom-caffeine',
       severity: 'warn',
-      tag: 'Adenosine',
-      title: 'Watch hidden late-day caffeine',
-      reason: `Note ("${trimmed}") may involve caffeine, whose 5-7h half-life blocks adenosine receptors and trims deep NREM by up to ~20% (Ch. 2).`,
-      action: 'Move chai/coffee before 2:00 PM so adenosine receptors are clear by bedtime.',
+      tag: 'Caffeine',
+      title: 'Watch late-day caffeine',
+      reason: `Note ("${trimmed}") may involve caffeine; late caffeine stays in your system into the evening and makes it harder to fall asleep.`,
+      action: 'Keep coffee, strong tea, and energy drinks earlier in the afternoon.',
     };
   }
 
@@ -386,10 +386,10 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
     return {
       id: 'custom-schedule',
       severity: 'tip',
-      tag: 'Recovery Plan',
-      title: 'Stabilize rhythm after schedule disruption',
-      reason: `You noted "${trimmed}". Irregular nights temporarily misalign circadian timing without permanently ruining your week if anchored cleanly.`,
-      action: `Avoid taking a long/post-3 PM nap today, protect ${idealBedLabel} lights-out tonight, and hold your 06:00-06:30 AM wake anchor.`,
+      tag: 'Schedule Shift',
+      title: 'Ease back into a steady rhythm',
+      reason: `You noted "${trimmed}". Irregular schedules temporarily shift your body clock.`,
+      action: 'Skip late naps today, keep your wake time consistent, and get morning daylight.',
     };
   }
 
@@ -398,18 +398,13 @@ function buildCustomTriggerSuggestion(customText: string, idealBedLabel: string)
     severity: 'tip',
     tag: 'Personal Factor',
     title: 'Account for today’s logged sleep factor',
-    reason: `You noted "${trimmed}" as a factor affecting today’s sleep/energy curve.`,
-    action: `Protect a calm 30-45 min wind-down before ${idealBedLabel} tonight and avoid caffeine or naps after 2:30-3:00 PM.`,
+    reason: `You noted "${trimmed}" as a factor affecting today’s sleep or energy.`,
+    action: `Keep a calm wind-down before ${idealBedLabel} and avoid late caffeine or late naps.`,
   };
 }
 
 /**
- * Computes science-grounded Why We Sleep metrics & offline personalized coaching:
- * - Duration (40 pts): core night sleep + capped <=45m pre-3PM nap bonus; steep drop <6.5h
- * - Timing (20 pts): 06:00-06:30 AM morning habit + deep-NREM bedtime window
- * - Regularity (15 pts): circadian stability vs recent logged entries
- * - Hygiene (15 pts): post-3PM/long nap trap + caffeine, screens, late workout, heavy meal
- * - Energy Alignment (10 pts): subjective restoration minus short-sleep hyper-arousal masking
+ * Computes Score v2 metrics and general, non-medical sleep guidance offline.
  */
 function clampOptionalNonNegInt(val: number | undefined, max: number): number | undefined {
   if (val === undefined || val === null || !Number.isFinite(val)) return undefined;
@@ -498,7 +493,6 @@ export function computeSleepEntryMetrics(
   const totalMinutes = timeAsleepMinutes + napMinutes;
   const deficitMinutes = totalMinutes - safeGoal;
 
-  const sleepMins = parseTimeToMinutes(entry.sleepAt);
   const wakeMins = parseTimeToMinutes(entry.wakeAt);
   const napStartMins = parseTimeToMinutes(entry.napStart);
   const napEndMins = parseTimeToMinutes(entry.napEnd);
@@ -698,30 +692,29 @@ export function computeSleepEntryMetrics(
     Math.min(100, durationPts + regularityPts + qualityPts + wakeTargetPts + habitsPts + energyPts)
   );
 
-  // Personalized Offline Coaching Suggestions (Why We Sleep)
+  // Personalized Offline Sleep Guidance
   const suggestions: SleepSuggestion[] = [];
-  const bedFromNoon = sleepMins < 720 ? sleepMins + 1440 : sleepMins;
 
   if (isPost3PmNap) {
     suggestions.push({
       id: 'post-3pm-nap',
       severity: 'critical',
-      tag: 'Nap Trap',
-      title: `Post-3 PM nap (${formatTime12Hour(entry.napStart)}) hurts night drive`,
+      tag: 'Late Nap',
+      title: `Late nap (${formatTime12Hour(entry.napStart)}) can make falling asleep harder`,
       reason:
-        'Afternoon naps after 3:00 PM bleed off adenosine (sleep pressure), making it harder to fall asleep in time for a 06:15 AM wake-up (Tip #7).',
+        'Late afternoon naps reduce built-up sleep drive, making it harder to fall asleep at night.',
       action:
-        'Skip naps after 3:00 PM; if heavy post-lecture fatigue hits, cap a power nap at 20-25 min before 2:30 PM.',
+        'Avoid late-afternoon naps when possible, or keep any daytime nap brief and earlier in the afternoon.',
     });
   } else if (isLongNap) {
     suggestions.push({
       id: 'long-nap',
       severity: 'warn',
-      tag: 'Nap Length',
-      title: `${formatDurationMinutes(napMinutes)} nap risks inertia`,
+      tag: 'Long Nap',
+      title: `${formatDurationMinutes(napMinutes)} nap may leave you groggy`,
       reason:
-        'Naps over 45 min dip into deep slow-wave sleep, triggering grogginess and stealing nighttime sleep pressure (Ch. 2, Ch. 5).',
-      action: 'Trim daytime naps to 20-30 min before 3:00 PM so nocturnal sleep stays deep.',
+        'Long daytime naps can cause sleep inertia on waking and make it harder to fall asleep at bedtime.',
+      action: 'Keep daytime naps brief and earlier in the day so night sleep comes more easily.',
     });
   }
 
@@ -729,34 +722,21 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'short-core-sleep',
       severity: 'critical',
-      tag: 'Core Sleep Deficit',
-      title: `Only ${formatDurationMinutes(mainSleepMinutes)} nocturnal sleep`,
+      tag: 'Short Sleep',
+      title: `Only ${formatDurationMinutes(mainSleepMinutes)} asleep last night`,
       reason:
-        'Under 6.5h night sleep impairs hippocampal memory encoding by up to ~40% and cannot be repaid on weekends like a credit card (Ch. 7, Ch. 15).',
-      action: `Protect at least ${formatDurationMinutes(safeGoal)} uninterrupted tonight by starting wind-down 30 min before ${idealBedLabel}.`,
+        'Short sleep impairs attention, reaction speed, and memory, and extra weekend sleep only partly makes up for lost sleep.',
+      action: `Aim closer to ${formatDurationMinutes(safeGoal)} tonight by starting wind-down earlier.`,
     });
   } else if (mainSleepMinutes < safeGoal) {
     suggestions.push({
       id: 'mild-core-deficit',
       severity: 'tip',
-      tag: 'Sleep Opportunity',
-      title: `${formatDurationMinutes(safeGoal - mainSleepMinutes)} short of night goal`,
+      tag: 'Under Goal',
+      title: `${formatDurationMinutes(safeGoal - mainSleepMinutes)} short of your sleep goal`,
       reason:
-        'Losing the final morning hour disproportionately trims REM sleep (Ch. 3), which handles emotional balance and creative coding problem-solving.',
-      action: `Shift lights-out ~${Math.min(45, safeGoal - mainSleepMinutes)}m earlier tonight while holding your 06:00-06:30 AM wake-up.`,
-    });
-  }
-
-  if (bedFromNoon > 1425) {
-    // Sleeping past 23:45
-    suggestions.push({
-      id: 'late-bedtime',
-      severity: bedFromNoon >= 1500 ? 'critical' : 'warn',
-      tag: 'Deep NREM Loss',
-      title: `Bedtime at ${formatTime12Hour(entry.sleepAt)} misses early NREM peak`,
-      reason:
-        'Your brain front-loads restorative deep NREM in the first half of the night; sleeping past midnight compresses NREM before morning duties (Ch. 3).',
-      action: `Aim for ${idealBedLabel} lights-out so 7.5h fits cleanly before your 06:00-06:30 AM wake target.`,
+        'Repeatedly getting less sleep than your target adds to sleep debt and makes daytime focus harder.',
+      action: 'Try winding down a little earlier tonight while keeping your wake time steady.',
     });
   }
 
@@ -767,8 +747,8 @@ export function computeSleepEntryMetrics(
       tag: `${formatTime12Hour(targetWakeStr!)} Target`,
       title: `Waking at ${formatTime12Hour(entry.wakeAt)} drifts from your ${formatTime12Hour(targetWakeStr!)} target`,
       reason:
-        'Waking much later than your target wake time pushes your body clock later, making it harder to feel sleepy at your usual bedtime.',
-      action: `Keep your ${formatTime12Hour(targetWakeStr!)} wake anchor steady and get morning daylight soon after waking.`,
+        'Irregular wake times shift your body clock and make it harder to feel sleepy at a steady time.',
+      action: `Keep your ${formatTime12Hour(targetWakeStr!)} wake time steady and get morning light soon after waking to help set your body clock.`,
     });
   }
 
@@ -776,11 +756,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'schedule-regularity',
       severity: 'warn',
-      tag: 'Circadian Jetlag',
-      title: `~${Math.round(avgScheduleShift)}m schedule drift vs recent days`,
+      tag: 'Irregular Schedule',
+      title: `~${Math.round(avgScheduleShift)}m schedule shift vs recent days`,
       reason:
-        'Why We Sleep Tip #1 highlights schedule regularity above all else—hour+ swings create social jetlag and fragment REM.',
-      action: 'Hold wake time steady first (06:00-06:30 AM); bedtime naturally follows after 3-4 consistent mornings.',
+        'Irregular bed and wake times disrupt your body clock and make it harder to fall asleep consistently.',
+      action: 'Keep your wake time steady across weekdays and weekends, and get morning light after waking.',
     });
   }
 
@@ -788,11 +768,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'baseline-resetting',
       severity: 'warn',
-      tag: 'Adrenaline Mask',
-      title: `High energy (${entry.energy.morning}/${entry.energy.night}) masks short sleep`,
+      tag: 'Alertness vs Short Sleep',
+      title: `High energy (${entry.energy.morning}/${entry.energy.night}) despite short sleep`,
       reason:
-        'Feeling wired despite <6h night sleep reflects sympathetic stress ("baseline resetting", Ch. 7), not genuine neurological recovery.',
-      action: 'Avoid trusting the late evening second wind—start dimming lights and closing work screens by 10:00 PM.',
+        'Feeling temporarily wired after short sleep does not remove the effects of sleep loss on attention and memory.',
+      action: 'Still protect a full night of sleep tonight rather than staying up late again.',
     });
   }
 
@@ -800,11 +780,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'trigger-caffeine',
       severity: 'warn',
-      tag: 'Caffeine Half-Life',
-      title: 'Post-2 PM caffeine cuts deep sleep ~20%',
+      tag: 'Late Caffeine',
+      title: 'Late caffeine makes it harder to fall asleep',
       reason:
-        'Caffeine’s 5-7h half-life keeps blocking brain adenosine receptors past midnight, hollowing out deep NREM even if you still fall asleep (Ch. 2).',
-      action: 'Make 2:00 PM your daily cutoff for coffee, strong chai, and caffeinated drinks.',
+        'Caffeine consumed later in the day stays active in the evening and makes it harder to fall asleep and sleep deeply.',
+      action: 'Shift coffee, strong tea, and caffeinated drinks to earlier in the day.',
     });
   }
 
@@ -812,11 +792,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'trigger-screens',
       severity: 'warn',
-      tag: 'Melatonin Block',
-      title: 'Pre-bed screens suppress melatonin >50%',
+      tag: 'Pre-Bed Screens',
+      title: 'Bright screens near bedtime delay wind-down',
       reason:
-        'Short-wavelength LED light from phones/laptops tricks your suprachiasmatic nucleus that dusk hasn’t started, shifting REM 1-3h later (Ch. 13).',
-      action: `Enable warm/Night Light at sunset and park screens 45-60 min before ${idealBedLabel}.`,
+        'Bright screens and engaging content right before bed can push sleepiness later and delay sleep onset.',
+      action: 'Dim lights and put away bright screens before trying to sleep.',
     });
   }
 
@@ -824,11 +804,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'trigger-workout',
       severity: 'tip',
-      tag: 'Core Heat',
-      title: 'Late exercise keeps core temp elevated',
+      tag: 'Late Workout',
+      title: 'Late vigorous exercise can keep you alert',
       reason:
-        'Sleep onset requires a ~1 deg C core body temperature drop; training within 2h of bed slows cooling (Ch. 13).',
-      action: 'Move gym/runs earlier, or take a warm shower 45 min pre-bed to rapidly vent heat.',
+        'Hard exercise right before bed can keep heart rate and alertness elevated when you are trying to wind down.',
+      action: 'Try finishing intense workouts earlier in the day when your schedule allows.',
     });
   }
 
@@ -836,11 +816,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'trigger-meal',
       severity: 'tip',
-      tag: 'Late Digestion',
-      title: 'Heavy late meal fragments light NREM',
+      tag: 'Late Meal',
+      title: 'Heavy late meal may make sleep less comfortable',
       reason:
-        'Late digestive heat and blood flow interfere with thermal cooling and deep slow-wave continuity (Tip #5).',
-      action: 'Finish dinner 2.5-3h before bed, keeping late snacks very light if studying late.',
+        'Eating a heavy meal shortly before lying down can cause discomfort and restless sleep.',
+      action: 'Prefer lighter evening snacks if eating close to bedtime.',
     });
   }
 
@@ -865,21 +845,21 @@ export function computeSleepEntryMetrics(
       suggestions.push({
         id: 'journal-memory-link',
         severity: 'tip',
-        tag: 'Study Retention',
-        title: 'First-night sleep locks in today’s DSA & CS work',
+        tag: 'Study & Sleep',
+        title: 'Short sleep after heavy study',
         reason:
-          'Journal shows technical study today—lab studies in Ch. 6-7 show hippocampal coding memory requires first-night spindles & REM to transfer safely.',
-        action: 'Wrap studying 30 min early tonight rather than trading sleep for one extra problem.',
+          'Short sleep impairs attention and memory, making it harder to retain and apply what you studied.',
+        action: 'Wrap up studying earlier tonight so you can get a full night of sleep.',
       });
     } else if (didDayExercise && !triggers.lateWorkout) {
       suggestions.push({
         id: 'journal-exercise-good',
         severity: 'good',
         tag: 'Habit Synergy',
-        title: 'Daytime exercise supports deeper NREM tonight',
+        title: 'Daytime exercise supports night sleep',
         reason:
-          'Your Journal logs physical training today without late-night overheating—building stronger adenosine pressure for tonight (Ch. 13).',
-        action: 'Hydrate well this afternoon and keep evening lights dim after 10:00 PM.',
+          'Regular daytime physical activity without a very late workout supports more restful sleep.',
+        action: 'Keep up daytime movement and dim lights as you wind down tonight.',
       });
     }
   }
@@ -891,8 +871,8 @@ export function computeSleepEntryMetrics(
       tag: `${formatTime12Hour(targetWakeStr!)} Target`,
       title: `On-target ${formatTime12Hour(entry.wakeAt)} morning wake-up`,
       reason:
-        'Waking close to your target wake time supports a steady circadian rhythm and consistent evening sleep drive.',
-      action: 'Get morning daylight soon after waking and keep your wake time steady tomorrow.',
+        'Waking close to your target time keeps your schedule steady, and morning light helps reinforce your body clock.',
+      action: 'Get morning light soon after waking and keep your wake time consistent tomorrow.',
     });
   }
 
@@ -900,11 +880,11 @@ export function computeSleepEntryMetrics(
     suggestions.push({
       id: 'optimal-alignment',
       severity: 'good',
-      tag: 'Walker Benchmark',
-      title: 'Strong NREM + REM alignment for today',
+      tag: 'Steady Night',
+      title: 'Solid sleep duration and schedule alignment',
       reason:
-        'Core night duration, timing, nap hygiene, and restored daytime energy align closely with Why We Sleep recovery principles.',
-      action: 'Keep bed & wake times within +/-20 min tomorrow—including holidays.',
+        'Sleep duration, regularity, habits, and daytime energy all look well balanced for this night.',
+      action: 'Keep a steady bed and wake window tomorrow as well.',
     });
   }
 
@@ -1274,7 +1254,7 @@ export function buildSleepMarkdownReport(
         lines.push(`- **Factors:** ${factorLabels.join(', ')}`);
       }
       if (m.suggestions[0]) {
-        lines.push(`- **Top Why We Sleep Advice:** [${m.suggestions[0].tag}] ${m.suggestions[0].title} — ${m.suggestions[0].action}`);
+        lines.push(`- **Top Guidance:** [${m.suggestions[0].tag}] ${m.suggestions[0].title} — ${m.suggestions[0].action}`);
       }
     }
   }
@@ -1349,7 +1329,8 @@ export function runSleepAnalyticsSanityChecks(): { passed: boolean; failures: st
         poorMetrics.scoreBreakdown.energyMax ===
         100 &&
       poorMetrics.suggestions.some((s) => s.id === 'post-3pm-nap') &&
-      poorMetrics.suggestions.some((s) => s.id === 'short-core-sleep'),
+      poorMetrics.suggestions.some((s) => s.id === 'short-core-sleep') &&
+      !poorMetrics.suggestions.some((s) => s.id === 'late-bedtime'),
     `Unexpected poor sleep scoring/suggestions: ${JSON.stringify(poorMetrics)}`
   );
 

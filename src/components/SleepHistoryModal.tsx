@@ -650,6 +650,9 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
                   </div>
                 )}
               </section>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+                General guidance, not medical advice. Ongoing trouble sleeping or heavy daytime sleepiness: see a doctor.
+              </p>
             </>
           )}
         </div>
