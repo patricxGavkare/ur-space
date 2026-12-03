@@ -69,14 +69,39 @@ import {
   buildNodesFromPlan,
   findOpenCanvasOrigin,
   getAbsolutePosition,
+  getCollapsedZoneHeight,
+  getDescendantIds,
   getNodeDimensions,
+  hasCollapsedAncestor,
+  reconcileZoneVisibility,
   sortZonesFirst,
 } from './utils/canvasLayout';
+
+const TRANSIENT_ZONE_CLASSES = new Set([
+  'zone-collapse-animate',
+  'zone-child-leaving',
+  'zone-child-entering',
+]);
+
+function stripTransientZoneClass(className?: string): string | undefined {
+  if (!className) return undefined;
+  const cleaned = className
+    .split(/\s+/)
+    .filter((cls) => cls && !TRANSIENT_ZONE_CLASSES.has(cls))
+    .join(' ');
+  return cleaned || undefined;
+}
+
+function withTransientZoneClass(className: string | undefined, cls: string): string {
+  const base = stripTransientZoneClass(className);
+  return base ? `${base} ${cls}` : cls;
+}
 
 function cloneSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
   return {
     nodes: nodes.map((n) => ({
       ...n,
+      className: stripTransientZoneClass(n.className),
       position: { ...n.position },
       style: n.style ? { ...n.style } : undefined,
       data: JSON.parse(JSON.stringify(n.data ?? {})),
@@ -94,7 +119,9 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onEditSketch;
     delete data.onToast;
     delete data.onAddSubZone;
-    return { ...n, data };
+    delete data.onToggleZoneCollapse;
+    const className = stripTransientZoneClass(n.className);
+    return { ...n, ...(className ? { className } : { className: undefined }), data };
   });
 }
 
@@ -195,7 +222,7 @@ function CanvasApp({
   );
 
   const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>(
-    sortZonesFirst(activeWorkspace.nodes)
+    reconcileZoneVisibility(sortZonesFirst(activeWorkspace.nodes))
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(activeWorkspace.edges);
   const { setCenter, fitView, setViewport, screenToFlowPosition } = useReactFlow();
@@ -215,6 +242,7 @@ function CanvasApp({
   const resizeSnapshotRef = useRef<CanvasSnapshot | null>(null);
   const editSnapshotTimerRef = useRef<number | null>(null);
   const pendingEditSnapshotRef = useRef<CanvasSnapshot | null>(null);
+  const collapseTimersRef = useRef<Map<string, number[]>>(new Map());
 
   const saveTimerRef = useRef<number | null>(null);
   const hasPendingSaveRef = useRef(false);
@@ -351,7 +379,7 @@ function CanvasApp({
       const previous = prevPast[prevPast.length - 1];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setFuture((prevFuture) => [currentSnap, ...prevFuture]);
-      setNodes(previous.nodes);
+      setNodes(reconcileZoneVisibility(sortZonesFirst(previous.nodes)));
       setEdges(previous.edges);
       return prevPast.slice(0, prevPast.length - 1);
     });
@@ -364,7 +392,7 @@ function CanvasApp({
       const next = prevFuture[0];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setPast((prevPast) => [...prevPast, currentSnap]);
-      setNodes(next.nodes);
+      setNodes(reconcileZoneVisibility(sortZonesFirst(next.nodes)));
       setEdges(next.edges);
       return prevFuture.slice(1);
     });
@@ -461,7 +489,7 @@ function CanvasApp({
           return n;
         });
 
-      return sortZonesFirst(next);
+      return reconcileZoneVisibility(sortZonesFirst(next));
     });
 
     setEdges((eds) => eds.filter((e) => e.source !== deletedId && e.target !== deletedId));
@@ -505,6 +533,153 @@ function CanvasApp({
     [pushSnapshot, setNodes]
   );
 
+  useEffect(() => {
+    const timersMap = collapseTimersRef.current;
+    return () => {
+      for (const timerIds of timersMap.values()) {
+        for (const tid of timerIds) {
+          window.clearTimeout(tid);
+        }
+      }
+      timersMap.clear();
+    };
+  }, []);
+
+  const clearZoneCollapseTimers = useCallback((zoneId: string) => {
+    const existing = collapseTimersRef.current.get(zoneId);
+    if (!existing) return;
+    for (const tid of existing) {
+      window.clearTimeout(tid);
+    }
+    collapseTimersRef.current.delete(zoneId);
+  }, []);
+
+  const handleToggleZoneCollapse = useCallback(
+    (zoneId: string) => {
+      flushPendingEditSnapshot();
+      const currentNodes = nodesRef.current;
+      const targetZone = currentNodes.find((n) => n.id === zoneId);
+      if (!targetZone || targetZone.type !== 'groupZone') return;
+
+      clearZoneCollapseTimers(zoneId);
+      pushSnapshot();
+
+      const targetData = (targetZone.data || {}) as Record<string, unknown>;
+      const isCurrentlyCollapsed = Boolean(targetData.collapsed);
+      const nextCollapsed = !isCurrentlyCollapsed;
+      const fontSize = Number(targetData.fontSize ?? 14);
+      const descendantIds = getDescendantIds(zoneId, currentNodes);
+      const zoneLabel = String(targetData.label || (targetZone.parentId ? 'Sub-zone' : 'Zone'));
+      const nowIso = new Date().toISOString();
+
+      if (nextCollapsed) {
+        const size = getNodeDimensions(targetZone);
+        const collapsedH = getCollapsedZoneHeight(fontSize);
+
+        setNodes((nds) =>
+          nds.map((n) => {
+            if (n.id === zoneId) {
+              return {
+                ...n,
+                className: withTransientZoneClass(n.className, 'zone-collapse-animate'),
+                style: { ...n.style, width: size.width, height: collapsedH },
+                data: {
+                  ...n.data,
+                  collapsed: true,
+                  expandedHeight: size.height,
+                  updatedAt: nowIso,
+                },
+              };
+            }
+            if (descendantIds.has(n.id) && !n.hidden) {
+              return {
+                ...n,
+                className: withTransientZoneClass(n.className, 'zone-child-leaving'),
+              };
+            }
+            return n;
+          })
+        );
+
+        const hideTimer = window.setTimeout(() => {
+          setNodes((nds) =>
+            reconcileZoneVisibility(nds).map((n) =>
+              descendantIds.has(n.id)
+                ? { ...n, className: stripTransientZoneClass(n.className) }
+                : n
+            )
+          );
+        }, 185);
+
+        const cleanupTimer = window.setTimeout(() => {
+          setNodes((nds) =>
+            nds.map((n) =>
+              n.id === zoneId ? { ...n, className: stripTransientZoneClass(n.className) } : n
+            )
+          );
+          collapseTimersRef.current.delete(zoneId);
+        }, 300);
+
+        collapseTimersRef.current.set(zoneId, [hideTimer, cleanupTimer]);
+        logActivity(`Collapsed "${zoneLabel}"`, zoneId);
+        return;
+      }
+
+      const fallbackH = targetZone.parentId ? 220 : 440;
+      const restoredH = Math.max(
+        150,
+        Math.round(Number(targetData.expandedHeight) || fallbackH)
+      );
+
+      setNodes((nds) => {
+        const updated = nds.map((n) => {
+          if (n.id === zoneId) {
+            return {
+              ...n,
+              className: withTransientZoneClass(n.className, 'zone-collapse-animate'),
+              style: { ...n.style, height: restoredH },
+              data: {
+                ...n.data,
+                collapsed: false,
+                updatedAt: nowIso,
+              },
+            };
+          }
+          return n;
+        });
+
+        const nextNodeMap = new Map(updated.map((n) => [n.id, n]));
+        return updated.map((n) => {
+          if (!descendantIds.has(n.id)) return n;
+          const shouldHide = hasCollapsedAncestor(n, nextNodeMap);
+          if (!shouldHide && n.hidden) {
+            return {
+              ...n,
+              hidden: false,
+              className: withTransientZoneClass(n.className, 'zone-child-entering'),
+            };
+          }
+          return Boolean(n.hidden) === shouldHide ? n : { ...n, hidden: shouldHide };
+        });
+      });
+
+      const cleanupTimer = window.setTimeout(() => {
+        setNodes((nds) =>
+          nds.map((n) =>
+            n.id === zoneId || descendantIds.has(n.id)
+              ? { ...n, className: stripTransientZoneClass(n.className) }
+              : n
+          )
+        );
+        collapseTimersRef.current.delete(zoneId);
+      }, 300);
+
+      collapseTimersRef.current.set(zoneId, [cleanupTimer]);
+      logActivity(`Revealed "${zoneLabel}"`, zoneId);
+    },
+    [clearZoneCollapseTimers, flushPendingEditSnapshot, logActivity, pushSnapshot, setNodes]
+  );
+
   const handleAddSubZone = useCallback(
     (parentZoneId: string) => {
       flushPendingEditSnapshot();
@@ -512,11 +687,21 @@ function CanvasApp({
       const parentZone = currentNodes.find((n) => n.id === parentZoneId);
       if (!parentZone) return;
 
+      const parentData = (parentZone.data || {}) as Record<string, unknown>;
+      const wasCollapsed = Boolean(parentData.collapsed);
+      const rawSize = getNodeDimensions(parentZone);
+      const parentFallbackH = parentZone.parentId ? 220 : 440;
+      const pSize = wasCollapsed
+        ? {
+            width: rawSize.width,
+            height: Math.max(150, Math.round(Number(parentData.expandedHeight) || parentFallbackH)),
+          }
+        : rawSize;
+
       const existingSubs = currentNodes.filter(
         (n) => n.parentId === parentZoneId && n.type === 'groupZone'
       );
-      const pSize = getNodeDimensions(parentZone);
-      const parentFont = Number((parentZone.data as Record<string, unknown>)?.fontSize ?? 14);
+      const parentFont = Number(parentData.fontSize ?? 14);
       const topInset = Math.max(66, Math.round(parentFont + 46));
 
       const subW = Math.max(240, Math.min(380, Math.round(pSize.width - 48)));
@@ -547,16 +732,15 @@ function CanvasApp({
       setNodes((nds) => {
         const expanded = nds.map((n) => {
           if (n.id !== parentZoneId) return n;
-          const size = getNodeDimensions(n);
-          const neededW = Math.max(size.width, subX + subW + 24);
-          const neededH = Math.max(size.height, subY + subH + 24);
-          if (neededW === size.width && neededH === size.height) return n;
+          const neededW = Math.max(pSize.width, subX + subW + 24);
+          const neededH = Math.max(pSize.height, subY + subH + 24);
           return {
             ...n,
+            data: wasCollapsed ? { ...n.data, collapsed: false } : n.data,
             style: { ...n.style, width: neededW, height: neededH },
           };
         });
-        return sortZonesFirst([...expanded, subZoneNode]);
+        return reconcileZoneVisibility(sortZonesFirst([...expanded, subZoneNode]));
       });
 
       logActivity('Added Sub-zone inside zone', newSubId);
@@ -621,6 +805,7 @@ function CanvasApp({
             onUpdate: handleUpdateNode,
             onActivity: logActivity,
             onAddSubZone: handleAddSubZone,
+            onToggleZoneCollapse: handleToggleZoneCollapse,
           }}
         />
       ),
@@ -661,7 +846,15 @@ function CanvasApp({
         />
       ),
     }),
-    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast, handleAddSubZone]
+    [
+      requestDeleteNode,
+      handleUpdateNode,
+      logActivity,
+      handleEditSketch,
+      showToast,
+      handleAddSubZone,
+      handleToggleZoneCollapse,
+    ]
   );
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
@@ -890,13 +1083,49 @@ function CanvasApp({
 
   const handleNavigateToNode = useCallback(
     (nodeId: string) => {
-      const nodeMap = new Map(nodesRef.current.map((n) => [n.id, n]));
+      const currentNodes = nodesRef.current;
+      const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
       const target = nodeMap.get(nodeId);
       if (!target) return;
-      const abs = getAbsolutePosition(target, nodeMap);
-      const size = getNodeDimensions(target);
+
+      // Auto-reveal any collapsed ancestor zones when jumping via Find
+      const collapsedAncestorIds = new Set<string>();
+      let cursorParent = target.parentId;
+      const visited = new Set<string>();
+      while (cursorParent && !visited.has(cursorParent)) {
+        visited.add(cursorParent);
+        const parentNode = nodeMap.get(cursorParent);
+        if (!parentNode) break;
+        if ((parentNode.data as Record<string, unknown> | undefined)?.collapsed) {
+          collapsedAncestorIds.add(parentNode.id);
+        }
+        cursorParent = parentNode.parentId;
+      }
+
+      let navNodes = currentNodes;
+      if (collapsedAncestorIds.size > 0) {
+        navNodes = reconcileZoneVisibility(
+          currentNodes.map((n) => {
+            if (!collapsedAncestorIds.has(n.id)) return n;
+            const d = (n.data || {}) as Record<string, unknown>;
+            const fallbackH = n.parentId ? 220 : 440;
+            const restoredH = Math.max(150, Math.round(Number(d.expandedHeight) || fallbackH));
+            return {
+              ...n,
+              style: { ...n.style, height: restoredH },
+              data: { ...n.data, collapsed: false },
+            };
+          })
+        );
+        setNodes(navNodes);
+      }
+
+      const updatedMap = new Map(navNodes.map((n) => [n.id, n]));
+      const resolvedTarget = updatedMap.get(nodeId) ?? target;
+      const abs = getAbsolutePosition(resolvedTarget, updatedMap);
+      const size = getNodeDimensions(resolvedTarget);
       const zoom =
-        target.type === 'groupZone'
+        resolvedTarget.type === 'groupZone'
           ? Math.min(1, Math.max(0.45, 760 / Math.max(size.width, size.height)))
           : 1.05;
       setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
@@ -904,7 +1133,7 @@ function CanvasApp({
         duration: 650,
       });
     },
-    [setCenter]
+    [setCenter, setNodes]
   );
 
   const handleMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
@@ -936,7 +1165,7 @@ function CanvasApp({
 
       const nextStore = { ...synced, activeWorkspaceId: workspaceId };
       setStore(nextStore);
-      setNodes(sortZonesFirst(target.nodes));
+      setNodes(reconcileZoneVisibility(sortZonesFirst(target.nodes)));
       setEdges(target.edges);
       setPast([]);
       setFuture([]);
@@ -1004,7 +1233,7 @@ function CanvasApp({
       });
 
       if (synced.activeWorkspaceId === id) {
-        setNodes(nextActive.nodes);
+        setNodes(reconcileZoneVisibility(sortZonesFirst(nextActive.nodes)));
         setEdges(nextActive.edges);
         setPast([]);
         setFuture([]);
@@ -1093,7 +1322,7 @@ function CanvasApp({
                 (w) => w.id === validated.workspaces.activeWorkspaceId
               ) || validated.workspaces.workspaces[0];
 
-            setNodes(sortZonesFirst(nextActive.nodes));
+            setNodes(reconcileZoneVisibility(sortZonesFirst(nextActive.nodes)));
             setEdges(nextActive.edges);
             setPast([]);
             setFuture([]);
