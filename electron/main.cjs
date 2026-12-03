@@ -2,12 +2,9 @@ const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage } =
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
 
 let mainWindow = null;
-let tempWriteCounter = 0;
-
-const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
-const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 function getUserDataPaths() {
   const userData = app.getPath('userData');
@@ -16,216 +13,6 @@ function getUserDataPaths() {
     secretsFile: path.join(userData, 'secrets.json'),
     thumbsDir: path.join(userData, 'thumbs'),
   };
-}
-
-async function renameWithRetry(tmpPath, targetPath) {
-  const delays = [25, 50, 100];
-  for (let attempt = 0; attempt <= delays.length; attempt++) {
-    try {
-      await fs.promises.rename(tmpPath, targetPath);
-      return;
-    } catch (err) {
-      if (!err || !RETRYABLE_RENAME_CODES.has(err.code) || attempt === delays.length) {
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
-    }
-  }
-}
-
-async function atomicWriteFile(targetPath, content) {
-  const dir = path.dirname(targetPath);
-  await fs.promises.mkdir(dir, { recursive: true });
-  const tmpPath = `${targetPath}.${process.pid}.${++tempWriteCounter}.tmp`;
-  try {
-    await fs.promises.writeFile(tmpPath, content, 'utf8');
-    await renameWithRetry(tmpPath, targetPath);
-  } catch (err) {
-    try {
-      await fs.promises.unlink(tmpPath);
-    } catch {
-      // Ignore cleanup error
-    }
-    throw err;
-  }
-}
-
-/**
- * Registers `<channelPrefix>:load`, `<channelPrefix>:save`, and `<channelPrefix>:save-sync`
- * with atomic writes, 3 rolling 10-minute backups, write-sequence ordering, and corrupted-file recovery.
- */
-function registerJsonFileStore({ channelPrefix, filePrefix, isValid }) {
-  let saveQueue = Promise.resolve();
-  let lastBackupTime = 0;
-  let hasLoaded = false;
-  let latestWriteSeq = 0;
-
-  const getStorePaths = () => {
-    const userData = app.getPath('userData');
-    return {
-      userData,
-      mainFile: path.join(userData, `${filePrefix}.json`),
-      backupFile: (index) => path.join(userData, `${filePrefix}.bak${index}.json`),
-    };
-  };
-
-  const rotateBackupsIfDue = async (storePaths) => {
-    try {
-      await fs.promises.access(storePaths.mainFile, fs.constants.F_OK);
-    } catch {
-      return;
-    }
-
-    if (lastBackupTime === 0) {
-      try {
-        const stat = await fs.promises.stat(storePaths.backupFile(1));
-        lastBackupTime = stat.mtimeMs;
-      } catch {
-        lastBackupTime = 0;
-      }
-    }
-
-    const now = Date.now();
-    if (now - lastBackupTime < BACKUP_INTERVAL_MS) {
-      return;
-    }
-
-    const bak1 = storePaths.backupFile(1);
-    const bak2 = storePaths.backupFile(2);
-    const bak3 = storePaths.backupFile(3);
-
-    try {
-      await fs.promises.access(bak2, fs.constants.F_OK);
-      await fs.promises.copyFile(bak2, bak3);
-    } catch {
-      // bak2 does not exist yet
-    }
-
-    try {
-      await fs.promises.access(bak1, fs.constants.F_OK);
-      await fs.promises.copyFile(bak1, bak2);
-    } catch {
-      // bak1 does not exist yet
-    }
-
-    await fs.promises.copyFile(storePaths.mainFile, bak1);
-    lastBackupTime = now;
-  };
-
-  const rotateBackupsSyncIfDue = (storePaths) => {
-    if (!fs.existsSync(storePaths.mainFile)) return;
-    const bak1 = storePaths.backupFile(1);
-    const bak2 = storePaths.backupFile(2);
-    const bak3 = storePaths.backupFile(3);
-
-    if (lastBackupTime === 0 && fs.existsSync(bak1)) {
-      try {
-        lastBackupTime = fs.statSync(bak1).mtimeMs;
-      } catch {
-        lastBackupTime = 0;
-      }
-    }
-
-    const now = Date.now();
-    if (now - lastBackupTime < BACKUP_INTERVAL_MS) return;
-
-    if (fs.existsSync(bak2)) fs.copyFileSync(bak2, bak3);
-    if (fs.existsSync(bak1)) fs.copyFileSync(bak1, bak2);
-    fs.copyFileSync(storePaths.mainFile, bak1);
-    lastBackupTime = now;
-  };
-
-  ipcMain.handle(`${channelPrefix}:load`, async () => {
-    const storePaths = getStorePaths();
-    try {
-      const raw = await fs.promises.readFile(storePaths.mainFile, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (!isValid(parsed)) {
-        throw new Error(`Invalid ${filePrefix} store structure`);
-      }
-      hasLoaded = true;
-      return parsed;
-    } catch (err) {
-      if (err && err.code === 'ENOENT') {
-        hasLoaded = true;
-        return null;
-      }
-
-      for (const idx of [1, 2, 3]) {
-        const bakPath = storePaths.backupFile(idx);
-        try {
-          const bakRaw = await fs.promises.readFile(bakPath, 'utf8');
-          const bakParsed = JSON.parse(bakRaw);
-          if (isValid(bakParsed)) {
-            hasLoaded = true;
-            return {
-              ...bakParsed,
-              recoveredFrom: `${filePrefix}.bak${idx}.json`,
-            };
-          }
-        } catch {
-          // Try next backup
-        }
-      }
-
-      hasLoaded = false;
-      return { error: true, filePath: storePaths.mainFile };
-    }
-  });
-
-  ipcMain.handle(`${channelPrefix}:save`, async (_event, payload) => {
-    if (!hasLoaded) {
-      return false;
-    }
-    const storePaths = getStorePaths();
-    const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-    const writeSeq = ++latestWriteSeq;
-    let writeSucceeded = true;
-
-    saveQueue = saveQueue
-      .catch(() => undefined)
-      .then(async () => {
-        if (writeSeq !== latestWriteSeq) {
-          return;
-        }
-        try {
-          await rotateBackupsIfDue(storePaths);
-          await atomicWriteFile(storePaths.mainFile, serialized);
-        } catch (err) {
-          console.error(`[UR_SPACE] Failed to save ${filePrefix}:`, err);
-          writeSucceeded = false;
-        }
-      });
-
-    await saveQueue;
-    return writeSucceeded;
-  });
-
-  ipcMain.on(`${channelPrefix}:save-sync`, (event, payload) => {
-    if (!hasLoaded) {
-      event.returnValue = false;
-      return;
-    }
-    const storePaths = getStorePaths();
-    ++latestWriteSeq;
-    const tmpPath = `${storePaths.mainFile}.${process.pid}.${++tempWriteCounter}.tmp`;
-    try {
-      const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-      fs.mkdirSync(storePaths.userData, { recursive: true });
-      rotateBackupsSyncIfDue(storePaths);
-      fs.writeFileSync(tmpPath, serialized, 'utf8');
-      fs.renameSync(tmpPath, storePaths.mainFile);
-      event.returnValue = true;
-    } catch (err) {
-      console.error(`[UR_SPACE] Failed sync save for ${filePrefix}:`, err);
-      try {
-        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-      } catch {
-        // Ignore cleanup failure
-      }
-      event.returnValue = false;
-    }
-  });
 }
 
 function createWindow() {
@@ -349,18 +136,24 @@ function isValidSleepStoreObject(parsed) {
 
 // 4. File-based Workspace, Journal & Sleep Stores
 registerJsonFileStore({
+  ipcMain,
+  getUserDataDir: () => app.getPath('userData'),
   channelPrefix: 'store',
   filePrefix: 'workspaces',
   isValid: isValidWorkspaceStoreObject,
 });
 
 registerJsonFileStore({
+  ipcMain,
+  getUserDataDir: () => app.getPath('userData'),
   channelPrefix: 'journal',
   filePrefix: 'journal',
   isValid: isValidJournalStoreObject,
 });
 
 registerJsonFileStore({
+  ipcMain,
+  getUserDataDir: () => app.getPath('userData'),
   channelPrefix: 'sleep',
   filePrefix: 'sleep',
   isValid: isValidSleepStoreObject,
