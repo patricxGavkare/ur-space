@@ -354,6 +354,12 @@ export function parseImportedWorkspaceStore(jsonText: string): WorkspaceStore {
     name: w.name || `Imported Space ${idx + 1}`,
     nodes: Array.isArray(w.nodes) ? w.nodes : [],
     edges: Array.isArray(w.edges) ? w.edges : [],
+    ...(w.viewport &&
+    typeof w.viewport.x === 'number' &&
+    typeof w.viewport.y === 'number' &&
+    typeof w.viewport.zoom === 'number'
+      ? { viewport: { x: w.viewport.x, y: w.viewport.y, zoom: w.viewport.zoom } }
+      : {}),
     activityLogs: Array.isArray(w.activityLogs) ? w.activityLogs : [],
     createdAt: w.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),

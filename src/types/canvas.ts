@@ -185,6 +185,7 @@ export interface ElectronBridge {
   fileThumbnail?: (filePath: string, size?: number) => Promise<string | null>;
   fileReadImage?: (filePath: string) => Promise<string | null>;
   openLogsFolder?: () => Promise<{ success: boolean; logsDir?: string; error?: string }>;
+  backupAllNow?: () => Promise<{ ok: boolean; backups: string[] }>;
   isDesktop?: boolean;
 }
 

@@ -305,16 +305,18 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 onClick={onExportBackup}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition"
+                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition whitespace-nowrap"
+                title="Export ALL data (workspaces + viewports, journal, sleep, habits)"
               >
-                <Download className="w-3 h-3" /> Export JSON
+                <Download className="w-3 h-3 shrink-0" /> Export ALL
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition"
+                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition whitespace-nowrap"
+                title="Validate, safety-backup current data, and restore ALL data"
               >
-                <Upload className="w-3 h-3" /> Import JSON
+                <Upload className="w-3 h-3 shrink-0" /> Import ALL
               </button>
               <input
                 ref={fileInputRef}

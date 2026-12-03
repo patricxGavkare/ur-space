@@ -283,6 +283,12 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, [reloadTick]);
 
   useEffect(() => {
+    const handleImported = () => setReloadTick((t) => t + 1);
+    window.addEventListener('ur-space:stores-imported', handleImported);
+    return () => window.removeEventListener('ur-space:stores-imported', handleImported);
+  }, []);
+
+  useEffect(() => {
     if (!isSubmitConfirmOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

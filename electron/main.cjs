@@ -188,6 +188,15 @@ ipcMain.handle('app:open-logs-folder', async () => {
   return { success: true, logsDir };
 });
 
+ipcMain.handle('app:backup-all-now', () => {
+  const backups = [];
+  for (const handle of storeHandles) {
+    const name = handle.takeBackupNowSync('pre-import');
+    if (name) backups.push(name);
+  }
+  return { ok: true, backups };
+});
+
 // 5. Encrypted Secret Store via Electron safeStorage
 ipcMain.handle('secret:set', async (_event, name, value) => {
   if (!name || typeof name !== 'string') return false;

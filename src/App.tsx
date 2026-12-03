@@ -42,18 +42,27 @@ import type {
 import {
   acceptWorkspaceRecoveryAsync,
   createWorkspace,
-  exportWorkspaceStoreJson,
   getElectronBridge,
   loadThemePreference,
   loadWorkspaceStoreAsync,
-  parseImportedWorkspaceStore,
   saveThemePreference,
   saveWorkspaceStoreAsync,
   saveWorkspaceStoreDetailedAsync,
   saveWorkspaceStoreSync,
 } from './services/storage';
-import { flushJournalSaveSync } from './services/journalStorage';
-import { flushSleepSaveSync } from './services/sleepStorage';
+import {
+  acceptJournalRecoveryAsync,
+  flushJournalSaveSync,
+  loadJournalStoreAsync,
+  saveJournalStoreDetailedAsync,
+} from './services/journalStorage';
+import {
+  acceptSleepRecoveryAsync,
+  flushSleepSaveSync,
+  loadSleepStoreAsync,
+  saveSleepStoreDetailedAsync,
+} from './services/sleepStorage';
+import { exportAllDataJson, parseAndValidateFullBackup } from './services/fullBackup';
 import { generateWorkspacePlan } from './services/gemini';
 import {
   applyZoneContainment,
@@ -168,6 +177,7 @@ function CanvasApp({
     recoveredFrom ? { file: recoveredFrom, date: recoveredDate } : null
   );
   const [diskConflict, setDiskConflict] = useState(false);
+  const [importSummary, setImportSummary] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'recovered'>(() =>
     recoveredFrom ? 'recovered' : 'saved'
   );
@@ -1006,47 +1016,125 @@ function CanvasApp({
   );
 
   const handleExportBackup = useCallback(() => {
-    const synced = mergeActiveCanvasIntoStore(
-      storeRef.current,
-      nodesRef.current,
-      edgesRef.current
-    );
-    const json = exportWorkspaceStoreJson(synced);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `ur-space-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    showToast('Exported workspace backup (.json)');
+    void (async () => {
+      const synced = mergeActiveCanvasIntoStore(
+        storeRef.current,
+        nodesRef.current,
+        edgesRef.current
+      );
+      const [journalRes, sleepRes] = await Promise.all([
+        loadJournalStoreAsync(),
+        loadSleepStoreAsync(),
+      ]);
+      const journalStore = 'store' in journalRes ? journalRes.store : null;
+      const sleepStore = 'store' in sleepRes ? sleepRes.store : null;
+
+      const json = exportAllDataJson(synced, journalStore, sleepStore);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `ur-space-all-data-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported ALL data (workspaces, journal, sleep, habits)');
+    })();
   }, [showToast]);
 
   const handleImportBackup = useCallback(
     (file: File) => {
       const reader = new FileReader();
       reader.onload = () => {
-        try {
-          const imported = parseImportedWorkspaceStore(String(reader.result || ''));
-          void saveWorkspaceStoreAsync(imported);
-          setStore(imported);
-          const nextActive =
-            imported.workspaces.find((w) => w.id === imported.activeWorkspaceId) ||
-            imported.workspaces[0];
-          setNodes(nextActive.nodes);
-          setEdges(nextActive.edges);
-          setPast([]);
-          setFuture([]);
-          showToast(`Imported ${imported.workspaces.length} workspace(s)`);
-          window.setTimeout(() => fitView({ duration: 400, padding: 0.15 }), 60);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Invalid backup file';
-          showToast(msg);
-        }
+        void (async () => {
+          try {
+            // 1. Strictly validate every part before making any changes
+            const validated = parseAndValidateFullBackup(String(reader.result || ''));
+
+            // 2. Make safety backups of current files before overwriting
+            const bridge = getElectronBridge();
+            const safetyRes = bridge?.backupAllNow ? await bridge.backupAllNow() : null;
+
+            // 3. Ensure stores can accept writes & restore all sections cleanly
+            await acceptWorkspaceRecoveryAsync();
+            const wsSave = await saveWorkspaceStoreDetailedAsync(validated.workspaces, {
+              force: true,
+            });
+            if (!wsSave.ok) {
+              throw new Error('Failed to write restored workspaces to disk.');
+            }
+
+            if (validated.journal) {
+              await loadJournalStoreAsync();
+              await acceptJournalRecoveryAsync(validated.journal);
+              const jSave = await saveJournalStoreDetailedAsync(validated.journal, { force: true });
+              if (!jSave.ok) {
+                throw new Error('Failed to write restored journal store to disk.');
+              }
+            }
+
+            if (validated.sleep) {
+              await loadSleepStoreAsync();
+              await acceptSleepRecoveryAsync(validated.sleep);
+              const sSave = await saveSleepStoreDetailedAsync(validated.sleep, { force: true });
+              if (!sSave.ok) {
+                throw new Error('Failed to write restored sleep store to disk.');
+              }
+            }
+
+            // 4. Update React canvas state and preserve active workspace viewport
+            recoveredInfoRef.current = null;
+            diskConflictRef.current = false;
+            setRecoveredInfo(null);
+            setDiskConflict(false);
+            setSaveStatus('saved');
+
+            setStore(validated.workspaces);
+            const nextActive =
+              validated.workspaces.workspaces.find(
+                (w) => w.id === validated.workspaces.activeWorkspaceId
+              ) || validated.workspaces.workspaces[0];
+
+            setNodes(sortZonesFirst(nextActive.nodes));
+            setEdges(nextActive.edges);
+            setPast([]);
+            setFuture([]);
+
+            window.dispatchEvent(new Event('ur-space:stores-imported'));
+
+            window.setTimeout(() => {
+              if (nextActive.viewport) {
+                setViewport(nextActive.viewport, { duration: 400 });
+              } else {
+                fitView({ duration: 400, padding: 0.15 });
+              }
+            }, 60);
+
+            const s = validated.summary;
+            const safetyNote =
+              safetyRes && safetyRes.backups.length > 0
+                ? `Safety backup saved (${safetyRes.backups.length} file${
+                    safetyRes.backups.length === 1 ? '' : 's'
+                  }). `
+                : '';
+            const details = [
+              `${s.workspaceCount} workspace(s) / ${s.nodeCount} card(s)`,
+              `${s.preservedViewports} saved viewport(s)`,
+              validated.journal ? `${s.journalEntryCount} journal entry/entries` : 'journal unchanged',
+              validated.sleep ? `${s.sleepEntryCount} sleep log(s)` : 'sleep unchanged',
+              `${s.habitTrackerCount} habit tracker(s) (${s.totalHabits} habit(s))`,
+            ].join(' · ');
+
+            setImportSummary(`${safetyNote}Restored: ${details}.`);
+            showToast('Full backup restored cleanly.');
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Invalid backup file';
+            showToast(msg);
+          }
+        })();
       };
       reader.readAsText(file);
     },
-    [setNodes, setEdges, showToast, fitView]
+    [setNodes, setEdges, showToast, fitView, setViewport]
   );
 
   const isExternalFileDrag = (dataTransfer: DataTransfer | null | undefined): boolean => {
@@ -1373,6 +1461,19 @@ function CanvasApp({
             className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition shadow"
           >
             Continue with recovered data
+          </button>
+        </div>
+      )}
+
+      {importSummary && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92%] rounded-2xl border-2 border-emerald-400/70 bg-emerald-50/95 dark:bg-emerald-950/95 text-emerald-900 dark:text-emerald-100 shadow-2xl px-4 py-2.5 flex items-center justify-between gap-3 backdrop-blur-md">
+          <span className="text-xs font-semibold leading-snug">{importSummary}</span>
+          <button
+            type="button"
+            onClick={() => setImportSummary(null)}
+            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shrink-0 transition"
+          >
+            OK
           </button>
         </div>
       )}

@@ -229,6 +229,12 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     };
   }, [reloadTick]);
 
+  useEffect(() => {
+    const handleImported = () => setReloadTick((t) => t + 1);
+    window.addEventListener('ur-space:stores-imported', handleImported);
+    return () => window.removeEventListener('ur-space:stores-imported', handleImported);
+  }, []);
+
   const savedEntry = journalStore?.entries[selectedDate];
   const isLocked = Boolean(savedEntry?.locked);
   const activeDraft: JournalDraft = isLocked

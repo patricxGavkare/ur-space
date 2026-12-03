@@ -1,0 +1,215 @@
+import type { HabitItem, Workspace, WorkspaceStore } from '../types/canvas';
+import type { JournalStore } from '../types/journal';
+import type { SleepStore } from '../types/sleep';
+
+export interface ExportedHabitTrackerEntry {
+  workspaceId: string;
+  workspaceName: string;
+  nodeId: string;
+  title: string;
+  habits: HabitItem[];
+  showHeatmap?: boolean;
+}
+
+export interface FullBackupPayload {
+  app: 'UR_SPACE';
+  version: number;
+  exportedAt: string;
+  workspaces: WorkspaceStore;
+  journal: JournalStore | null;
+  sleep: SleepStore | null;
+  habitData: ExportedHabitTrackerEntry[];
+}
+
+export interface FullBackupRestoreSummary {
+  workspaceCount: number;
+  nodeCount: number;
+  preservedViewports: number;
+  journalEntryCount: number;
+  sleepEntryCount: number;
+  habitTrackerCount: number;
+  totalHabits: number;
+}
+
+export interface ValidatedFullBackup {
+  workspaces: WorkspaceStore;
+  journal: JournalStore | null;
+  sleep: SleepStore | null;
+  summary: FullBackupRestoreSummary;
+}
+
+function isRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
+}
+
+function normalizeViewport(raw: unknown): Workspace['viewport'] | undefined {
+  if (!isRecord(raw)) return undefined;
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  const zoom = Number(raw.zoom);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom) || zoom <= 0) {
+    return undefined;
+  }
+  return { x, y, zoom };
+}
+
+export function extractHabitDataFromWorkspaces(store: WorkspaceStore): ExportedHabitTrackerEntry[] {
+  const result: ExportedHabitTrackerEntry[] = [];
+  for (const ws of store.workspaces) {
+    for (const node of ws.nodes) {
+      if (node.type !== 'habit') continue;
+      const d = (node.data || {}) as Record<string, unknown>;
+      const habits = Array.isArray(d.habits) ? (d.habits as HabitItem[]) : [];
+      result.push({
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        nodeId: node.id,
+        title: typeof d.title === 'string' ? d.title : 'Habit Tracker',
+        habits,
+        ...(typeof d.showHeatmap === 'boolean' ? { showHeatmap: d.showHeatmap } : {}),
+      });
+    }
+  }
+  return result;
+}
+
+export function exportAllDataJson(
+  workspaceStore: WorkspaceStore,
+  journalStore: JournalStore | null,
+  sleepStore: SleepStore | null
+): string {
+  const payload: FullBackupPayload = {
+    app: 'UR_SPACE',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    workspaces: workspaceStore,
+    journal: journalStore,
+    sleep: sleepStore,
+    habitData: extractHabitDataFromWorkspaces(workspaceStore),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+function validateWorkspaceStore(raw: unknown): WorkspaceStore {
+  if (!isRecord(raw) || !Array.isArray(raw.workspaces) || raw.workspaces.length === 0) {
+    throw new Error('Invalid backup: missing valid workspaces list.');
+  }
+
+  const normalizedWorkspaces: Workspace[] = raw.workspaces.map((item, idx) => {
+    if (!isRecord(item) || !Array.isArray(item.nodes) || !Array.isArray(item.edges)) {
+      throw new Error(`Invalid backup: workspace #${idx + 1} is malformed.`);
+    }
+    const viewport = normalizeViewport(item.viewport);
+    return {
+      id: typeof item.id === 'string' && item.id ? item.id : `ws-imported-${Date.now()}-${idx}`,
+      name: typeof item.name === 'string' && item.name ? item.name : `Imported Space ${idx + 1}`,
+      nodes: item.nodes as Workspace['nodes'],
+      edges: item.edges as Workspace['edges'],
+      ...(viewport ? { viewport } : {}),
+      activityLogs: Array.isArray(item.activityLogs)
+        ? (item.activityLogs as Workspace['activityLogs'])
+        : [],
+      createdAt:
+        typeof item.createdAt === 'string' && item.createdAt
+          ? item.createdAt
+          : new Date().toISOString(),
+      updatedAt:
+        typeof item.updatedAt === 'string' && item.updatedAt
+          ? item.updatedAt
+          : new Date().toISOString(),
+    };
+  });
+
+  const activeWorkspaceId =
+    typeof raw.activeWorkspaceId === 'string' &&
+    normalizedWorkspaces.some((w) => w.id === raw.activeWorkspaceId)
+      ? raw.activeWorkspaceId
+      : normalizedWorkspaces[0].id;
+
+  return {
+    activeWorkspaceId,
+    workspaces: normalizedWorkspaces,
+  };
+}
+
+function validateJournalStore(raw: unknown): JournalStore {
+  if (!isRecord(raw) || !isRecord(raw.config) || !isRecord(raw.entries)) {
+    throw new Error('Invalid backup: journal section is malformed.');
+  }
+  if (
+    !Array.isArray(raw.config.questions) ||
+    !Array.isArray(raw.config.habits) ||
+    !Array.isArray(raw.config.pillars)
+  ) {
+    throw new Error('Invalid backup: journal config arrays are missing.');
+  }
+  return raw as unknown as JournalStore;
+}
+
+function validateSleepStore(raw: unknown): SleepStore {
+  if (!isRecord(raw) || !isRecord(raw.config) || !isRecord(raw.entries)) {
+    throw new Error('Invalid backup: sleep section is malformed.');
+  }
+  if (typeof raw.config.goalMinutes !== 'number' || raw.config.goalMinutes <= 0) {
+    throw new Error('Invalid backup: sleep config.goalMinutes is invalid.');
+  }
+  return raw as unknown as SleepStore;
+}
+
+export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBackup {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('Invalid JSON file: could not parse backup.');
+  }
+
+  if (!isRecord(parsed)) {
+    throw new Error('Invalid backup file: root must be a JSON object.');
+  }
+
+  // Support v3 full backup (`workspaces` key) and legacy v2 workspace-only backup (`store` or `workspaces` key)
+  const rawWorkspaces = parsed.workspaces ?? parsed.store ?? parsed;
+  const workspaces = validateWorkspaceStore(rawWorkspaces);
+
+  let journal: JournalStore | null = null;
+  if (parsed.journal !== undefined && parsed.journal !== null) {
+    journal = validateJournalStore(parsed.journal);
+  }
+
+  let sleep: SleepStore | null = null;
+  if (parsed.sleep !== undefined && parsed.sleep !== null) {
+    sleep = validateSleepStore(parsed.sleep);
+  }
+
+  if (parsed.habitData !== undefined && parsed.habitData !== null) {
+    if (!Array.isArray(parsed.habitData)) {
+      throw new Error('Invalid backup: habitData must be an array.');
+    }
+    for (const item of parsed.habitData) {
+      if (!isRecord(item) || !Array.isArray(item.habits)) {
+        throw new Error('Invalid backup: an entry in habitData is malformed.');
+      }
+    }
+  }
+
+  const extractedHabits = extractHabitDataFromWorkspaces(workspaces);
+  const totalNodes = workspaces.workspaces.reduce((acc, w) => acc + w.nodes.length, 0);
+  const preservedViewports = workspaces.workspaces.filter((w) => Boolean(w.viewport)).length;
+  const totalHabits = extractedHabits.reduce((acc, t) => acc + t.habits.length, 0);
+
+  return {
+    workspaces,
+    journal,
+    sleep,
+    summary: {
+      workspaceCount: workspaces.workspaces.length,
+      nodeCount: totalNodes,
+      preservedViewports,
+      journalEntryCount: journal ? Object.keys(journal.entries).length : 0,
+      sleepEntryCount: sleep ? Object.keys(sleep.entries).length : 0,
+      habitTrackerCount: extractedHabits.length,
+      totalHabits,
+    },
+  };
+}
