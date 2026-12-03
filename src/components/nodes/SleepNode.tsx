@@ -6,6 +6,7 @@ import {
   BedDouble,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   HelpCircle,
@@ -214,6 +215,104 @@ function isSleepDraftDirty(
   );
 }
 
+interface Time12HourInputProps {
+  value: string;
+  disabled?: boolean;
+  ariaLabel: string;
+  onChange: (next24h: string) => void;
+}
+
+const TWELVE_HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const SIXTY_MINUTES = Array.from({ length: 60 }, (_, i) => i);
+
+function to12HourParts(hhmm: string): { hour12: number; minute: number; period: 'AM' | 'PM' } {
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  const h24 = match ? Math.max(0, Math.min(23, Number(match[1]))) : 13;
+  const minute = match ? Math.max(0, Math.min(59, Number(match[2]))) : 0;
+  const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+  const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { hour12, minute, period };
+}
+
+function to24HourString(hour12: number, minute: number, period: 'AM' | 'PM'): string {
+  const base12 = hour12 % 12;
+  const h24 = period === 'PM' ? base12 + 12 : base12;
+  return `${String(h24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+const Time12HourInput: React.FC<Time12HourInputProps> = ({
+  value,
+  disabled,
+  ariaLabel,
+  onChange,
+}) => {
+  const parts = to12HourParts(value || '13:00');
+  const isBlank = !isValidSleepTimeString(value);
+
+  return (
+    <div
+      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold ${
+        disabled ? 'opacity-45' : ''
+      }`}
+    >
+      <select
+        aria-label={`${ariaLabel} hour`}
+        disabled={disabled}
+        value={isBlank ? '' : parts.hour12}
+        onChange={(e) => {
+          const nextH = Number(e.target.value);
+          if (!Number.isFinite(nextH)) return;
+          onChange(to24HourString(nextH, isBlank ? 0 : parts.minute, isBlank ? 'PM' : parts.period));
+        }}
+        className="bg-transparent outline-none cursor-pointer text-slate-800 dark:text-slate-100"
+      >
+        {isBlank && <option value="">--</option>}
+        {TWELVE_HOURS.map((h) => (
+          <option key={h} value={h} className="bg-white dark:bg-slate-900">
+            {String(h).padStart(2, '0')}
+          </option>
+        ))}
+      </select>
+      <span className="text-slate-400">:</span>
+      <select
+        aria-label={`${ariaLabel} minute`}
+        disabled={disabled}
+        value={isBlank ? '' : parts.minute}
+        onChange={(e) => {
+          const nextM = Number(e.target.value);
+          if (!Number.isFinite(nextM)) return;
+          onChange(to24HourString(isBlank ? 1 : parts.hour12, nextM, isBlank ? 'PM' : parts.period));
+        }}
+        className="bg-transparent outline-none cursor-pointer text-slate-800 dark:text-slate-100"
+      >
+        {isBlank && <option value="">--</option>}
+        {SIXTY_MINUTES.map((m) => (
+          <option key={m} value={m} className="bg-white dark:bg-slate-900">
+            {String(m).padStart(2, '0')}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={`${ariaLabel} AM/PM`}
+        onClick={() =>
+          onChange(
+            to24HourString(
+              isBlank ? 1 : parts.hour12,
+              isBlank ? 0 : parts.minute,
+              parts.period === 'AM' ? 'PM' : 'AM'
+            )
+          )
+        }
+        className="ml-0.5 px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-violet-600 dark:text-violet-300 hover:border-violet-400 disabled:cursor-not-allowed"
+      >
+        {isBlank ? 'PM' : parts.period}
+      </button>
+    </div>
+  );
+};
+
 export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as SleepPropsData;
   const [sleepStore, setSleepStore] = useState<SleepStore | null>(null);
@@ -231,6 +330,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [pendingConflictStore, setPendingConflictStore] = useState<SleepStore | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [isScoreInfoOpen, setIsScoreInfoOpen] = useState(false);
+  const [expandedInsightIds, setExpandedInsightIds] = useState<Record<string, boolean>>({});
+  const [showAllInsights, setShowAllInsights] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const onToastRef = useRef(nodeData.onToast);
 
@@ -497,7 +598,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
-      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[720px] min-w-[720px] max-w-[720px] h-[540px] min-h-[540px] max-h-[540px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[680px] min-w-[680px] max-w-[680px] h-[560px] min-h-[560px] max-h-[560px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-violet-500 ring-2 ring-violet-500/80 shadow-2xl'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-violet-400'
@@ -781,58 +882,58 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   />
                 </div>
 
-                {/* Nap */}
-                <div className="nodrag flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0">
-                    Nap
-                  </span>
-                  <div className="flex items-center gap-1 min-w-0">
-                    <input
-                      type="time"
+                {/* Nap (12-hour AM/PM controls, spacious 2-row layout) */}
+                <div className="nodrag flex flex-col gap-1 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      Nap
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={activeDraft.napEnabled}
+                      aria-label="Toggle afternoon nap"
+                      disabled={isLocked}
+                      onClick={() =>
+                        updateCurrentDraft((prev) => ({
+                          ...prev,
+                          napEnabled: !prev.napEnabled,
+                          napStart:
+                            !prev.napEnabled && !prev.napStart
+                              ? fallbackConfig.defaultNapStart || '13:00'
+                              : prev.napStart,
+                          napEnd:
+                            !prev.napEnabled && !prev.napEnd
+                              ? fallbackConfig.defaultNapEnd || '13:45'
+                              : prev.napEnd,
+                        }))
+                      }
+                      className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
+                        activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <Time12HourInput
+                      ariaLabel="Nap start"
                       value={activeDraft.napStart}
                       disabled={isLocked || !activeDraft.napEnabled}
-                      onChange={(e) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napStart: e.target.value }))
+                      onChange={(next24h) =>
+                        updateCurrentDraft((prev) => ({ ...prev, napStart: next24h }))
                       }
-                      className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
                     />
-                    <span className="text-[11px] text-slate-400">–</span>
-                    <input
-                      type="time"
+                    <span className="text-[11px] font-semibold text-slate-400">→</span>
+                    <Time12HourInput
+                      ariaLabel="Nap end"
                       value={activeDraft.napEnd}
                       disabled={isLocked || !activeDraft.napEnabled}
-                      onChange={(e) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napEnd: e.target.value }))
+                      onChange={(next24h) =>
+                        updateCurrentDraft((prev) => ({ ...prev, napEnd: next24h }))
                       }
-                      className="w-[74px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-1 py-0.5 text-[11px] font-semibold outline-none disabled:opacity-45"
                     />
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={activeDraft.napEnabled}
-                    aria-label="Toggle afternoon nap"
-                    disabled={isLocked}
-                    onClick={() =>
-                      updateCurrentDraft((prev) => ({
-                        ...prev,
-                        napEnabled: !prev.napEnabled,
-                        napStart:
-                          !prev.napEnabled && !prev.napStart
-                            ? fallbackConfig.defaultNapStart || '13:00'
-                            : prev.napStart,
-                        napEnd:
-                          !prev.napEnabled && !prev.napEnd
-                            ? fallbackConfig.defaultNapEnd || '13:45'
-                            : prev.napEnd,
-                      }))
-                    }
-                    className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
-                      activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
-                  </button>
                 </div>
 
                 {/* Sleep Summary (Total / Goal / Deficit) */}
@@ -1274,47 +1375,79 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
             {/* Bottom Panel: Offline Sleep Guidance */}
             <div className="nodrag nowheel flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/45 p-2">
-              <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
+              <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
                 <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
                   <Sparkles className="w-3.5 h-3.5 text-violet-500" />
                   Sleep Guidance
                 </h4>
-                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                  {sleepStore.config.targetWakeTime
-                    ? `Target ${formatTime12Hour(sleepStore.config.targetWakeTime)} · `
-                    : ''}
-                  {metrics.suggestions.length}{' '}
-                  {metrics.suggestions.length === 1 ? 'insight' : 'insights'} (offline)
-                </span>
+                <div className="flex items-center gap-2 text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                  <span>
+                    {sleepStore.config.targetWakeTime
+                      ? `Target ${formatTime12Hour(sleepStore.config.targetWakeTime)} · `
+                      : ''}
+                    {metrics.suggestions.length}{' '}
+                    {metrics.suggestions.length === 1 ? 'insight' : 'insights'}
+                  </span>
+                  {metrics.suggestions.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllInsights((v) => !v)}
+                      className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-violet-600 dark:text-violet-300 font-semibold hover:border-violet-400 transition"
+                    >
+                      {showAllInsights ? 'Top 3' : `Show all (${metrics.suggestions.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-                {metrics.suggestions.map((item) => {
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+                {(showAllInsights ? metrics.suggestions : metrics.suggestions.slice(0, 3)).map((item) => {
                   const style = SUGGESTION_STYLES[item.severity];
+                  const isExpanded = Boolean(expandedInsightIds[item.id]);
                   return (
                     <div
                       key={item.id}
-                      className={`rounded-lg border px-2.5 py-1.5 space-y-0.5 ${style.card}`}
+                      className={`rounded-lg border overflow-hidden ${style.card}`}
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {item.severity === 'good' && (
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedInsightIds((prev) => ({
+                            ...prev,
+                            [item.id]: !prev[item.id],
+                          }))
+                        }
+                        className="w-full flex items-center justify-between gap-1.5 px-2.5 py-1 text-left"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {item.severity === 'good' && (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide shrink-0 ${style.badge}`}
+                          >
+                            {item.tag}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {item.title}
+                          </span>
+                        </div>
+                        {isExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         )}
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide shrink-0 ${style.badge}`}
-                        >
-                          {item.tag}
-                        </span>
-                        <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {item.title}
-                        </span>
-                      </div>
-                      <p className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-snug">
-                        {item.reason}
-                      </p>
-                      <p className={`text-[10.5px] font-semibold leading-snug ${style.action}`}>
-                        Next step: {item.action}
-                      </p>
+                      </button>
+                      {isExpanded && (
+                        <div className="px-2.5 pb-1.5 space-y-0.5 border-t border-slate-200/50 dark:border-slate-800/50 pt-1">
+                          <p className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-snug">
+                            {item.reason}
+                          </p>
+                          <p className={`text-[10.5px] font-semibold leading-snug ${style.action}`}>
+                            Next step: {item.action}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -902,7 +902,7 @@ export function computeSleepEntryMetrics(
     avgEnergy,
     score,
     scoreBreakdown,
-    suggestions: suggestions.slice(0, 5),
+    suggestions,
   };
 }
 
