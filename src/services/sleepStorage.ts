@@ -1,3 +1,4 @@
+import type { IpcSaveResult } from '../types/canvas';
 import {
   createDefaultSleepStore,
   DEFAULT_SLEEP_CONFIG,
@@ -7,7 +8,7 @@ import {
   type SleepStore,
   type SleepTriggers,
 } from '../types/sleep';
-import { getElectronBridge } from './storage';
+import { getElectronBridge, normalizeIpcSaveResult } from './storage';
 
 const STORAGE_KEY_SLEEP = 'ur_space_sleep_v1';
 const STORAGE_KEY_SLEEP_DRAFTS = 'ur_space_sleep_drafts_v1';
@@ -256,9 +257,15 @@ export async function acceptSleepRecoveryAsync(store: SleepStore): Promise<boole
   return saveSleepStoreAsync(store);
 }
 
-export async function saveSleepStoreAsync(store: SleepStore): Promise<boolean> {
+export async function saveSleepStoreDetailedAsync(
+  store: SleepStore,
+  options?: { force?: boolean }
+): Promise<IpcSaveResult> {
   if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
-    return false;
+    return {
+      ok: false,
+      reason: recoveryPending ? 'recovery-pending' : 'not-loaded',
+    };
   }
 
   if (pendingSaveTimer !== null) {
@@ -272,21 +279,31 @@ export async function saveSleepStoreAsync(store: SleepStore): Promise<boolean> {
   if (electron?.sleepSave) {
     isSaveInFlight = true;
     try {
-      return await electron.sleepSave(store);
+      const res = await electron.sleepSave(store, options);
+      return normalizeIpcSaveResult(res);
     } catch (err) {
       console.error('Failed to persist sleep store via Electron IPC:', err);
-      return false;
+      return { ok: false, reason: 'error' };
     } finally {
       isSaveInFlight = false;
     }
   }
 
-  return writeLocalStorageSleepStore(store);
+  const ok = writeLocalStorageSleepStore(store);
+  return { ok, reason: ok ? undefined : 'error' };
+}
+
+export async function saveSleepStoreAsync(
+  store: SleepStore,
+  options?: { force?: boolean }
+): Promise<boolean> {
+  const res = await saveSleepStoreDetailedAsync(store, options);
+  return res.ok;
 }
 
 export function scheduleSleepSave(
   store: SleepStore,
-  onStatusChange?: (status: 'saving' | 'saved' | 'error') => void
+  onStatusChange?: (status: 'saving' | 'saved' | 'error' | 'conflict') => void
 ): void {
   if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     onStatusChange?.('error');
@@ -307,10 +324,14 @@ export function scheduleSleepSave(
     const latest = cachedStore;
     if (!latest) return;
 
-    void saveSleepStoreAsync(latest)
-      .then((ok) => {
+    void saveSleepStoreDetailedAsync(latest)
+      .then((res) => {
         if (!hasPendingSave) {
-          onStatusChange?.(ok ? 'saved' : 'error');
+          if (res.reason === 'conflict') {
+            onStatusChange?.('conflict');
+          } else {
+            onStatusChange?.(res.ok ? 'saved' : 'error');
+          }
         }
       })
       .catch(() => {

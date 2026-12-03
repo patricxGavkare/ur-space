@@ -29,7 +29,7 @@ import {
   loadJournalStoreAsync,
   loadSavedJournalDrafts,
   persistJournalDrafts,
-  saveJournalStoreAsync,
+  saveJournalStoreDetailedAsync,
   scheduleJournalSave,
 } from '../../services/journalStorage';
 import { JournalHistoryModal } from '../JournalHistoryModal';
@@ -133,7 +133,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [newHabitName, setNewHabitName] = useState('');
   const [habitToDelete, setHabitToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
+  const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const autoDetectTimerRef = useRef<number | null>(null);
   const onToastRef = useRef(nodeData.onToast);
@@ -203,6 +204,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         if ('store' in result) {
           setLoadError(null);
           setJournalStore(result.store);
+          setSaveState('idle');
+          setPendingConflictStore(null);
           if (result.recoveredFrom) {
             setRecoveredInfo({ file: result.recoveredFrom, date: result.recoveredDate });
             onToastRef.current?.(`Recovered journal from ${result.recoveredFrom} — not saved yet`);
@@ -426,13 +429,20 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
     setIsSubmitConfirmOpen(false);
     setSaveState('saving');
-    const ok = await saveJournalStoreAsync(nextStore);
-    if (!ok) {
-      setSaveState('error');
-      nodeData.onToast?.('Error: Failed to save journal entry to disk!');
+    const res = await saveJournalStoreDetailedAsync(nextStore);
+    if (!res.ok) {
+      if (res.reason === 'conflict') {
+        setPendingConflictStore(nextStore);
+        setSaveState('conflict');
+        nodeData.onToast?.('Data changed on disk by another process - reload');
+      } else {
+        setSaveState('error');
+        nodeData.onToast?.('Error: Failed to save journal entry to disk!');
+      }
       return;
     }
 
+    setPendingConflictStore(null);
     setSaveState('saved');
     setJournalStore(nextStore);
     setDraftsByDate((prev) => {
@@ -673,6 +683,46 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {/* Main Body */}
       <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
+        {saveState === 'conflict' && journalStore && (
+          <div className="nodrag mb-2.5 shrink-0 rounded-xl border border-red-400/80 bg-red-50/90 dark:bg-red-950/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-red-900 dark:text-red-100">
+            <span className="font-semibold truncate">
+              Data changed on disk by another process - reload
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingConflictStore(null);
+                  setSaveState('idle');
+                  setReloadTick((t) => t + 1);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-[11px] font-semibold transition"
+              >
+                Reload
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const target = pendingConflictStore ?? journalStore;
+                    const res = await saveJournalStoreDetailedAsync(target, { force: true });
+                    if (res.ok) {
+                      setJournalStore(target);
+                      setPendingConflictStore(null);
+                      setSaveState('saved');
+                      nodeData.onToast?.('Overwrote disk journal with current changes.');
+                    } else {
+                      setSaveState('error');
+                    }
+                  })();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition"
+              >
+                Overwrite
+              </button>
+            </div>
+          </div>
+        )}
         {recoveredInfo && journalStore && (
           <div className="nodrag mb-2.5 shrink-0 rounded-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
             <span className="truncate">

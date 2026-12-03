@@ -48,6 +48,7 @@ import {
   parseImportedWorkspaceStore,
   saveThemePreference,
   saveWorkspaceStoreAsync,
+  saveWorkspaceStoreDetailedAsync,
   saveWorkspaceStoreSync,
 } from './services/storage';
 import { flushJournalSaveSync } from './services/journalStorage';
@@ -148,6 +149,7 @@ interface CanvasAppProps {
   initialStore: WorkspaceStore;
   recoveredFrom?: string;
   recoveredDate?: string;
+  onReloadFromDisk: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
 }
@@ -156,6 +158,7 @@ function CanvasApp({
   initialStore,
   recoveredFrom,
   recoveredDate,
+  onReloadFromDisk,
   darkMode,
   onToggleDarkMode,
 }: CanvasAppProps) {
@@ -163,6 +166,7 @@ function CanvasApp({
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(() =>
     recoveredFrom ? { file: recoveredFrom, date: recoveredDate } : null
   );
+  const [diskConflict, setDiskConflict] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'recovered'>(() =>
     recoveredFrom ? 'recovered' : 'saved'
   );
@@ -195,6 +199,7 @@ function CanvasApp({
   const edgesRef = useRef(edges);
   const storeRef = useRef(store);
   const recoveredInfoRef = useRef(recoveredInfo);
+  const diskConflictRef = useRef(diskConflict);
 
   const dragSnapshotRef = useRef<CanvasSnapshot | null>(null);
   const resizeSnapshotRef = useRef<CanvasSnapshot | null>(null);
@@ -211,13 +216,14 @@ function CanvasApp({
     edgesRef.current = edges;
     storeRef.current = store;
     recoveredInfoRef.current = recoveredInfo;
+    diskConflictRef.current = diskConflict;
 
     if (isFirstRenderRef.current) {
       isFirstRenderRef.current = false;
       return;
     }
 
-    if (recoveredInfo) {
+    if (recoveredInfo || diskConflict) {
       hasPendingSaveRef.current = false;
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
@@ -246,12 +252,18 @@ function CanvasApp({
         nodesRef.current,
         edgesRef.current
       );
-      void saveWorkspaceStoreAsync(synced)
-        .then((ok) => {
+      void saveWorkspaceStoreDetailedAsync(synced)
+        .then((res) => {
           isSaveInFlightRef.current = false;
           if (!hasPendingSaveRef.current && !recoveredInfoRef.current) {
-            setSaveStatus(ok ? 'saved' : 'error');
-            if (!ok) {
+            if (res.reason === 'conflict') {
+              diskConflictRef.current = true;
+              setDiskConflict(true);
+              setSaveStatus('error');
+              return;
+            }
+            setSaveStatus(res.ok ? 'saved' : 'error');
+            if (!res.ok) {
               setToast('Warning: Failed to save workspace changes to disk.');
             }
           }
@@ -268,7 +280,7 @@ function CanvasApp({
     return () => {
       window.clearTimeout(statusTimer);
     };
-  }, [nodes, edges, store, recoveredInfo]);
+  }, [nodes, edges, store, recoveredInfo, diskConflict]);
 
   // Flush pending or in-flight save synchronously on window beforeunload
   useEffect(() => {
@@ -277,7 +289,11 @@ function CanvasApp({
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (!recoveredInfoRef.current && (hasPendingSaveRef.current || isSaveInFlightRef.current)) {
+      if (
+        !recoveredInfoRef.current &&
+        !diskConflictRef.current &&
+        (hasPendingSaveRef.current || isSaveInFlightRef.current)
+      ) {
         hasPendingSaveRef.current = false;
         const synced = mergeActiveCanvasIntoStore(
           storeRef.current,
@@ -1255,6 +1271,54 @@ function CanvasApp({
         />
       </ReactFlow>
 
+      {diskConflict && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92%] rounded-2xl border-2 border-red-400/80 bg-red-50/95 dark:bg-red-950/95 text-red-900 dark:text-red-100 shadow-2xl px-4 py-2.5 flex items-center justify-between gap-3 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+            <span className="text-xs font-semibold leading-snug">
+              Data changed on disk by another process - reload
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                diskConflictRef.current = false;
+                setDiskConflict(false);
+                onReloadFromDisk();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900/50 text-xs font-semibold transition"
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void (async () => {
+                  const synced = mergeActiveCanvasIntoStore(
+                    storeRef.current,
+                    nodesRef.current,
+                    edgesRef.current
+                  );
+                  const res = await saveWorkspaceStoreDetailedAsync(synced, { force: true });
+                  if (res.ok) {
+                    diskConflictRef.current = false;
+                    setDiskConflict(false);
+                    setSaveStatus('saved');
+                    showToast('Overwrote disk file with current workspace.');
+                  } else {
+                    showToast('Overwrite failed.');
+                  }
+                })();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition shadow"
+            >
+              Overwrite
+            </button>
+          </div>
+        </div>
+      )}
+
       {recoveredInfo && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92%] rounded-2xl border-2 border-amber-400/70 bg-amber-50/95 dark:bg-amber-950/95 text-amber-900 dark:text-amber-100 shadow-2xl px-4 py-2.5 flex items-center justify-between gap-3 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1379,6 +1443,7 @@ function CanvasApp({
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
   const [initialStore, setInitialStore] = useState<WorkspaceStore | null>(null);
+  const [loadRevision, setLoadRevision] = useState(0);
   const [recoveredFrom, setRecoveredFrom] = useState<string | undefined>(undefined);
   const [recoveredDate, setRecoveredDate] = useState<string | undefined>(undefined);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
@@ -1405,6 +1470,7 @@ export default function App() {
           setRecoveredFrom(result.recoveredFrom);
           setRecoveredDate(result.recoveredDate);
           setInitialStore(result.store);
+          setLoadRevision((r) => r + 1);
         }
       })
       .catch((err) => {
@@ -1477,9 +1543,11 @@ export default function App() {
   return (
     <ReactFlowProvider>
       <CanvasApp
+        key={loadRevision}
         initialStore={initialStore}
         recoveredFrom={recoveredFrom}
         recoveredDate={recoveredDate}
+        onReloadFromDisk={attemptLoad}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
       />

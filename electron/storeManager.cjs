@@ -97,8 +97,38 @@ function registerJsonFileStore({
   let lastBackupTime = 0;
   let hasLoaded = false;
   let recoveryPending = false;
+  let rememberedMtimeMs = null;
   let latestWriteSeq = 0;
   const tempState = { count: 0 };
+
+  const readStatMtimeMs = async (filePath) => {
+    try {
+      const stat = await fsApi.promises.stat(filePath);
+      return stat.mtimeMs;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw err;
+    }
+  };
+
+  const readStatMtimeMsSync = (filePath) => {
+    try {
+      if (!fsApi.existsSync(filePath)) return null;
+      return fsApi.statSync(filePath).mtimeMs;
+    } catch {
+      return null;
+    }
+  };
+
+  const isMtimeConflict = (diskMtimeMs) => {
+    if (rememberedMtimeMs === null) {
+      return diskMtimeMs !== null;
+    }
+    if (diskMtimeMs === null) {
+      return true;
+    }
+    return Math.abs(diskMtimeMs - rememberedMtimeMs) > 0.5;
+  };
 
   const getStorePaths = () => {
     const userData = getUserDataDir();
@@ -248,6 +278,7 @@ function registerJsonFileStore({
         if (err && err.code === 'ENOENT') {
           hasLoaded = true;
           recoveryPending = false;
+          rememberedMtimeMs = null;
           return null;
         }
         if (attempt === MAX_READ_RETRIES) {
@@ -268,6 +299,7 @@ function registerJsonFileStore({
       if (!isValid(parsed)) {
         throw new Error(`Invalid ${filePrefix} store structure`);
       }
+      rememberedMtimeMs = await readStatMtimeMs(storePaths.mainFile);
       hasLoaded = true;
       recoveryPending = false;
       return parsed;
@@ -294,41 +326,67 @@ function registerJsonFileStore({
     }
   });
 
-  ipcMain.handle(`${channelPrefix}:accept-recovery`, () => {
+  ipcMain.handle(`${channelPrefix}:accept-recovery`, async () => {
+    const storePaths = getStorePaths();
+    rememberedMtimeMs = await readStatMtimeMs(storePaths.mainFile).catch(() => null);
     recoveryPending = false;
     hasLoaded = true;
     return true;
   });
 
-  ipcMain.handle(`${channelPrefix}:save`, async (_event, payload) => {
+  ipcMain.handle(`${channelPrefix}:save`, async (_event, payload, options) => {
+    const force = Boolean(options && options.force);
     if (!hasLoaded || recoveryPending) {
-      return false;
+      return {
+        ok: false,
+        reason: recoveryPending ? 'recovery-pending' : 'not-loaded',
+      };
     }
+
     const storePaths = getStorePaths();
     const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
     const writeSeq = ++latestWriteSeq;
-    let writeSucceeded = true;
+    let saveOutcome = { ok: true };
 
     saveQueue = saveQueue
       .catch(() => undefined)
       .then(async () => {
-        if (writeSeq !== latestWriteSeq) {
+        if (!force && writeSeq !== latestWriteSeq) {
           return;
         }
         try {
+          if (!force) {
+            const diskMtimeMs = await readStatMtimeMs(storePaths.mainFile);
+            if (isMtimeConflict(diskMtimeMs)) {
+              console.warn(
+                `[UR_SPACE] Stale-write guard refused save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`
+              );
+              saveOutcome = {
+                ok: false,
+                reason: 'conflict',
+                diskMtimeMs,
+                rememberedMtimeMs,
+              };
+              return;
+            }
+          }
+
           await rotateBackupsIfDue(storePaths);
           await atomicWriteFile(storePaths.mainFile, serialized, fsApi, tempState);
+          rememberedMtimeMs = await readStatMtimeMs(storePaths.mainFile);
+          saveOutcome = { ok: true, mtimeMs: rememberedMtimeMs };
         } catch (err) {
           console.error(`[UR_SPACE] Failed to save ${filePrefix}:`, err);
-          writeSucceeded = false;
+          saveOutcome = { ok: false, reason: 'error', error: err && err.message };
         }
       });
 
     await saveQueue;
-    return writeSucceeded;
+    return saveOutcome;
   });
 
-  ipcMain.on(`${channelPrefix}:save-sync`, (event, payload) => {
+  ipcMain.on(`${channelPrefix}:save-sync`, (event, payload, options) => {
+    const force = Boolean(options && options.force);
     if (!hasLoaded || recoveryPending) {
       event.returnValue = false;
       return;
@@ -337,11 +395,23 @@ function registerJsonFileStore({
     ++latestWriteSeq;
     const tmpPath = `${storePaths.mainFile}.${process.pid}.${++tempState.count}.tmp`;
     try {
+      if (!force) {
+        const diskMtimeMs = readStatMtimeMsSync(storePaths.mainFile);
+        if (isMtimeConflict(diskMtimeMs)) {
+          console.warn(
+            `[UR_SPACE] Stale-write guard refused sync save for ${filePrefix}: expected mtime ${rememberedMtimeMs}, got ${diskMtimeMs}`
+          );
+          event.returnValue = false;
+          return;
+        }
+      }
+
       const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
       fsApi.mkdirSync(storePaths.userData, { recursive: true });
       rotateBackupsSyncIfDue(storePaths);
       fsApi.writeFileSync(tmpPath, serialized, 'utf8');
       fsApi.renameSync(tmpPath, storePaths.mainFile);
+      rememberedMtimeMs = readStatMtimeMsSync(storePaths.mainFile);
       event.returnValue = true;
     } catch (err) {
       console.error(`[UR_SPACE] Failed sync save for ${filePrefix}:`, err);

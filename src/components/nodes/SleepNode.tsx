@@ -37,7 +37,7 @@ import {
   loadSavedSleepDrafts,
   loadSleepStoreAsync,
   persistSleepDrafts,
-  saveSleepStoreAsync,
+  saveSleepStoreDetailedAsync,
   scheduleSleepSave,
 } from '../../services/sleepStorage';
 import {
@@ -210,7 +210,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [draftsByDate, setDraftsByDate] = useState<Record<string, Partial<SleepDraft>>>(() =>
     loadSavedSleepDrafts<Record<string, Partial<SleepDraft>>>()
   );
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
+  const [pendingConflictStore, setPendingConflictStore] = useState<SleepStore | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const onToastRef = useRef(nodeData.onToast);
@@ -257,6 +258,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         if ('store' in result) {
           setLoadError(null);
           setSleepStore(result.store);
+          setSaveState('idle');
+          setPendingConflictStore(null);
           if (result.recoveredFrom) {
             setRecoveredInfo({ file: result.recoveredFrom, date: result.recoveredDate });
             onToastRef.current?.(`Recovered sleep logs from ${result.recoveredFrom} — not saved yet`);
@@ -379,13 +382,20 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
     setIsSubmitConfirmOpen(false);
     setSaveState('saving');
-    const ok = await saveSleepStoreAsync(nextStore);
-    if (!ok) {
-      setSaveState('error');
-      nodeData.onToast?.('Error: Failed to save sleep log to disk!');
+    const res = await saveSleepStoreDetailedAsync(nextStore);
+    if (!res.ok) {
+      if (res.reason === 'conflict') {
+        setPendingConflictStore(nextStore);
+        setSaveState('conflict');
+        nodeData.onToast?.('Data changed on disk by another process - reload');
+      } else {
+        setSaveState('error');
+        nodeData.onToast?.('Error: Failed to save sleep log to disk!');
+      }
       return;
     }
 
+    setPendingConflictStore(null);
     setSaveState('saved');
     setSleepStore(nextStore);
     setDraftsByDate((prev) => {
@@ -524,6 +534,46 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 p-2.5 overflow-hidden flex flex-col gap-2">
+        {saveState === 'conflict' && sleepStore && (
+          <div className="nodrag shrink-0 rounded-xl border border-red-400/80 bg-red-50/90 dark:bg-red-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-red-900 dark:text-red-100">
+            <span className="font-semibold truncate">
+              Data changed on disk by another process - reload
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingConflictStore(null);
+                  setSaveState('idle');
+                  setReloadTick((t) => t + 1);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-[10.5px] font-semibold transition"
+              >
+                Reload
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const target = pendingConflictStore ?? sleepStore;
+                    const res = await saveSleepStoreDetailedAsync(target, { force: true });
+                    if (res.ok) {
+                      setSleepStore(target);
+                      setPendingConflictStore(null);
+                      setSaveState('saved');
+                      nodeData.onToast?.('Overwrote disk sleep file with current changes.');
+                    } else {
+                      setSaveState('error');
+                    }
+                  })();
+                }}
+                className="px-2 py-0.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10.5px] font-semibold transition"
+              >
+                Overwrite
+              </button>
+            </div>
+          </div>
+        )}
         {recoveredInfo && sleepStore && (
           <div className="nodrag shrink-0 rounded-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-100">
             <span className="truncate">

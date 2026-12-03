@@ -1,3 +1,4 @@
+import type { IpcSaveResult } from '../types/canvas';
 import {
   createDefaultJournalStore,
   DEFAULT_JOURNAL_CONFIG,
@@ -5,7 +6,7 @@ import {
   type JournalEntry,
   type JournalStore,
 } from '../types/journal';
-import { getElectronBridge } from './storage';
+import { getElectronBridge, normalizeIpcSaveResult } from './storage';
 
 const STORAGE_KEY_JOURNAL = 'ur_space_journal_v1';
 const STORAGE_KEY_JOURNAL_DRAFTS = 'ur_space_journal_drafts_v1';
@@ -254,9 +255,15 @@ export async function acceptJournalRecoveryAsync(store: JournalStore): Promise<b
   return saveJournalStoreAsync(store);
 }
 
-export async function saveJournalStoreAsync(store: JournalStore): Promise<boolean> {
+export async function saveJournalStoreDetailedAsync(
+  store: JournalStore,
+  options?: { force?: boolean }
+): Promise<IpcSaveResult> {
   if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
-    return false;
+    return {
+      ok: false,
+      reason: recoveryPending ? 'recovery-pending' : 'not-loaded',
+    };
   }
 
   if (pendingSaveTimer !== null) {
@@ -270,16 +277,26 @@ export async function saveJournalStoreAsync(store: JournalStore): Promise<boolea
   if (electron?.journalSave) {
     isSaveInFlight = true;
     try {
-      return await electron.journalSave(store);
+      const res = await electron.journalSave(store, options);
+      return normalizeIpcSaveResult(res);
     } catch (err) {
       console.error('Failed to persist journal store via Electron IPC:', err);
-      return false;
+      return { ok: false, reason: 'error' };
     } finally {
       isSaveInFlight = false;
     }
   }
 
-  return writeLocalStorageJournalStore(store);
+  const ok = writeLocalStorageJournalStore(store);
+  return { ok, reason: ok ? undefined : 'error' };
+}
+
+export async function saveJournalStoreAsync(
+  store: JournalStore,
+  options?: { force?: boolean }
+): Promise<boolean> {
+  const res = await saveJournalStoreDetailedAsync(store, options);
+  return res.ok;
 }
 
 export function loadSavedJournalDrafts<T extends Record<string, unknown>>(): T {
@@ -308,7 +325,7 @@ export function persistJournalDrafts(drafts: Record<string, unknown>): void {
 
 export function scheduleJournalSave(
   store: JournalStore,
-  onStatusChange?: (status: 'saving' | 'saved' | 'error') => void
+  onStatusChange?: (status: 'saving' | 'saved' | 'error' | 'conflict') => void
 ): void {
   if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     onStatusChange?.('error');
@@ -329,10 +346,14 @@ export function scheduleJournalSave(
     const latest = cachedStore;
     if (!latest) return;
 
-    void saveJournalStoreAsync(latest)
-      .then((ok) => {
+    void saveJournalStoreDetailedAsync(latest)
+      .then((res) => {
         if (!hasPendingSave) {
-          onStatusChange?.(ok ? 'saved' : 'error');
+          if (res.reason === 'conflict') {
+            onStatusChange?.('conflict');
+          } else {
+            onStatusChange?.(res.ok ? 'saved' : 'error');
+          }
         }
       })
       .catch(() => {

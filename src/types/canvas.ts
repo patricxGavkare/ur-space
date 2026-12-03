@@ -152,6 +152,12 @@ export type StoreLoadResponse =
   | { error: true; filePath?: string }
   | null;
 
+export interface IpcSaveResult {
+  ok: boolean;
+  reason?: 'not-loaded' | 'recovery-pending' | 'conflict' | 'error';
+  mtimeMs?: number | null;
+}
+
 export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   showItemInFolder?: (filePath: string) => Promise<void>;
@@ -162,16 +168,16 @@ export interface ElectronBridge {
   } | null>;
   getPathForFile?: (file: File) => string;
   storeLoad?: () => Promise<StoreLoadResponse>;
-  storeSave?: (data: WorkspaceStore) => Promise<boolean>;
-  storeSaveSync?: (data: WorkspaceStore) => boolean;
+  storeSave?: (data: WorkspaceStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
+  storeSaveSync?: (data: WorkspaceStore, options?: { force?: boolean }) => boolean;
   storeAcceptRecovery?: () => Promise<boolean>;
   journalLoad?: () => Promise<JournalLoadResponse>;
-  journalSave?: (data: JournalStore) => Promise<boolean>;
-  journalSaveSync?: (data: JournalStore) => boolean;
+  journalSave?: (data: JournalStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
+  journalSaveSync?: (data: JournalStore, options?: { force?: boolean }) => boolean;
   journalAcceptRecovery?: () => Promise<boolean>;
   sleepLoad?: () => Promise<SleepLoadResponse>;
-  sleepSave?: (data: SleepStore) => Promise<boolean>;
-  sleepSaveSync?: (data: SleepStore) => boolean;
+  sleepSave?: (data: SleepStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
+  sleepSaveSync?: (data: SleepStore, options?: { force?: boolean }) => boolean;
   sleepAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;

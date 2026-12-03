@@ -1,5 +1,11 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { ActivityLog, ElectronBridge, Workspace, WorkspaceStore } from '../types/canvas';
+import type {
+  ActivityLog,
+  ElectronBridge,
+  IpcSaveResult,
+  Workspace,
+  WorkspaceStore,
+} from '../types/canvas';
 
 const STORAGE_KEY_WORKSPACES = 'ur_space_workspaces_v1';
 const STORAGE_KEY_THEME = 'ur_space_dark_mode';
@@ -217,17 +223,45 @@ export async function acceptWorkspaceRecoveryAsync(): Promise<boolean> {
   return true;
 }
 
-export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<boolean> {
+export function normalizeIpcSaveResult(raw: unknown): IpcSaveResult {
+  if (typeof raw === 'boolean') {
+    return { ok: raw, reason: raw ? undefined : 'error' };
+  }
+  if (raw && typeof raw === 'object' && 'ok' in raw) {
+    const r = raw as IpcSaveResult;
+    return {
+      ok: Boolean(r.ok),
+      reason: r.reason,
+      mtimeMs: r.mtimeMs,
+    };
+  }
+  return { ok: false, reason: 'error' };
+}
+
+export async function saveWorkspaceStoreDetailedAsync(
+  store: WorkspaceStore,
+  options?: { force?: boolean }
+): Promise<IpcSaveResult> {
   const electron = getElectronBridge();
   if (electron?.storeSave) {
     try {
-      return await electron.storeSave(store);
+      const res = await electron.storeSave(store, options);
+      return normalizeIpcSaveResult(res);
     } catch (err) {
       console.error('Failed to persist workspace store via Electron IPC:', err);
-      return false;
+      return { ok: false, reason: 'error' };
     }
   }
-  return saveWorkspaceStore(store);
+  const ok = saveWorkspaceStore(store);
+  return { ok, reason: ok ? undefined : 'error' };
+}
+
+export async function saveWorkspaceStoreAsync(
+  store: WorkspaceStore,
+  options?: { force?: boolean }
+): Promise<boolean> {
+  const res = await saveWorkspaceStoreDetailedAsync(store, options);
+  return res.ok;
 }
 
 export function saveWorkspaceStoreSync(store: WorkspaceStore): void {
