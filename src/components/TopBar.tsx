@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { Node as FlowNode } from '@xyflow/react';
 import type { NodeType, Workspace } from '../types/canvas';
+import { BrandMark } from './BrandMark';
 
 interface TopBarProps {
   darkMode: boolean;
@@ -153,30 +154,40 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
   };
 
+  const surfaceBarClass =
+    'bg-white/95 dark:bg-[#0b1020]/95 backdrop-blur-md border border-slate-200/90 dark:border-white/[0.08] shadow-sm shadow-slate-900/5 dark:shadow-black/35';
+
   return (
-    <header className="absolute top-4 left-4 right-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+    <header className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none select-none">
       {/* Brand & Workspace Switcher */}
-      <div className="relative pointer-events-auto" ref={menuRef}>
-        <div className="flex items-center gap-2.5 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white font-black text-base shadow-md shrink-0">
-            U
-          </div>
-          <div className="pr-1">
+      <div className="relative pointer-events-auto shrink-0" ref={menuRef}>
+        <div className={`h-11 flex items-center gap-2.5 px-2.5 rounded-xl ${surfaceBarClass}`}>
+          <BrandMark className="w-7 h-7 shrink-0" />
+          <div className="pr-0.5 min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white leading-none">
+              <h1 className="text-[13px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-slate-100 leading-none">
                 UR_SPACE
               </h1>
               <span
-                className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full transition-colors ${
+                className={`inline-flex items-center gap-1 text-[10.5px] font-medium leading-none transition-colors ${
                   saveStatus === 'error'
-                    ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                    ? 'text-red-600 dark:text-red-400'
                     : saveStatus === 'recovered'
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                      ? 'text-amber-600 dark:text-amber-400'
                       : saveStatus === 'saving'
-                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    saveStatus === 'error'
+                      ? 'bg-red-500'
+                      : saveStatus === 'recovered' || saveStatus === 'saving'
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                  }`}
+                />
                 {saveStatus === 'error'
                   ? 'Save Error'
                   : saveStatus === 'recovered'
@@ -189,33 +200,33 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline max-w-[140px]"
+              className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors max-w-[148px]"
               title="Switch or manage workspaces"
             >
               <span className="truncate">{activeWorkspace?.name || 'Workspace'}</span>
-              <ChevronDown className="w-3 h-3 shrink-0" />
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
             </button>
           </div>
         </div>
 
         {/* Workspace Dropdown */}
         {menuOpen && (
-          <div className="absolute left-0 mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-3 text-slate-800 dark:text-slate-100 z-50">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-2">
+          <div className="absolute left-0 mt-2 w-72 bg-white/98 dark:bg-[#0f1628]/98 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-xl shadow-2xl p-2.5 text-slate-800 dark:text-slate-100 z-50">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1.5 mb-1.5 tabular-nums">
               Workspaces ({workspaces.length})
             </div>
 
-            <div className="space-y-1 max-h-52 overflow-y-auto mb-2.5">
+            <div className="space-y-1 max-h-52 overflow-y-auto mb-2">
               {workspaces.map((ws) => {
                 const isActive = ws.id === activeWorkspaceId;
                 const isEditing = editingId === ws.id;
                 return (
                   <div
                     key={ws.id}
-                    className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl text-xs transition ${
+                    className={`h-8 flex items-center justify-between gap-1.5 px-2 rounded-lg text-xs transition-colors ${
                       isActive
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-slate-900/5 dark:bg-white/[0.08] text-slate-950 dark:text-white font-medium'
+                        : 'hover:bg-slate-100 dark:hover:bg-white/[0.05] text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     {isEditing ? (
@@ -234,7 +245,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           value={editingName}
                           autoFocus
                           onChange={(e) => setEditingName(e.target.value)}
-                          className="flex-1 bg-white dark:bg-slate-800 border border-indigo-400 rounded px-1.5 py-0.5 text-xs outline-none"
+                          className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs outline-none focus:border-indigo-500"
                         />
                         <button type="submit" className="p-1 text-emerald-500">
                           <Check className="w-3.5 h-3.5" />
@@ -251,7 +262,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           className="flex-1 text-left truncate"
                         >
                           {ws.name}
-                          <span className="ml-1.5 text-[10px] opacity-50">
+                          <span className="ml-1.5 text-[10.5px] text-slate-400 tabular-nums">
                             ({ws.nodes.length})
                           </span>
                         </button>
@@ -261,7 +272,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                             setEditingId(ws.id);
                             setEditingName(ws.name);
                           }}
-                          className="p-1 opacity-60 hover:opacity-100"
+                          className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
                           title="Rename workspace"
                         >
                           <Edit2 className="w-3 h-3" />
@@ -270,7 +281,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteWorkspace(ws.id)}
-                            className="p-1 text-red-500 opacity-60 hover:opacity-100"
+                            className="p-1 text-slate-400 hover:text-red-500 transition-colors"
                             title="Delete workspace"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -283,29 +294,29 @@ export const TopBar: React.FC<TopBarProps> = ({
               })}
             </div>
 
-            <form onSubmit={handleCreate} className="flex items-center gap-1.5 mb-3">
+            <form onSubmit={handleCreate} className="flex items-center gap-1.5 mb-2.5">
               <input
                 type="text"
-                placeholder="New workspace name..."
+                placeholder="New workspace name"
                 value={newSpaceName}
                 onChange={(e) => setNewSpaceName(e.target.value)}
-                className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-lg outline-none focus:ring-1 focus:ring-indigo-500"
+                className="flex-1 h-8 bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-xs px-2.5 rounded-lg outline-none focus:border-indigo-500"
               />
               <button
                 type="submit"
                 disabled={!newSpaceName.trim()}
-                className="p-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg transition"
+                className="w-8 h-8 flex items-center justify-center bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 disabled:opacity-35 rounded-lg transition-colors"
                 title="Create new blank workspace"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </form>
 
-            <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex items-center gap-1.5">
+            <div className="border-t border-slate-200/80 dark:border-white/[0.08] pt-2 flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onExportBackup}
-                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition whitespace-nowrap"
+                className="flex-1 h-8 flex items-center justify-center gap-1.5 px-2 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.1] text-[11px] font-medium transition-colors whitespace-nowrap"
                 title="Export ALL data (workspaces + viewports, journal, sleep, habits)"
               >
                 <Download className="w-3 h-3 shrink-0" /> Export ALL
@@ -313,7 +324,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition whitespace-nowrap"
+                className="flex-1 h-8 flex items-center justify-center gap-1.5 px-2 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.1] text-[11px] font-medium transition-colors whitespace-nowrap"
                 title="Validate, safety-backup current data, and restore ALL data"
               >
                 <Upload className="w-3 h-3 shrink-0" /> Import ALL
@@ -335,7 +346,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onOpenLogsFolder();
                     setMenuOpen(false);
                   }}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold transition"
+                  className="w-full h-8 flex items-center justify-center gap-1.5 px-2 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] hover:bg-slate-200/80 dark:hover:bg-white/[0.1] text-[11px] font-medium transition-colors"
                 >
                   <FolderOpen className="w-3 h-3" /> Open log folder
                 </button>
@@ -346,207 +357,220 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Center Toolbox & Undo/Redo */}
-      <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800 pointer-events-auto overflow-x-auto max-w-full">
+      <div className={`h-11 flex items-center gap-0.5 px-1.5 rounded-xl pointer-events-auto overflow-x-auto max-w-full ${surfaceBarClass}`}>
         <button
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
-          className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none text-xs font-semibold transition"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none text-xs font-medium transition-colors"
           title="Undo (Ctrl+Z)"
         >
-          <Undo2 className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Undo</span>
+          <Undo2 className="w-3.5 h-3.5 stroke-[1.75]" />
+          <span className="hidden xl:inline">Undo</span>
         </button>
 
         <button
           type="button"
           onClick={onRedo}
           disabled={!canRedo}
-          className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none text-xs font-semibold transition"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none text-xs font-medium transition-colors"
           title="Redo (Ctrl+Y)"
         >
-          <Redo2 className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Redo</span>
+          <Redo2 className="w-3.5 h-3.5 stroke-[1.75]" />
+          <span className="hidden xl:inline">Redo</span>
         </button>
 
-        <div className="w-[1px] h-6 bg-slate-200 dark:bg-slate-800 mx-0.5" />
+        <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-1 shrink-0" />
 
         <button
           type="button"
           onClick={() => onAddNode('sticky')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Sticky Note"
         >
-          <StickyNote className="w-3.5 h-3.5 text-amber-500" />
-          <span>+ Sticky</span>
+          <StickyNote className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+          <span>Sticky</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('todo')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="Add To-Do List"
         >
-          <CheckSquare className="w-3.5 h-3.5 text-indigo-500" />
-          <span>+ To-Do</span>
+          <CheckSquare className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+          <span>To-Do</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('habit')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Habit Tracker"
         >
-          <Flame className="w-3.5 h-3.5 text-orange-500" />
-          <span>+ Habit</span>
+          <Flame className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+          <span>Habit</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-orange-400 shrink-0" />
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('fileLink')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="Link Local PDF or Word Document"
         >
-          <FileUp className="w-3.5 h-3.5 text-blue-500" />
-          <span>+ Pin File</span>
+          <FileUp className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+          <span>Pin File</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('groupZone')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-purple-500/10 text-purple-700 dark:text-purple-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Group Zone"
         >
-          <Layers className="w-3.5 h-3.5 text-purple-500" />
-          <span>+ Zone</span>
+          <Layers className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+          <span>Zone</span>
         </button>
 
-        <div className="w-[1px] h-6 bg-slate-200 dark:bg-slate-800 mx-0.5" />
+        <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-1 shrink-0" />
 
         <button
           type="button"
           onClick={onToggleSnapToGrid}
-          className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
+          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0 ${
             snapToGrid
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+              : 'hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-600 dark:text-slate-300'
           }`}
           title={snapToGrid ? 'Snap to Grid (20×20): On' : 'Snap to Grid (20×20): Off'}
         >
-          <Grid3x3 className="w-3.5 h-3.5" />
+          <Grid3x3 className="w-3.5 h-3.5 stroke-[1.75]" />
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('sketch')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Sketch Card"
         >
-          <PenTool className="w-3.5 h-3.5" />
+          <PenTool className="w-3.5 h-3.5 stroke-[1.75] text-pink-500/80 dark:text-pink-400/85" />
           <span>Sketch</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('journal')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Daily Journal Dashboard"
         >
-          <BookOpen className="w-3.5 h-3.5" />
+          <BookOpen className="w-3.5 h-3.5 stroke-[1.75] text-emerald-600/85 dark:text-emerald-400/85" />
           <span>Journal</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('sleep')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 hover:bg-violet-100 dark:hover:bg-violet-900/60 text-violet-700 dark:text-violet-300 text-xs font-semibold transition whitespace-nowrap"
+          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Sleep & Energy Card"
         >
-          <BedDouble className="w-3.5 h-3.5" />
+          <BedDouble className="w-3.5 h-3.5 stroke-[1.75] text-violet-600/85 dark:text-violet-400/85" />
           <span>Sleep</span>
         </button>
       </div>
 
       {/* Right Controls: Find/Jump + Ask Gemini + Dark / Light Mode Switch */}
-      <div className="flex items-center gap-2 pointer-events-auto shrink-0">
-        <div ref={findRef} className="relative">
+      <div className="pointer-events-auto shrink-0">
+        <div className={`h-11 flex items-center gap-1 px-1.5 rounded-xl ${surfaceBarClass}`}>
+          <div ref={findRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFindOpen((o) => {
+                  const next = !o;
+                  if (next) window.setTimeout(() => findInputRef.current?.focus(), 20);
+                  return next;
+                });
+              }}
+              className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white transition-colors"
+              title="Find & jump to any Zone or Card (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+              <span className="hidden sm:inline">Find</span>
+              <kbd className="hidden xl:inline-flex items-center px-1 py-0.5 rounded bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-mono text-slate-400 leading-none">
+                Ctrl K
+              </kbd>
+            </button>
+
+            {findOpen && (
+              <div className="absolute right-0 mt-2.5 w-72 bg-white/98 dark:bg-[#0f1628]/98 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-xl shadow-2xl p-2 text-slate-800 dark:text-slate-100 z-50">
+                <div className="h-8 flex items-center gap-2 px-2 rounded-lg bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] mb-1.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <input
+                    ref={findInputRef}
+                    type="text"
+                    value={findQuery}
+                    onChange={(e) => setFindQuery(e.target.value)}
+                    placeholder="Jump to zone or card"
+                    className="flex-1 bg-transparent text-xs outline-none placeholder:text-slate-400"
+                  />
+                </div>
+                <div className="max-h-64 overflow-y-auto space-y-0.5">
+                  {nodeSearchItems.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 text-center py-3">No matching items</p>
+                  ) : (
+                    nodeSearchItems.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onJumpToNode(item.id);
+                          setFindOpen(false);
+                        }}
+                        className="w-full h-8 flex items-center justify-between gap-2 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.07] text-left transition-colors"
+                      >
+                        <span className="text-xs font-medium truncate">{item.name}</span>
+                        <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.07] text-slate-500 dark:text-slate-400 shrink-0">
+                          {item.typeLabel}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={() => {
-              setFindOpen((o) => {
-                const next = !o;
-                if (next) window.setTimeout(() => findInputRef.current?.focus(), 20);
-                return next;
-              });
-            }}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl shadow-xl border text-xs font-semibold backdrop-blur-md transition bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="Find & jump to any Zone or Card (Ctrl+K)"
+            onClick={onToggleAi}
+            className={`h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors ${
+              isAiOpen
+                ? 'bg-slate-900 text-white dark:bg-indigo-500 dark:text-white'
+                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white'
+            }`}
+            title="Ask Gemini AI Co-Pilot"
           >
-            <Search className="w-3.5 h-3.5 text-indigo-500" />
-            <span className="hidden sm:inline">Find</span>
+            <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />
+            <span>Ask Gemini</span>
           </button>
 
-          {findOpen && (
-            <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2.5 text-slate-800 dark:text-slate-100 z-50">
-              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mb-2">
-                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <input
-                  ref={findInputRef}
-                  type="text"
-                  value={findQuery}
-                  onChange={(e) => setFindQuery(e.target.value)}
-                  placeholder="Jump to zone or card..."
-                  className="flex-1 bg-transparent text-xs outline-none placeholder:text-slate-400"
-                />
-              </div>
-              <div className="max-h-64 overflow-y-auto space-y-1">
-                {nodeSearchItems.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 text-center py-3">No matching items</p>
-                ) : (
-                  nodeSearchItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        onJumpToNode(item.id);
-                        setFindOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-left transition"
-                    >
-                      <span className="text-xs font-medium truncate">{item.name}</span>
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 shrink-0">
-                        {item.typeLabel}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+          <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-0.5 shrink-0" />
 
-        <button
-          type="button"
-          onClick={onToggleAi}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl shadow-xl border text-xs font-semibold backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 ${
-            isAiOpen
-              ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 text-white border-indigo-400/50 shadow-indigo-500/30 ring-2 ring-indigo-400/50'
-              : 'bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-100 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-          title="Ask Gemini AI Co-Pilot"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          <span>Ask Gemini</span>
-        </button>
-
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800 flex items-center">
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition"
+            className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
             title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
-            {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
+            {darkMode ? (
+              <Sun className="w-4 h-4 stroke-[1.75]" />
+            ) : (
+              <Moon className="w-4 h-4 stroke-[1.75]" />
+            )}
           </button>
         </div>
       </div>
