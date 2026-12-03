@@ -148,7 +148,7 @@ export interface GeneratedWorkspacePlan {
 }
 
 export type StoreLoadResponse =
-  | (WorkspaceStore & { recoveredFrom?: string })
+  | (WorkspaceStore & { recoveredFrom?: string; recoveredDate?: string })
   | { error: true; filePath?: string }
   | null;
 
@@ -164,12 +164,15 @@ export interface ElectronBridge {
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore) => Promise<boolean>;
   storeSaveSync?: (data: WorkspaceStore) => boolean;
+  storeAcceptRecovery?: () => Promise<boolean>;
   journalLoad?: () => Promise<JournalLoadResponse>;
   journalSave?: (data: JournalStore) => Promise<boolean>;
   journalSaveSync?: (data: JournalStore) => boolean;
+  journalAcceptRecovery?: () => Promise<boolean>;
   sleepLoad?: () => Promise<SleepLoadResponse>;
   sleepSave?: (data: SleepStore) => Promise<boolean>;
   sleepSaveSync?: (data: SleepStore) => boolean;
+  sleepAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;

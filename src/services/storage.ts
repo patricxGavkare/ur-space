@@ -159,7 +159,7 @@ export function saveWorkspaceStore(store: WorkspaceStore): boolean {
 }
 
 export type LoadWorkspaceResult =
-  | { store: WorkspaceStore; recoveredFrom?: string }
+  | { store: WorkspaceStore; recoveredFrom?: string; recoveredDate?: string }
   | { error: true; filePath?: string };
 
 export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
@@ -193,16 +193,28 @@ export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
       raw && typeof raw === 'object' && 'recoveredFrom' in raw && typeof raw.recoveredFrom === 'string'
         ? raw.recoveredFrom
         : undefined;
+    const recoveredDate =
+      raw && typeof raw === 'object' && 'recoveredDate' in raw && typeof raw.recoveredDate === 'string'
+        ? raw.recoveredDate
+        : undefined;
 
     const fromFile = normalizeStore(raw as WorkspaceStore);
     if (fromFile) {
-      return { store: fromFile, recoveredFrom };
+      return { store: fromFile, recoveredFrom, recoveredDate };
     }
 
     return { error: true };
   }
 
   return { store: loadWorkspaceStore() };
+}
+
+export async function acceptWorkspaceRecoveryAsync(): Promise<boolean> {
+  const electron = getElectronBridge();
+  if (electron?.storeAcceptRecovery) {
+    return await electron.storeAcceptRecovery();
+  }
+  return true;
 }
 
 export async function saveWorkspaceStoreAsync(store: WorkspaceStore): Promise<boolean> {

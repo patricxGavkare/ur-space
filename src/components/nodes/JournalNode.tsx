@@ -25,6 +25,7 @@ import {
 import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
 import type { JournalConfig, JournalEntry, JournalStore } from '../../types/journal';
 import {
+  acceptJournalRecoveryAsync,
   loadJournalStoreAsync,
   loadSavedJournalDrafts,
   persistJournalDrafts,
@@ -118,6 +119,7 @@ function isDraftDifferent(
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as unknown as JournalPropsData;
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
+  const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateKey());
@@ -202,7 +204,10 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           setLoadError(null);
           setJournalStore(result.store);
           if (result.recoveredFrom) {
-            onToastRef.current?.(`Recovered journal from ${result.recoveredFrom}`);
+            setRecoveredInfo({ file: result.recoveredFrom, date: result.recoveredDate });
+            onToastRef.current?.(`Recovered journal from ${result.recoveredFrom} — not saved yet`);
+          } else {
+            setRecoveredInfo(null);
           }
         }
       } catch (err) {
@@ -668,6 +673,32 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {/* Main Body */}
       <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
+        {recoveredInfo && journalStore && (
+          <div className="nodrag mb-2.5 shrink-0 rounded-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
+            <span className="truncate">
+              <strong>Recovered from backup, not saved yet:</strong> {recoveredInfo.file}
+              {recoveredInfo.date ? ` (${new Date(recoveredInfo.date).toLocaleString()})` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void (async () => {
+                  const ok = await acceptJournalRecoveryAsync(journalStore);
+                  if (ok) {
+                    setRecoveredInfo(null);
+                    setSaveState('saved');
+                    nodeData.onToast?.('Recovered journal confirmed and saved.');
+                  } else {
+                    setSaveState('error');
+                  }
+                })();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold shrink-0 transition"
+            >
+              Continue with recovered data
+            </button>
+          </div>
+        )}
         {loadError ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="max-w-md w-full rounded-2xl border-2 border-red-400/60 dark:border-red-500/50 bg-red-50/70 dark:bg-red-950/30 p-5 space-y-3">

@@ -25,7 +25,7 @@ interface TopBarProps {
   onDeleteWorkspace: (id: string) => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
-  saveStatus: 'saved' | 'saving' | 'error';
+  saveStatus: 'saved' | 'saving' | 'error' | 'recovered';
   snapToGrid: boolean;
   onToggleSnapToGrid: () => void;
   nodes: FlowNode[];
@@ -168,16 +168,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full transition-colors ${
                   saveStatus === 'error'
                     ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
-                    : saveStatus === 'saving'
-                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                    : saveStatus === 'recovered'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                      : saveStatus === 'saving'
+                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
                 }`}
               >
                 {saveStatus === 'error'
                   ? 'Save Error'
-                  : saveStatus === 'saving'
-                    ? 'Saving...'
-                    : 'Saved'}
+                  : saveStatus === 'recovered'
+                    ? 'Recovered from backup, not saved yet'
+                    : saveStatus === 'saving'
+                      ? 'Saving...'
+                      : 'Saved'}
               </span>
             </div>
             <button

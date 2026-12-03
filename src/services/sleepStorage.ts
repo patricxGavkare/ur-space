@@ -14,11 +14,12 @@ const STORAGE_KEY_SLEEP_DRAFTS = 'ur_space_sleep_drafts_v1';
 const SLEEP_SAVE_DEBOUNCE_MS = 800;
 
 export type LoadSleepResult =
-  | { store: SleepStore; recoveredFrom?: string }
+  | { store: SleepStore; recoveredFrom?: string; recoveredDate?: string }
   | { error: true; filePath?: string };
 
 let hasLoadedSuccessfully = false;
 let loadErrorState = false;
+let recoveryPending = false;
 let cachedStore: SleepStore | null = null;
 let pendingSaveTimer: number | null = null;
 let hasPendingSave = false;
@@ -195,25 +196,35 @@ export async function loadSleepStoreAsync(): Promise<LoadSleepResult> {
       typeof raw.recoveredFrom === 'string'
         ? raw.recoveredFrom
         : undefined;
+    const recoveredDate =
+      raw &&
+      typeof raw === 'object' &&
+      'recoveredDate' in raw &&
+      typeof raw.recoveredDate === 'string'
+        ? raw.recoveredDate
+        : undefined;
 
     const normalized = normalizeSleepStore(raw);
     if (!normalized) {
       hasLoadedSuccessfully = false;
       loadErrorState = true;
+      recoveryPending = false;
       cachedStore = null;
       return { error: true };
     }
 
     hasLoadedSuccessfully = true;
     loadErrorState = false;
+    recoveryPending = Boolean(recoveredFrom);
     cachedStore = normalized;
-    return { store: normalized, recoveredFrom };
+    return { store: normalized, recoveredFrom, recoveredDate };
   }
 
   const fromLocal = readLocalStorageSleepStore();
   if (fromLocal.corrupt) {
     hasLoadedSuccessfully = false;
     loadErrorState = true;
+    recoveryPending = false;
     cachedStore = null;
     return { error: true, filePath: 'localStorage:' + STORAGE_KEY_SLEEP };
   }
@@ -221,6 +232,7 @@ export async function loadSleepStoreAsync(): Promise<LoadSleepResult> {
   if (fromLocal.store) {
     hasLoadedSuccessfully = true;
     loadErrorState = false;
+    recoveryPending = false;
     cachedStore = fromLocal.store;
     return { store: fromLocal.store };
   }
@@ -228,13 +240,24 @@ export async function loadSleepStoreAsync(): Promise<LoadSleepResult> {
   const fresh = createDefaultSleepStore();
   hasLoadedSuccessfully = true;
   loadErrorState = false;
+  recoveryPending = false;
   cachedStore = fresh;
   writeLocalStorageSleepStore(fresh);
   return { store: fresh };
 }
 
+export async function acceptSleepRecoveryAsync(store: SleepStore): Promise<boolean> {
+  const electron = getElectronBridge();
+  if (electron?.sleepAcceptRecovery) {
+    const accepted = await electron.sleepAcceptRecovery();
+    if (!accepted) return false;
+  }
+  recoveryPending = false;
+  return saveSleepStoreAsync(store);
+}
+
 export async function saveSleepStoreAsync(store: SleepStore): Promise<boolean> {
-  if (!hasLoadedSuccessfully || loadErrorState) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     return false;
   }
 
@@ -265,7 +288,7 @@ export function scheduleSleepSave(
   store: SleepStore,
   onStatusChange?: (status: 'saving' | 'saved' | 'error') => void
 ): void {
-  if (!hasLoadedSuccessfully || loadErrorState) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     onStatusChange?.('error');
     return;
   }
@@ -299,7 +322,7 @@ export function scheduleSleepSave(
 }
 
 export function flushSleepSaveSync(): void {
-  if (!hasLoadedSuccessfully || loadErrorState || !cachedStore) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending || !cachedStore) {
     return;
   }
 

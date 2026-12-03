@@ -64,7 +64,7 @@ export interface SleepStore {
 }
 
 export type SleepLoadResponse =
-  | (SleepStore & { recoveredFrom?: string })
+  | (SleepStore & { recoveredFrom?: string; recoveredDate?: string })
   | { error: true; filePath?: string }
   | null;
 

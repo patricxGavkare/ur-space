@@ -49,7 +49,7 @@ export interface JournalStore {
 }
 
 export type JournalLoadResponse =
-  | (JournalStore & { recoveredFrom?: string })
+  | (JournalStore & { recoveredFrom?: string; recoveredDate?: string })
   | { error: true; filePath?: string }
   | null;
 

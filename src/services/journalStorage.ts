@@ -12,11 +12,12 @@ const STORAGE_KEY_JOURNAL_DRAFTS = 'ur_space_journal_drafts_v1';
 const JOURNAL_SAVE_DEBOUNCE_MS = 800;
 
 export type LoadJournalResult =
-  | { store: JournalStore; recoveredFrom?: string }
+  | { store: JournalStore; recoveredFrom?: string; recoveredDate?: string }
   | { error: true; filePath?: string };
 
 let hasLoadedSuccessfully = false;
 let loadErrorState = false;
+let recoveryPending = false;
 let cachedStore: JournalStore | null = null;
 let pendingSaveTimer: number | null = null;
 let hasPendingSave = false;
@@ -192,19 +193,28 @@ export async function loadJournalStoreAsync(): Promise<LoadJournalResult> {
       typeof raw.recoveredFrom === 'string'
         ? raw.recoveredFrom
         : undefined;
+    const recoveredDate =
+      raw &&
+      typeof raw === 'object' &&
+      'recoveredDate' in raw &&
+      typeof raw.recoveredDate === 'string'
+        ? raw.recoveredDate
+        : undefined;
 
     const normalized = normalizeJournalStore(raw);
     if (!normalized) {
       hasLoadedSuccessfully = false;
       loadErrorState = true;
+      recoveryPending = false;
       cachedStore = null;
       return { error: true };
     }
 
     hasLoadedSuccessfully = true;
     loadErrorState = false;
+    recoveryPending = Boolean(recoveredFrom);
     cachedStore = normalized;
-    return { store: normalized, recoveredFrom };
+    return { store: normalized, recoveredFrom, recoveredDate };
   }
 
   // Browser fallback using localStorage
@@ -212,6 +222,7 @@ export async function loadJournalStoreAsync(): Promise<LoadJournalResult> {
   if (fromLocal.corrupt) {
     hasLoadedSuccessfully = false;
     loadErrorState = true;
+    recoveryPending = false;
     cachedStore = null;
     return { error: true, filePath: 'localStorage:' + STORAGE_KEY_JOURNAL };
   }
@@ -219,6 +230,7 @@ export async function loadJournalStoreAsync(): Promise<LoadJournalResult> {
   if (fromLocal.store) {
     hasLoadedSuccessfully = true;
     loadErrorState = false;
+    recoveryPending = false;
     cachedStore = fromLocal.store;
     return { store: fromLocal.store };
   }
@@ -226,13 +238,24 @@ export async function loadJournalStoreAsync(): Promise<LoadJournalResult> {
   const fresh = createDefaultJournalStore();
   hasLoadedSuccessfully = true;
   loadErrorState = false;
+  recoveryPending = false;
   cachedStore = fresh;
   writeLocalStorageJournalStore(fresh);
   return { store: fresh };
 }
 
+export async function acceptJournalRecoveryAsync(store: JournalStore): Promise<boolean> {
+  const electron = getElectronBridge();
+  if (electron?.journalAcceptRecovery) {
+    const accepted = await electron.journalAcceptRecovery();
+    if (!accepted) return false;
+  }
+  recoveryPending = false;
+  return saveJournalStoreAsync(store);
+}
+
 export async function saveJournalStoreAsync(store: JournalStore): Promise<boolean> {
-  if (!hasLoadedSuccessfully || loadErrorState) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     return false;
   }
 
@@ -287,7 +310,7 @@ export function scheduleJournalSave(
   store: JournalStore,
   onStatusChange?: (status: 'saving' | 'saved' | 'error') => void
 ): void {
-  if (!hasLoadedSuccessfully || loadErrorState) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending) {
     onStatusChange?.('error');
     return;
   }
@@ -321,7 +344,7 @@ export function scheduleJournalSave(
 }
 
 export function flushJournalSaveSync(): void {
-  if (!hasLoadedSuccessfully || loadErrorState || !cachedStore) {
+  if (!hasLoadedSuccessfully || loadErrorState || recoveryPending || !cachedStore) {
     return;
   }
 

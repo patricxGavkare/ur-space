@@ -40,6 +40,7 @@ import type {
   WorkspaceStore,
 } from './types/canvas';
 import {
+  acceptWorkspaceRecoveryAsync,
   createWorkspace,
   exportWorkspaceStoreJson,
   loadThemePreference,
@@ -146,19 +147,31 @@ function inferFileType(fileName: string): FileLinkData['fileType'] {
 interface CanvasAppProps {
   initialStore: WorkspaceStore;
   recoveredFrom?: string;
+  recoveredDate?: string;
   darkMode: boolean;
   onToggleDarkMode: () => void;
 }
 
-function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: CanvasAppProps) {
+function CanvasApp({
+  initialStore,
+  recoveredFrom,
+  recoveredDate,
+  darkMode,
+  onToggleDarkMode,
+}: CanvasAppProps) {
   const [store, setStore] = useState<WorkspaceStore>(initialStore);
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(() =>
+    recoveredFrom ? { file: recoveredFrom, date: recoveredDate } : null
+  );
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | 'recovered'>(() =>
+    recoveredFrom ? 'recovered' : 'saved'
+  );
   const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [toast, setToast] = useState<string | null>(() =>
-    recoveredFrom ? `Recovered workspace from ${recoveredFrom}` : null
+    recoveredFrom ? `Recovered from backup (${recoveredFrom}) — not saved yet` : null
   );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
@@ -181,6 +194,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const storeRef = useRef(store);
+  const recoveredInfoRef = useRef(recoveredInfo);
 
   const dragSnapshotRef = useRef<CanvasSnapshot | null>(null);
   const resizeSnapshotRef = useRef<CanvasSnapshot | null>(null);
@@ -196,9 +210,19 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     nodesRef.current = nodes;
     edgesRef.current = edges;
     storeRef.current = store;
+    recoveredInfoRef.current = recoveredInfo;
 
     if (isFirstRenderRef.current) {
       isFirstRenderRef.current = false;
+      return;
+    }
+
+    if (recoveredInfo) {
+      hasPendingSaveRef.current = false;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
       return;
     }
 
@@ -225,7 +249,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
       void saveWorkspaceStoreAsync(synced)
         .then((ok) => {
           isSaveInFlightRef.current = false;
-          if (!hasPendingSaveRef.current) {
+          if (!hasPendingSaveRef.current && !recoveredInfoRef.current) {
             setSaveStatus(ok ? 'saved' : 'error');
             if (!ok) {
               setToast('Warning: Failed to save workspace changes to disk.');
@@ -234,7 +258,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         })
         .catch(() => {
           isSaveInFlightRef.current = false;
-          if (!hasPendingSaveRef.current) {
+          if (!hasPendingSaveRef.current && !recoveredInfoRef.current) {
             setSaveStatus('error');
             setToast('Warning: Failed to save workspace changes to disk.');
           }
@@ -244,7 +268,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
     return () => {
       window.clearTimeout(statusTimer);
     };
-  }, [nodes, edges, store]);
+  }, [nodes, edges, store, recoveredInfo]);
 
   // Flush pending or in-flight save synchronously on window beforeunload
   useEffect(() => {
@@ -253,7 +277,7 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (hasPendingSaveRef.current || isSaveInFlightRef.current) {
+      if (!recoveredInfoRef.current && (hasPendingSaveRef.current || isSaveInFlightRef.current)) {
         hasPendingSaveRef.current = false;
         const synced = mergeActiveCanvasIntoStore(
           storeRef.current,
@@ -1231,6 +1255,51 @@ function CanvasApp({ initialStore, recoveredFrom, darkMode, onToggleDarkMode }: 
         />
       </ReactFlow>
 
+      {recoveredInfo && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92%] rounded-2xl border-2 border-amber-400/70 bg-amber-50/95 dark:bg-amber-950/95 text-amber-900 dark:text-amber-100 shadow-2xl px-4 py-2.5 flex items-center justify-between gap-3 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+            <div className="text-xs leading-snug min-w-0">
+              <span className="font-bold">Recovered from backup, not saved yet:</span>{' '}
+              <span className="font-mono text-[11px]">{recoveredInfo.file}</span>
+              {recoveredInfo.date && (
+                <span className="opacity-80">
+                  {' '}
+                  ({new Date(recoveredInfo.date).toLocaleString()})
+                </span>
+              )}
+              . Saves are paused until you confirm.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void (async () => {
+                const ok = await acceptWorkspaceRecoveryAsync();
+                if (!ok) {
+                  showToast('Failed to unlock recovery save state.');
+                  return;
+                }
+                recoveredInfoRef.current = null;
+                setRecoveredInfo(null);
+                setSaveStatus('saving');
+                const synced = mergeActiveCanvasIntoStore(
+                  storeRef.current,
+                  nodesRef.current,
+                  edgesRef.current
+                );
+                const saved = await saveWorkspaceStoreAsync(synced);
+                setSaveStatus(saved ? 'saved' : 'error');
+                showToast(saved ? 'Recovered workspace confirmed and saved.' : 'Save failed.');
+              })();
+            }}
+            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition shadow"
+          >
+            Continue with recovered data
+          </button>
+        </div>
+      )}
+
       {toast && (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-2xl">
           {toast}
@@ -1311,6 +1380,7 @@ export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference());
   const [initialStore, setInitialStore] = useState<WorkspaceStore | null>(null);
   const [recoveredFrom, setRecoveredFrom] = useState<string | undefined>(undefined);
+  const [recoveredDate, setRecoveredDate] = useState<string | undefined>(undefined);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
 
   useEffect(() => {
@@ -1333,6 +1403,7 @@ export default function App() {
         }
         if ('store' in result) {
           setRecoveredFrom(result.recoveredFrom);
+          setRecoveredDate(result.recoveredDate);
           setInitialStore(result.store);
         }
       })
@@ -1408,6 +1479,7 @@ export default function App() {
       <CanvasApp
         initialStore={initialStore}
         recoveredFrom={recoveredFrom}
+        recoveredDate={recoveredDate}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
       />

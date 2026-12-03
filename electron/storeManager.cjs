@@ -96,6 +96,7 @@ function registerJsonFileStore({
   let saveQueue = Promise.resolve();
   let lastBackupTime = 0;
   let hasLoaded = false;
+  let recoveryPending = false;
   let latestWriteSeq = 0;
   const tempState = { count: 0 };
 
@@ -246,11 +247,13 @@ function registerJsonFileStore({
       } catch (err) {
         if (err && err.code === 'ENOENT') {
           hasLoaded = true;
+          recoveryPending = false;
           return null;
         }
         if (attempt === MAX_READ_RETRIES) {
           // I/O read failure persisted after retries; do not falsely quarantine as corrupt.
           hasLoaded = false;
+          recoveryPending = false;
           return { error: true, filePath: storePaths.mainFile };
         }
         if (retryDelayMs > 0) {
@@ -266,13 +269,16 @@ function registerJsonFileStore({
         throw new Error(`Invalid ${filePrefix} store structure`);
       }
       hasLoaded = true;
+      recoveryPending = false;
       return parsed;
     } catch {
       await quarantineCorruptFile(storePaths);
 
       const bestBackup = await findBestBackupCandidate(storePaths);
       if (bestBackup) {
-        hasLoaded = true;
+        // Keep hasLoaded = false until renderer explicitly accepts recovery!
+        hasLoaded = false;
+        recoveryPending = true;
         return {
           ...bestBackup.parsed,
           recoveredFrom: bestBackup.fileName,
@@ -283,12 +289,19 @@ function registerJsonFileStore({
       }
 
       hasLoaded = false;
+      recoveryPending = false;
       return { error: true, filePath: storePaths.mainFile };
     }
   });
 
+  ipcMain.handle(`${channelPrefix}:accept-recovery`, () => {
+    recoveryPending = false;
+    hasLoaded = true;
+    return true;
+  });
+
   ipcMain.handle(`${channelPrefix}:save`, async (_event, payload) => {
-    if (!hasLoaded) {
+    if (!hasLoaded || recoveryPending) {
       return false;
     }
     const storePaths = getStorePaths();
@@ -316,7 +329,7 @@ function registerJsonFileStore({
   });
 
   ipcMain.on(`${channelPrefix}:save-sync`, (event, payload) => {
-    if (!hasLoaded) {
+    if (!hasLoaded || recoveryPending) {
       event.returnValue = false;
       return;
     }
