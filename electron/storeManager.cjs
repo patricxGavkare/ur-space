@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULT_BACKUP_INTERVAL_MS = 10 * 60 * 1000;
+const DEFAULT_BACKUP_INTERVAL_MS = 2 * 60 * 1000;
+const DEFAULT_MAX_BACKUPS = 10;
 const DEFAULT_RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const MAX_READ_RETRIES = 5;
 const READ_RETRY_DELAY_MS = 150;
@@ -92,6 +93,7 @@ function registerJsonFileStore({
   fsApi = fs,
   retryDelayMs = READ_RETRY_DELAY_MS,
   backupIntervalMs = DEFAULT_BACKUP_INTERVAL_MS,
+  maxBackups = DEFAULT_MAX_BACKUPS,
 }) {
   let saveQueue = Promise.resolve();
   let lastBackupTime = 0;
@@ -99,6 +101,7 @@ function registerJsonFileStore({
   let recoveryPending = false;
   let rememberedMtimeMs = null;
   let latestWriteSeq = 0;
+  let backupSeq = 0;
   const tempState = { count: 0 };
 
   const readStatMtimeMs = async (filePath) => {
@@ -135,74 +138,141 @@ function registerJsonFileStore({
     return {
       userData,
       mainFile: path.join(userData, `${filePrefix}.json`),
-      backupFile: (index) => path.join(userData, `${filePrefix}.bak${index}.json`),
     };
+  };
+
+  const isTimestampedBackupName = (name) =>
+    name.startsWith(`${filePrefix}.bak-`) && name.endsWith('.json');
+
+  const makeBackupPath = (storePaths) => {
+    const seq = String(++backupSeq).padStart(3, '0');
+    return path.join(storePaths.userData, `${filePrefix}.bak-${makeFileSafeTimestamp()}-${seq}.json`);
+  };
+
+  const listTimestampedBackupsAsync = async (userData) => {
+    try {
+      const entries = await fsApi.promises.readdir(userData);
+      return entries.filter(isTimestampedBackupName).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return [];
+    }
+  };
+
+  const listTimestampedBackupsSync = (userData) => {
+    try {
+      return fsApi
+        .readdirSync(userData)
+        .filter(isTimestampedBackupName)
+        .sort((a, b) => a.localeCompare(b));
+    } catch {
+      return [];
+    }
+  };
+
+  const initLastBackupTimeAsync = async (storePaths) => {
+    if (lastBackupTime !== 0) return;
+    const timestamped = await listTimestampedBackupsAsync(storePaths.userData);
+    const newestName =
+      timestamped.length > 0 ? timestamped[timestamped.length - 1] : `${filePrefix}.bak1.json`;
+    try {
+      const stat = await fsApi.promises.stat(path.join(storePaths.userData, newestName));
+      lastBackupTime = stat.mtimeMs;
+    } catch {
+      lastBackupTime = 0;
+    }
+  };
+
+  const initLastBackupTimeSync = (storePaths) => {
+    if (lastBackupTime !== 0) return;
+    const timestamped = listTimestampedBackupsSync(storePaths.userData);
+    const newestName =
+      timestamped.length > 0 ? timestamped[timestamped.length - 1] : `${filePrefix}.bak1.json`;
+    try {
+      const candidatePath = path.join(storePaths.userData, newestName);
+      if (fsApi.existsSync(candidatePath)) {
+        lastBackupTime = fsApi.statSync(candidatePath).mtimeMs;
+      }
+    } catch {
+      lastBackupTime = 0;
+    }
+  };
+
+  const pruneBackupsAsync = async (userData) => {
+    const sorted = await listTimestampedBackupsAsync(userData);
+    const excess = sorted.length - maxBackups;
+    for (let i = 0; i < excess; i++) {
+      try {
+        await fsApi.promises.unlink(path.join(userData, sorted[i]));
+      } catch {
+        // Ignore prune error
+      }
+    }
+  };
+
+  const pruneBackupsSync = (userData) => {
+    const sorted = listTimestampedBackupsSync(userData);
+    const excess = sorted.length - maxBackups;
+    for (let i = 0; i < excess; i++) {
+      try {
+        fsApi.unlinkSync(path.join(userData, sorted[i]));
+      } catch {
+        // Ignore prune error
+      }
+    }
+  };
+
+  const takeBackupNowAsync = async () => {
+    const storePaths = getStorePaths();
+    try {
+      await fsApi.promises.access(storePaths.mainFile, fsApi.constants.F_OK);
+    } catch {
+      return null;
+    }
+    const backupPath = makeBackupPath(storePaths);
+    await fsApi.promises.mkdir(storePaths.userData, { recursive: true });
+    await fsApi.promises.copyFile(storePaths.mainFile, backupPath);
+    lastBackupTime = Date.now();
+    await pruneBackupsAsync(storePaths.userData);
+    return path.basename(backupPath);
+  };
+
+  const takeBackupNowSync = () => {
+    const storePaths = getStorePaths();
+    try {
+      if (!fsApi.existsSync(storePaths.mainFile)) return null;
+      const backupPath = makeBackupPath(storePaths);
+      fsApi.mkdirSync(storePaths.userData, { recursive: true });
+      fsApi.copyFileSync(storePaths.mainFile, backupPath);
+      lastBackupTime = Date.now();
+      pruneBackupsSync(storePaths.userData);
+      return path.basename(backupPath);
+    } catch {
+      return null;
+    }
   };
 
   const rotateBackupsIfDue = async (storePaths) => {
     try {
       await fsApi.promises.access(storePaths.mainFile, fsApi.constants.F_OK);
     } catch {
-      return;
+      return null;
     }
 
-    if (lastBackupTime === 0) {
-      try {
-        const stat = await fsApi.promises.stat(storePaths.backupFile(1));
-        lastBackupTime = stat.mtimeMs;
-      } catch {
-        lastBackupTime = 0;
-      }
-    }
-
+    await initLastBackupTimeAsync(storePaths);
     const now = Date.now();
     if (now - lastBackupTime < backupIntervalMs) {
-      return;
+      return null;
     }
 
-    const bak1 = storePaths.backupFile(1);
-    const bak2 = storePaths.backupFile(2);
-    const bak3 = storePaths.backupFile(3);
-
-    try {
-      await fsApi.promises.access(bak2, fsApi.constants.F_OK);
-      await fsApi.promises.copyFile(bak2, bak3);
-    } catch {
-      // bak2 does not exist yet
-    }
-
-    try {
-      await fsApi.promises.access(bak1, fsApi.constants.F_OK);
-      await fsApi.promises.copyFile(bak1, bak2);
-    } catch {
-      // bak1 does not exist yet
-    }
-
-    await fsApi.promises.copyFile(storePaths.mainFile, bak1);
-    lastBackupTime = now;
+    return takeBackupNowAsync();
   };
 
   const rotateBackupsSyncIfDue = (storePaths) => {
-    if (!fsApi.existsSync(storePaths.mainFile)) return;
-    const bak1 = storePaths.backupFile(1);
-    const bak2 = storePaths.backupFile(2);
-    const bak3 = storePaths.backupFile(3);
-
-    if (lastBackupTime === 0 && fsApi.existsSync(bak1)) {
-      try {
-        lastBackupTime = fsApi.statSync(bak1).mtimeMs;
-      } catch {
-        lastBackupTime = 0;
-      }
-    }
-
+    if (!fsApi.existsSync(storePaths.mainFile)) return null;
+    initLastBackupTimeSync(storePaths);
     const now = Date.now();
-    if (now - lastBackupTime < backupIntervalMs) return;
-
-    if (fsApi.existsSync(bak2)) fsApi.copyFileSync(bak2, bak3);
-    if (fsApi.existsSync(bak1)) fsApi.copyFileSync(bak1, bak2);
-    fsApi.copyFileSync(storePaths.mainFile, bak1);
-    lastBackupTime = now;
+    if (now - lastBackupTime < backupIntervalMs) return null;
+    return takeBackupNowSync();
   };
 
   const quarantineCorruptFile = async (storePaths) => {
@@ -423,6 +493,11 @@ function registerJsonFileStore({
       event.returnValue = false;
     }
   });
+
+  return {
+    takeBackupNowAsync,
+    takeBackupNowSync,
+  };
 }
 
 module.exports = {

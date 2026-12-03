@@ -135,29 +135,29 @@ function isValidSleepStoreObject(parsed) {
 }
 
 // 4. File-based Workspace, Journal & Sleep Stores
-registerJsonFileStore({
-  ipcMain,
-  getUserDataDir: () => app.getPath('userData'),
-  channelPrefix: 'store',
-  filePrefix: 'workspaces',
-  isValid: isValidWorkspaceStoreObject,
-});
-
-registerJsonFileStore({
-  ipcMain,
-  getUserDataDir: () => app.getPath('userData'),
-  channelPrefix: 'journal',
-  filePrefix: 'journal',
-  isValid: isValidJournalStoreObject,
-});
-
-registerJsonFileStore({
-  ipcMain,
-  getUserDataDir: () => app.getPath('userData'),
-  channelPrefix: 'sleep',
-  filePrefix: 'sleep',
-  isValid: isValidSleepStoreObject,
-});
+const storeHandles = [
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'store',
+    filePrefix: 'workspaces',
+    isValid: isValidWorkspaceStoreObject,
+  }),
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'journal',
+    filePrefix: 'journal',
+    isValid: isValidJournalStoreObject,
+  }),
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'sleep',
+    filePrefix: 'sleep',
+    isValid: isValidSleepStoreObject,
+  }),
+];
 
 // 5. Encrypted Secret Store via Electron safeStorage
 ipcMain.handle('secret:set', async (_event, name, value) => {
@@ -322,6 +322,12 @@ if (!gotTheLock) {
     });
   });
 }
+
+app.on('before-quit', () => {
+  for (const handle of storeHandles) {
+    handle.takeBackupNowSync();
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
