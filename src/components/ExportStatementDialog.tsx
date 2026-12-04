@@ -18,6 +18,7 @@ import {
   type Statement,
   type StatementInclude,
 } from '../export/statementData';
+import { runStatementExports } from '../export/exportFiles';
 import {
   extractHabitDataFromWorkspaces,
   type ExportedHabitTrackerEntry,
@@ -430,10 +431,15 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
 
       if (onExportComplete) {
         await onExportComplete(statement, formats);
+        onClose();
       } else {
-        setExportNotice(`Prepared statement #${statement.statementId} (${statement.period.loggedDays} logged days).`);
+        const outcome = await runStatementExports(statement, formats);
+        if (outcome.savedPaths.length > 0 || outcome.browserDownloadedCount > 0) {
+          onClose();
+        } else {
+          setExportNotice('Export cancelled.');
+        }
       }
-      onClose();
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Failed to build statement.');
     } finally {

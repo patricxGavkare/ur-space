@@ -190,6 +190,20 @@ export interface ElectronBridge {
   fileReadImage?: (filePath: string) => Promise<string | null>;
   openLogsFolder?: () => Promise<{ success: boolean; logsDir?: string; error?: string }>;
   backupAllNow?: () => Promise<{ ok: boolean; backups: string[] }>;
+  exportSaveFile?: (payload: {
+    defaultName: string;
+    from: string;
+    to: string;
+    ext: string;
+    formatLabel: string;
+    bytes: Uint8Array | string;
+  }) => Promise<{ path: string } | null>;
+  exportSaveFolder?: (payload: {
+    from: string;
+    to: string;
+    files: Array<{ name: string; bytes: Uint8Array | string }>;
+  }) => Promise<{ path: string; firstFilePath?: string; files: string[] } | null>;
+  exportRenderPdf?: (html: string) => Promise<Uint8Array>;
   isDesktop?: boolean;
 }
 

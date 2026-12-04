@@ -187,6 +187,9 @@ function CanvasApp({
   const [toast, setToast] = useState<string | null>(() =>
     recoveredFrom ? `Recovered from backup (${recoveredFrom}) — not saved yet` : null
   );
+  const [toastAction, setToastAction] = useState<{ label: string; onClick: () => void } | null>(
+    null
+  );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const activeWorkspace = useMemo(
@@ -320,12 +323,44 @@ function CanvasApp({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === message ? null : curr));
-    }, 3000);
-  }, []);
+  const showToast = useCallback(
+    (message: string, action?: { label: string; onClick: () => void }) => {
+      setToast(message);
+      setToastAction(action ?? null);
+      const durationMs = action ? 6500 : 3000;
+      window.setTimeout(() => {
+        setToast((curr) => {
+          if (curr === message) {
+            setToastAction(null);
+            return null;
+          }
+          return curr;
+        });
+      }, durationMs);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const handleToastEvent = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          message?: string;
+          actionLabel?: string;
+          onAction?: () => void;
+        }>
+      ).detail;
+      if (!detail?.message) return;
+      showToast(
+        detail.message,
+        detail.actionLabel && detail.onAction
+          ? { label: detail.actionLabel, onClick: detail.onAction }
+          : undefined
+      );
+    };
+    window.addEventListener('ur-space:toast', handleToastEvent);
+    return () => window.removeEventListener('ur-space:toast', handleToastEvent);
+  }, [showToast]);
 
   const pushSnapshot = useCallback((snapshot?: CanvasSnapshot) => {
     const snap = snapshot ?? cloneSnapshot(nodesRef.current, edgesRef.current);
@@ -1468,8 +1503,22 @@ function CanvasApp({
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-2xl">
-          {toast}
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-3 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-2xl">
+          <span>{toast}</span>
+          {toastAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toastAction.onClick;
+                setToast(null);
+                setToastAction(null);
+                fn();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-[11px] font-semibold transition"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
 

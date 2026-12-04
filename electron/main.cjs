@@ -262,6 +262,125 @@ ipcMain.handle('secret:get', async (_event, name) => {
   }
 });
 
+// 6.5 Statement Export (Native Save Dialog, Folder Export, Offline Print-to-PDF)
+function toBuffer(bytes) {
+  if (typeof bytes === 'string') {
+    return Buffer.from(bytes, 'utf8');
+  }
+  if (Buffer.isBuffer(bytes)) {
+    return bytes;
+  }
+  if (ArrayBuffer.isView(bytes)) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  if (bytes instanceof ArrayBuffer) {
+    return Buffer.from(bytes);
+  }
+  if (Array.isArray(bytes)) {
+    return Buffer.from(bytes);
+  }
+  throw new Error('Unsupported byte payload for export.');
+}
+
+ipcMain.handle('export:save-file', async (_event, payload) => {
+  const { defaultName, from, to, ext, formatLabel, bytes } = payload || {};
+  const safeExt = String(ext || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
+  const fallbackName =
+    from && to
+      ? `UR_SPACE_Statement_${from}_to_${to}.${safeExt}`
+      : `UR_SPACE_Statement.${safeExt}`;
+  const suggestedName = typeof defaultName === 'string' && defaultName.trim() ? defaultName.trim() : fallbackName;
+
+  const filterMap = {
+    pdf: [{ name: 'PDF Document', extensions: ['pdf'] }],
+    xlsx: [{ name: 'Excel Workbook', extensions: ['xlsx'] }],
+    csv: [{ name: 'CSV File', extensions: ['csv'] }],
+    md: [{ name: 'Markdown Document', extensions: ['md'] }],
+  };
+
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save UR_SPACE Statement',
+    defaultPath: suggestedName,
+    filters: filterMap[safeExt] || [{ name: 'All Files', extensions: ['*'] }],
+  });
+
+  if (result.canceled || !result.filePath) {
+    return null;
+  }
+
+  const buffer = toBuffer(bytes);
+  await fs.promises.mkdir(path.dirname(result.filePath), { recursive: true });
+  await fs.promises.writeFile(result.filePath, buffer);
+  logger.info(
+    `Export saved: format=${formatLabel || safeExt} range=${from || 'n/a'}..${to || 'n/a'} path=${result.filePath}`
+  );
+  return { path: result.filePath };
+});
+
+ipcMain.handle('export:save-folder', async (_event, payload) => {
+  const { from, to, files } = payload || {};
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('No CSV files provided for folder export.');
+  }
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose Folder for CSV Statement Files',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return null;
+  }
+
+  const folderPath = result.filePaths[0];
+  const savedFiles = [];
+  for (const file of files) {
+    const safeName = path.basename(String(file?.name || 'export.csv'));
+    const fullPath = path.join(folderPath, safeName);
+    await fs.promises.writeFile(fullPath, toBuffer(file?.bytes ?? ''));
+    savedFiles.push(fullPath);
+  }
+
+  logger.info(
+    `Export saved: format=csv range=${from || 'n/a'}..${to || 'n/a'} path=${folderPath} files=${savedFiles.length}`
+  );
+  return {
+    path: folderPath,
+    firstFilePath: savedFiles[0] || folderPath,
+    files: savedFiles,
+  };
+});
+
+ipcMain.handle('export:render-pdf', async (_event, html) => {
+  if (typeof html !== 'string' || !html.trim()) {
+    throw new Error('Empty HTML content for PDF export.');
+  }
+  const pdfWindow = new BrowserWindow({
+    show: false,
+    width: 1100,
+    height: 850,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  try {
+    await pdfWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const pdfBuffer = await pdfWindow.webContents.printToPDF({
+      printBackground: true,
+      landscape: false,
+      pageSize: 'A4',
+      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+    });
+    return new Uint8Array(pdfBuffer);
+  } finally {
+    if (!pdfWindow.isDestroyed()) {
+      pdfWindow.destroy();
+    }
+  }
+});
+
 // 6. File Existence & Cached Native Thumbnails
 ipcMain.handle('file:exists', async (_event, filePath) => {
   if (!filePath || typeof filePath !== 'string') return false;
