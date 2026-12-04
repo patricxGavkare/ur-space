@@ -1,0 +1,1517 @@
+import type { HabitItem } from '../types/canvas';
+import {
+  DEFAULT_JOURNAL_CONFIG,
+  type JournalEntry,
+  type JournalStore,
+} from '../types/journal';
+import {
+  DEFAULT_SLEEP_CONFIG,
+  DEFAULT_SLEEP_TRIGGERS,
+  type SleepConfig,
+  type SleepEnergyRatings,
+  type SleepEntry,
+  type SleepStore,
+  type SleepTriggers,
+} from '../types/sleep';
+import type { ExportedHabitTrackerEntry } from '../services/fullBackup';
+import { loadUserName } from '../services/storage';
+import {
+  getHabitCountOnDate,
+  getHabitDayStatus,
+  getHabitTargetCount,
+  type HabitDayStatus,
+} from '../utils/habitAnalytics';
+import {
+  computeCurrentStreak,
+  computeLongestStreak,
+  countPillarsDone,
+  formatLocalDateKey,
+  getEntryOneLineSummary,
+  getHabitsForDate,
+  getTodayDateKey,
+  isEntryLogged,
+  parseDateKey,
+  shiftDateKey,
+} from '../utils/journalAnalytics';
+import {
+  circularTimeDiffMinutes,
+  compute7DaySleepDebt,
+  computeSleepCurrentStreak,
+  computeSleepEntryMetrics,
+  computeSleepLongestStreak,
+  computeSocialJetlagMinutes,
+  getGoalMinutesForDate,
+  isSleepEntryLogged,
+  type SleepScoreBreakdown,
+} from '../utils/sleepAnalytics';
+
+export interface StatementInclude {
+  sleep: boolean;
+  journal: boolean;
+  habits: boolean;
+}
+
+export interface BuildStatementParams {
+  sleepStore?: SleepStore | null;
+  journalStore?: JournalStore | null;
+  habitData?: ExportedHabitTrackerEntry[] | null;
+  from: string;
+  to: string;
+  include: StatementInclude;
+  includeEmptyDays: boolean;
+  shareSafe: boolean;
+  holderName?: string;
+  generatedAt?: string;
+  appVersion?: string;
+}
+
+export type StatementDayStatus = 'Logged' | 'Locked' | 'No log';
+
+export interface StatementSleepDay {
+  sleepAt: string;
+  wakeAt: string;
+  napEnabled: boolean;
+  napMinutes: number;
+  mainSleepMinutes: number;
+  timeInBedMinutes: number;
+  timeAsleepMinutes: number;
+  totalMinutes: number;
+  effectiveRecoveryMinutes: number;
+  goalMinutes: number;
+  deficitMinutes: number;
+  runningDebtMinutes: number;
+  avgEnergy: number;
+  energy: SleepEnergyRatings;
+  score: number;
+  scoreBreakdown: SleepScoreBreakdown;
+  latencyMinutes?: number;
+  nightWakeCount?: number;
+  nightAwakeMinutes?: number;
+  restedRating?: number;
+  triggers: SleepTriggers;
+  customTrigger: string;
+  locked: boolean;
+}
+
+export interface StatementJournalDay {
+  pillarsDone: number;
+  pillarsTotal: number;
+  pillarNames: string[];
+  habitsDone: number;
+  habitsTotal: number;
+  answersCount: number;
+  answers: Record<string, string>;
+  answerSummary: string;
+  locked: boolean;
+}
+
+export interface StatementHabitColumn {
+  key: string; // `${nodeId}:${habitId}`
+  trackerId: string;
+  trackerTitle: string;
+  workspaceName: string;
+  habitId: string;
+  habitName: string;
+  targetCount: number;
+  unit?: string;
+}
+
+export interface StatementHabitsDay {
+  dueCount: number;
+  doneCount: number;
+  partialCount: number;
+  frozenCount: number;
+  restCount: number;
+  missedCount: number;
+  statuses: Record<string, HabitDayStatus>;
+  counts: Record<string, number>;
+  notes: Record<string, string>;
+}
+
+export interface StatementDailyRow {
+  date: string;
+  dayOfWeek: string;
+  status: StatementDayStatus;
+  locked: boolean;
+  sleepLogged: boolean;
+  journalLogged: boolean;
+  habitsLogged: boolean;
+  runningSleepDebtMinutes: number | null;
+  sleep: StatementSleepDay | null;
+  journal: StatementJournalDay | null;
+  habits: StatementHabitsDay | null;
+}
+
+export interface StatementOpeningClosing {
+  sleepDebtMinutes: number;
+  sevenDaySleepDebtMinutes: number;
+  journalStreakDays: number;
+}
+
+export interface StatementSleepTotals {
+  loggedDays: number;
+  emptyDays: number;
+  totalAsleepMinutes: number;
+  avgAsleepMinutes: number | null;
+  avgMainSleepMinutes: number | null;
+  avgTimeInBedMinutes: number | null;
+  totalNapMinutes: number;
+  avgNapMinutes: number | null;
+  napDays: number;
+  avgGoalMinutes: number | null;
+  totalDeficitMinutes: number;
+  avgScore: number | null;
+  minScore: number | null;
+  maxScore: number | null;
+  avgEnergy: number | null;
+  consistencyPct: number;
+  currentStreak: number;
+  longestStreak: number;
+  socialJetlagMinutes: number | null;
+  triggerCounts: {
+    lateCaffeine: number;
+    screensBeforeBed: number;
+    lateWorkout: number;
+    heavyLateMeal: number;
+  };
+}
+
+export interface StatementJournalTotals {
+  loggedDays: number;
+  emptyDays: number;
+  totalPillarsDone: number;
+  avgPillarsDone: number | null;
+  avgHabitsPct: number | null;
+  totalAnswersCount: number;
+  currentStreak: number;
+  longestStreak: number;
+  consistencyPct: number;
+  lockedDays: number;
+}
+
+export interface StatementHabitsTotals {
+  activeTrackersCount: number;
+  totalHabitsCount: number;
+  trackedDays: number;
+  totalDoneMarks: number;
+  totalPartialMarks: number;
+  totalFrozenMarks: number;
+  overallCompletionPct: number | null;
+}
+
+export interface StatementRollup {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  calendarDays: number;
+  loggedDays: number;
+  sleepLoggedDays: number;
+  totalSleepMinutes: number;
+  avgSleepMinutes: number | null;
+  avgSleepScore: number | null;
+  avgEnergy: number | null;
+  netDeficitMinutes: number;
+  closingDebtMinutes: number | null;
+  scheduleRegularityMinutes: number | null;
+  journalLoggedDays: number;
+  avgPillarsDone: number | null;
+  avgJournalHabitsPct: number | null;
+  habitDoneMarks: number;
+  habitCompletionPct: number | null;
+}
+
+export interface StatementMetricDelta {
+  current: number | null;
+  previous: number | null;
+  delta: number | null;
+}
+
+export interface StatementPeriodComparison {
+  previousFrom: string;
+  previousTo: string;
+  sleep: {
+    loggedDays: StatementMetricDelta;
+    avgAsleepMinutes: StatementMetricDelta;
+    avgScore: StatementMetricDelta;
+    avgEnergy: StatementMetricDelta;
+    closingDebtMinutes: StatementMetricDelta;
+    consistencyPct: StatementMetricDelta;
+  };
+  journal: {
+    loggedDays: StatementMetricDelta;
+    avgPillarsDone: StatementMetricDelta;
+    avgHabitsPct: StatementMetricDelta;
+    consistencyPct: StatementMetricDelta;
+  };
+  habits: {
+    trackedDays: StatementMetricDelta;
+    overallCompletionPct: StatementMetricDelta;
+  };
+}
+
+export interface StatementBestWeekHighlight {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  avgSleepScore: number | null;
+  avgSleepMinutes: number | null;
+  avgPillarsDone: number | null;
+  habitCompletionPct: number | null;
+  metricLabel: string;
+}
+
+export interface StatementStreakHighlight {
+  days: number;
+  from: string;
+  to: string;
+  domain: 'sleep' | 'journal' | 'overall';
+}
+
+export interface StatementWorstSleepHighlight {
+  date: string;
+  score: number;
+  totalMinutes: number;
+  goalMinutes: number;
+  deficitMinutes: number;
+  avgEnergy: number;
+}
+
+export interface StatementRegularWeekHighlight {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  avgShiftMinutes: number;
+  sleepLoggedDays: number;
+}
+
+export interface StatementHighlights {
+  bestWeek: StatementBestWeekHighlight | null;
+  longestStreak: StatementStreakHighlight | null;
+  worstSleepNight: StatementWorstSleepHighlight | null;
+  mostRegularWeek: StatementRegularWeekHighlight | null;
+}
+
+export interface StatementCorrelationMetric {
+  id: 'asleep_vs_next_day_pillars' | 'asleep_vs_avg_energy';
+  label: string;
+  xLabel: string;
+  yLabel: string;
+  n: number;
+  r: number | null;
+  hidden: boolean;
+  pairs: Array<{ date: string; x: number; y: number }>;
+}
+
+export interface StatementCorrelations {
+  hidden: boolean;
+  asleepVsNextDayPillars: StatementCorrelationMetric;
+  asleepVsAvgEnergy: StatementCorrelationMetric;
+}
+
+export interface StatementPeriod {
+  from: string;
+  to: string;
+  totalDays: number;
+  loggedDays: number;
+  emptyDays: number;
+  previousFrom: string;
+  previousTo: string;
+  label: string;
+}
+
+export interface Statement {
+  statementId: string;
+  generatedAt: string;
+  appVersion: string;
+  holderName: string;
+  shareSafe: boolean;
+  includeEmptyDays: boolean;
+  include: StatementInclude;
+  period: StatementPeriod;
+  opening: StatementOpeningClosing;
+  closing: StatementOpeningClosing;
+  dailyRows: StatementDailyRow[];
+  habitColumns: StatementHabitColumn[];
+  journalQuestions: Array<{ id: string; title: string }>;
+  sleepGoalMinutes: number;
+  totals: {
+    sleep: StatementSleepTotals;
+    journal: StatementJournalTotals;
+    habits: StatementHabitsTotals;
+  };
+  weekly: StatementRollup[];
+  monthly: StatementRollup[];
+  comparison: StatementPeriodComparison;
+  highlights: StatementHighlights;
+  correlations: StatementCorrelations;
+}
+
+interface InternalComputedDay {
+  date: string;
+  dayOfWeek: string;
+  status: StatementDayStatus;
+  locked: boolean;
+  anyLogged: boolean;
+  sleepLogged: boolean;
+  journalLogged: boolean;
+  habitsLogged: boolean;
+  runningSleepDebtMinutes: number | null;
+  sleep: StatementSleepDay | null;
+  journal: StatementJournalDay | null;
+  habits: StatementHabitsDay | null;
+}
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+export function enumerateDateKeys(from: string, to: string): string[] {
+  const start = parseDateKey(from);
+  const end = parseDateKey(to);
+  if (!start || !end || from > to) return [];
+
+  const keys: string[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const endMs = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
+
+  while (cursor.getTime() <= endMs) {
+    keys.push(formatLocalDateKey(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return keys;
+}
+
+export function formatStatementDateRangeLabel(from: string, to: string): string {
+  const fmt = (key: string) => {
+    const parsed = parseDateKey(key);
+    if (!parsed) return key;
+    const day = String(parsed.getDate()).padStart(2, '0');
+    const month = parsed.toLocaleDateString('en-US', { month: 'short' });
+    const year = parsed.getFullYear();
+    return `${day} ${month} ${year}`;
+  };
+  return `${fmt(from)} - ${fmt(to)}`;
+}
+
+/**
+ * Produces deterministic canonical JSON (object keys sorted alphabetically, undefined omitted)
+ * for computing stable SHA-256 statement fingerprints.
+ */
+export function canonicalJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJsonStringify(item))).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort((a, b) => a.localeCompare(b));
+  const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`);
+  return `{${entries.join(',')}}`;
+}
+
+export async function computeShortSha256Hex(canonicalPayload: string, length = 10): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Web Crypto crypto.subtle is unavailable for statementId generation.');
+  }
+  const encoded = new TextEncoder().encode(canonicalPayload);
+  const digest = await subtle.digest('SHA-256', encoded);
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex.slice(0, length);
+}
+
+function resolveDefaultHolderName(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = loadUserName().trim();
+      if (saved) return saved;
+    }
+  } catch {
+    // Ignore storage read failures in headless / SSR checks
+  }
+  return 'UR_SPACE User';
+}
+
+function sanitizeSleepEntryForShareSafe(entry: SleepEntry): SleepEntry {
+  const cleaned: SleepEntry = {
+    date: entry.date,
+    sleepAt: entry.sleepAt,
+    wakeAt: entry.wakeAt,
+    napEnabled: entry.napEnabled,
+    napStart: entry.napStart,
+    napEnd: entry.napEnd,
+    energy: { ...entry.energy },
+    sleepLatencyMinutes: entry.sleepLatencyMinutes,
+    nightWakeCount: entry.nightWakeCount,
+    nightAwakeMinutes: entry.nightAwakeMinutes,
+    restedRating: entry.restedRating,
+    triggers: entry.triggers ? { ...entry.triggers } : undefined,
+    customTrigger: '',
+    locked: entry.locked,
+    scoreVersion: entry.scoreVersion,
+    updatedAt: entry.updatedAt,
+  };
+  return cleaned;
+}
+
+function sanitizeJournalEntryForShareSafe(entry: JournalEntry): JournalEntry {
+  return {
+    date: entry.date,
+    answers: {},
+    habits: { ...(entry.habits ?? {}) },
+    pillars: { ...(entry.pillars ?? {}) },
+    autoPillars: entry.autoPillars ? { ...entry.autoPillars } : undefined,
+    dismissedAutoPillars: entry.dismissedAutoPillars ? { ...entry.dismissedAutoPillars } : undefined,
+    locked: entry.locked,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+function sanitizeHabitItemForShareSafe(habit: HabitItem): HabitItem {
+  const cloned: HabitItem & { note?: unknown; notes?: unknown } = {
+    ...habit,
+    days: { ...(habit.days ?? {}) },
+    counts: habit.counts ? { ...habit.counts } : undefined,
+    frozenDays: habit.frozenDays ? { ...habit.frozenDays } : undefined,
+  };
+  delete cloned.note;
+  delete cloned.notes;
+  return cloned;
+}
+
+function extractHabitDayNote(habit: HabitItem, dateKey: string): string {
+  const raw = habit as HabitItem & {
+    note?: unknown;
+    notes?: Record<string, unknown> | unknown;
+  };
+  if (raw.notes && typeof raw.notes === 'object' && !Array.isArray(raw.notes)) {
+    const val = (raw.notes as Record<string, unknown>)[dateKey];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  if (typeof raw.note === 'string' && raw.note.trim()) {
+    return raw.note.trim();
+  }
+  return '';
+}
+
+function hasHabitActivityOnDate(habits: HabitItem[], dateKey: string): boolean {
+  return habits.some(
+    (h) =>
+      Boolean(h.days?.[dateKey]) ||
+      (typeof h.counts?.[dateKey] === 'number' && (h.counts?.[dateKey] ?? 0) > 0) ||
+      Boolean(h.frozenDays?.[dateKey])
+  );
+}
+
+/**
+ * Applies the exact UR_SPACE sleep debt update rule for a single logged night:
+ * deficit adds to debt, while surplus repays 50% of excess credit (floored at 0).
+ */
+function applySleepDebtStep(currentDebtMinutes: number, totalAsleepMinutes: number, goalMinutes: number): number {
+  const delta = goalMinutes - totalAsleepMinutes;
+  if (delta > 0) {
+    return Math.max(0, Math.round(currentDebtMinutes + delta));
+  }
+  if (delta < 0) {
+    return Math.max(0, Math.round(currentDebtMinutes - Math.round(Math.abs(delta) * 0.5)));
+  }
+  return Math.max(0, Math.round(currentDebtMinutes));
+}
+
+function computeHistoricalJournalStreakEndingAt(store: JournalStore, anchorDateKey: string): number {
+  const todayKey = getTodayDateKey();
+  if (anchorDateKey >= todayKey) {
+    return computeCurrentStreak(store, anchorDateKey);
+  }
+  let streak = 0;
+  let cursor = anchorDateKey;
+  while (isEntryLogged(store.entries[cursor])) {
+    streak += 1;
+    cursor = shiftDateKey(cursor, -1);
+  }
+  return streak;
+}
+
+function computeHistoricalSleepStreakEndingAt(store: SleepStore, anchorDateKey: string): number {
+  const todayKey = getTodayDateKey();
+  if (anchorDateKey >= todayKey) {
+    return computeSleepCurrentStreak(store, anchorDateKey);
+  }
+  let streak = 0;
+  let cursor = anchorDateKey;
+  while (isSleepEntryLogged(store.entries[cursor])) {
+    streak += 1;
+    cursor = shiftDateKey(cursor, -1);
+  }
+  return streak;
+}
+
+function computeStrictLongestStreakFromDates(sortedDateKeys: string[]): {
+  days: number;
+  from: string;
+  to: string;
+} | null {
+  if (sortedDateKeys.length === 0) return null;
+  let bestLen = 1;
+  let bestFrom = sortedDateKeys[0];
+  let bestTo = sortedDateKeys[0];
+
+  let curLen = 1;
+  let curFrom = sortedDateKeys[0];
+
+  for (let i = 1; i < sortedDateKeys.length; i++) {
+    if (shiftDateKey(sortedDateKeys[i - 1], 1) === sortedDateKeys[i]) {
+      curLen += 1;
+      if (curLen > bestLen) {
+        bestLen = curLen;
+        bestFrom = curFrom;
+        bestTo = sortedDateKeys[i];
+      }
+    } else {
+      curLen = 1;
+      curFrom = sortedDateKeys[i];
+    }
+  }
+
+  return { days: bestLen, from: bestFrom, to: bestTo };
+}
+
+function computeIsoWeekKeyAndBounds(dateKey: string): { key: string; mondayKey: string; sundayKey: string } {
+  const parsed = parseDateKey(dateKey) ?? new Date();
+  const mondayOffset = (parsed.getDay() + 6) % 7;
+  const mondayKey = shiftDateKey(dateKey, -mondayOffset);
+  const sundayKey = shiftDateKey(mondayKey, 6);
+
+  // ISO week number calculation
+  const d = new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
+  const key = `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+  return { key, mondayKey, sundayKey };
+}
+
+function formatShortMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return monthKey;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+function averageOrNull(values: number[], decimals = 1): number | null {
+  if (values.length === 0) return null;
+  const sum = values.reduce((a, b) => a + b, 0);
+  const factor = Math.pow(10, decimals);
+  return Math.round((sum / values.length) * factor) / factor;
+}
+
+function computeScheduleShiftAverageMinutes(days: InternalComputedDay[]): number | null {
+  const sleepDays = days.filter((d) => d.sleepLogged && d.sleep !== null);
+  if (sleepDays.length < 2) return null;
+
+  let shiftSum = 0;
+  let count = 0;
+  for (let i = 1; i < sleepDays.length; i++) {
+    const prev = sleepDays[i - 1].sleep!;
+    const curr = sleepDays[i].sleep!;
+    const bedShift = circularTimeDiffMinutes(prev.sleepAt, curr.sleepAt);
+    const wakeShift = circularTimeDiffMinutes(prev.wakeAt, curr.wakeAt);
+    shiftSum += (bedShift + wakeShift) / 2;
+    count += 1;
+  }
+  if (count === 0) return null;
+  return Math.round(shiftSum / count);
+}
+
+function buildRollupFromDays(
+  key: string,
+  label: string,
+  from: string,
+  to: string,
+  days: InternalComputedDay[]
+): StatementRollup {
+  const sleepDays = days.filter((d) => d.sleepLogged && d.sleep !== null);
+  const journalDays = days.filter((d) => d.journalLogged && d.journal !== null);
+
+  const sleepDurations = sleepDays.map((d) => d.sleep!.totalMinutes);
+  const sleepScores = sleepDays.map((d) => d.sleep!.score);
+  const sleepEnergies = sleepDays.map((d) => d.sleep!.avgEnergy);
+  const totalSleepMinutes = sleepDurations.reduce((a, b) => a + b, 0);
+  const netDeficitMinutes = sleepDays.reduce((sum, d) => sum + d.sleep!.deficitMinutes, 0);
+
+  let closingDebtMinutes: number | null = null;
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (days[i].runningSleepDebtMinutes !== null) {
+      closingDebtMinutes = days[i].runningSleepDebtMinutes;
+      break;
+    }
+  }
+
+  const pillarValues = journalDays.map((d) => d.journal!.pillarsDone);
+  const journalHabitPcts = journalDays
+    .filter((d) => d.journal!.habitsTotal > 0)
+    .map((d) => (d.journal!.habitsDone / d.journal!.habitsTotal) * 100);
+
+  let habitDue = 0;
+  let habitDone = 0;
+  for (const d of days) {
+    if (d.habits) {
+      habitDue += d.habits.dueCount;
+      habitDone += d.habits.doneCount;
+    }
+  }
+
+  return {
+    key,
+    label,
+    from,
+    to,
+    calendarDays: days.length,
+    loggedDays: days.filter((d) => d.anyLogged).length,
+    sleepLoggedDays: sleepDays.length,
+    totalSleepMinutes,
+    avgSleepMinutes:
+      sleepDurations.length > 0 ? Math.round(totalSleepMinutes / sleepDurations.length) : null,
+    avgSleepScore: averageOrNull(sleepScores, 1),
+    avgEnergy: averageOrNull(sleepEnergies, 1),
+    netDeficitMinutes,
+    closingDebtMinutes,
+    scheduleRegularityMinutes: computeScheduleShiftAverageMinutes(days),
+    journalLoggedDays: journalDays.length,
+    avgPillarsDone: averageOrNull(pillarValues, 1),
+    avgJournalHabitsPct:
+      journalHabitPcts.length > 0 ? Math.round(averageOrNull(journalHabitPcts, 1)!) : null,
+    habitDoneMarks: habitDone,
+    habitCompletionPct: habitDue > 0 ? Math.round((habitDone / habitDue) * 100) : null,
+  };
+}
+
+function computePearsonCorrelation(
+  id: StatementCorrelationMetric['id'],
+  label: string,
+  xLabel: string,
+  yLabel: string,
+  pairs: Array<{ date: string; x: number; y: number }>
+): StatementCorrelationMetric {
+  const n = pairs.length;
+  const hidden = n < 14;
+  if (n < 2) {
+    return { id, label, xLabel, yLabel, n, r: null, hidden, pairs };
+  }
+
+  const meanX = pairs.reduce((s, p) => s + p.x, 0) / n;
+  const meanY = pairs.reduce((s, p) => s + p.y, 0) / n;
+  let num = 0;
+  let denX = 0;
+  let denY = 0;
+
+  for (const p of pairs) {
+    const dx = p.x - meanX;
+    const dy = p.y - meanY;
+    num += dx * dy;
+    denX += dx * dx;
+    denY += dy * dy;
+  }
+
+  const den = Math.sqrt(denX * denY);
+  const r = den > 1e-9 ? Math.round((num / den) * 1000) / 1000 : null;
+
+  return { id, label, xLabel, yLabel, n, r, hidden, pairs };
+}
+
+function makeDelta(current: number | null, previous: number | null, decimals = 1): StatementMetricDelta {
+  if (current === null || previous === null) {
+    return { current, previous, delta: null };
+  }
+  const factor = Math.pow(10, decimals);
+  return {
+    current,
+    previous,
+    delta: Math.round((current - previous) * factor) / factor,
+  };
+}
+
+interface PeriodComputationResult {
+  days: InternalComputedDay[];
+  opening: StatementOpeningClosing;
+  closing: StatementOpeningClosing;
+  totals: Statement['totals'];
+}
+
+function computePeriodData(args: {
+  sleepStore: SleepStore;
+  journalStore: JournalStore;
+  habitColumns: StatementHabitColumn[];
+  habitTrackers: ExportedHabitTrackerEntry[];
+  allFlatHabits: HabitItem[];
+  from: string;
+  to: string;
+  include: StatementInclude;
+  shareSafe: boolean;
+}): PeriodComputationResult {
+  const {
+    sleepStore,
+    journalStore,
+    habitColumns,
+    habitTrackers,
+    allFlatHabits,
+    from,
+    to,
+    include,
+    shareSafe,
+  } = args;
+
+  const dateKeys = enumerateDateKeys(from, to);
+
+  // Compute opening sleep debt from ALL logged sleep days strictly before `from`
+  let runningDebt = 0;
+  if (include.sleep) {
+    const priorSleepDates = Object.keys(sleepStore.entries)
+      .filter((k) => Boolean(parseDateKey(k)) && k < from && isSleepEntryLogged(sleepStore.entries[k]))
+      .sort((a, b) => a.localeCompare(b));
+
+    for (const dKey of priorSleepDates) {
+      const entry = sleepStore.entries[dKey];
+      const goal = getGoalMinutesForDate(sleepStore.config, dKey);
+      const metrics = computeSleepEntryMetrics(entry, goal, {
+        dateKey: dKey,
+        storeEntries: sleepStore.entries,
+        config: sleepStore.config,
+      });
+      runningDebt = applySleepDebtStep(runningDebt, metrics.totalMinutes, goal);
+    }
+  }
+
+  const dayBeforeStart = shiftDateKey(from, -1);
+  const openingSevenDayDebt = include.sleep
+    ? compute7DaySleepDebt(sleepStore, dayBeforeStart).debtMinutes
+    : 0;
+  const openingJournalStreak = include.journal
+    ? computeHistoricalJournalStreakEndingAt(journalStore, dayBeforeStart)
+    : 0;
+
+  const opening: StatementOpeningClosing = {
+    sleepDebtMinutes: runningDebt,
+    sevenDaySleepDebtMinutes: openingSevenDayDebt,
+    journalStreakDays: openingJournalStreak,
+  };
+
+  const pillarNameById = new Map(journalStore.config.pillars.map((p) => [p.id, p.name]));
+
+  const days: InternalComputedDay[] = [];
+
+  for (const dateKey of dateKeys) {
+    const parsed = parseDateKey(dateKey);
+    const dayOfWeek = parsed ? WEEKDAY_NAMES[parsed.getDay()] : '';
+
+    const rawSleepEntry = include.sleep ? sleepStore.entries[dateKey] : undefined;
+    const sleepLogged = include.sleep && isSleepEntryLogged(rawSleepEntry);
+    let sleepDay: StatementSleepDay | null = null;
+
+    if (sleepLogged && rawSleepEntry) {
+      const goalMinutes = getGoalMinutesForDate(sleepStore.config, dateKey);
+      const journalForSleep = journalStore.entries[dateKey];
+      const metrics = computeSleepEntryMetrics(rawSleepEntry, goalMinutes, {
+        dateKey,
+        storeEntries: sleepStore.entries,
+        config: sleepStore.config,
+        journalEntry: journalForSleep,
+      });
+      runningDebt = applySleepDebtStep(runningDebt, metrics.totalMinutes, goalMinutes);
+
+      const triggers: SleepTriggers = rawSleepEntry.triggers
+        ? { ...rawSleepEntry.triggers }
+        : { ...DEFAULT_SLEEP_TRIGGERS };
+
+      sleepDay = {
+        sleepAt: rawSleepEntry.sleepAt,
+        wakeAt: rawSleepEntry.wakeAt,
+        napEnabled: rawSleepEntry.napEnabled,
+        napMinutes: metrics.napMinutes,
+        mainSleepMinutes: metrics.mainSleepMinutes,
+        timeInBedMinutes: metrics.timeInBedMinutes,
+        timeAsleepMinutes: metrics.timeAsleepMinutes,
+        totalMinutes: metrics.totalMinutes,
+        effectiveRecoveryMinutes: metrics.effectiveRecoveryMinutes,
+        goalMinutes: metrics.goalMinutes,
+        deficitMinutes: metrics.deficitMinutes,
+        runningDebtMinutes: runningDebt,
+        avgEnergy: metrics.avgEnergy,
+        energy: { ...rawSleepEntry.energy },
+        score: metrics.score,
+        scoreBreakdown: metrics.scoreBreakdown,
+        latencyMinutes: rawSleepEntry.sleepLatencyMinutes,
+        nightWakeCount: rawSleepEntry.nightWakeCount,
+        nightAwakeMinutes: rawSleepEntry.nightAwakeMinutes,
+        restedRating: rawSleepEntry.restedRating,
+        triggers,
+        customTrigger: shareSafe ? '' : (rawSleepEntry.customTrigger ?? '').trim(),
+        locked: Boolean(rawSleepEntry.locked),
+      };
+    }
+
+    const rawJournalEntry = include.journal ? journalStore.entries[dateKey] : undefined;
+    const journalLogged = include.journal && isEntryLogged(rawJournalEntry);
+    let journalDay: StatementJournalDay | null = null;
+
+    if (journalLogged && rawJournalEntry) {
+      const activeHabits = getHabitsForDate(journalStore.config, dateKey);
+      const habitsDone = activeHabits.filter((h) => Boolean(rawJournalEntry.habits?.[h.id])).length;
+      const pillarsDone = countPillarsDone(rawJournalEntry, journalStore.config);
+      const pillarNames = Object.entries(rawJournalEntry.pillars ?? {})
+        .filter(([, ticked]) => Boolean(ticked))
+        .map(([id]) => pillarNameById.get(id) ?? id);
+
+      const nonEmptyAnswers = Object.values(rawJournalEntry.answers ?? {}).filter(
+        (v) => v.trim().length > 0
+      );
+
+      journalDay = {
+        pillarsDone,
+        pillarsTotal: journalStore.config.pillars.length,
+        pillarNames,
+        habitsDone,
+        habitsTotal: activeHabits.length,
+        answersCount: nonEmptyAnswers.length,
+        answers: shareSafe ? {} : { ...(rawJournalEntry.answers ?? {}) },
+        answerSummary: shareSafe ? '' : getEntryOneLineSummary(rawJournalEntry, journalStore.config),
+        locked: Boolean(rawJournalEntry.locked),
+      };
+    }
+
+    const habitsActive = include.habits && hasHabitActivityOnDate(allFlatHabits, dateKey);
+    let habitsDay: StatementHabitsDay | null = null;
+    if (include.habits && habitColumns.length > 0) {
+      let dueCount = 0;
+      let doneCount = 0;
+      let partialCount = 0;
+      let frozenCount = 0;
+      let restCount = 0;
+      let missedCount = 0;
+      const statuses: Record<string, HabitDayStatus> = {};
+      const counts: Record<string, number> = {};
+      const notes: Record<string, string> = {};
+
+      for (const tracker of habitTrackers) {
+        for (const habit of tracker.habits) {
+          const colKey = `${tracker.nodeId}:${habit.id}`;
+          const st = getHabitDayStatus(habit, dateKey);
+          statuses[colKey] = st;
+          counts[colKey] = getHabitCountOnDate(habit, dateKey);
+          if (st === 'done') {
+            dueCount += 1;
+            doneCount += 1;
+          } else if (st === 'partial') {
+            dueCount += 1;
+            partialCount += 1;
+          } else if (st === 'frozen') {
+            frozenCount += 1;
+          } else if (st === 'rest') {
+            restCount += 1;
+          } else {
+            dueCount += 1;
+            missedCount += 1;
+          }
+          if (!shareSafe) {
+            const note = extractHabitDayNote(habit, dateKey);
+            if (note) notes[colKey] = note;
+          }
+        }
+      }
+
+      if (habitsActive) {
+        habitsDay = {
+          dueCount,
+          doneCount,
+          partialCount,
+          frozenCount,
+          restCount,
+          missedCount,
+          statuses,
+          counts,
+          notes,
+        };
+      }
+    }
+
+    const anyLogged = sleepLogged || journalLogged || habitsActive;
+    const locked = Boolean(sleepDay?.locked || journalDay?.locked);
+    const status: StatementDayStatus = !anyLogged ? 'No log' : locked ? 'Locked' : 'Logged';
+
+    days.push({
+      date: dateKey,
+      dayOfWeek,
+      status,
+      locked,
+      anyLogged,
+      sleepLogged,
+      journalLogged,
+      habitsLogged: habitsActive,
+      runningSleepDebtMinutes: include.sleep ? runningDebt : null,
+      sleep: sleepDay,
+      journal: journalDay,
+      habits: habitsDay,
+    });
+  }
+
+  const closingSevenDayDebt = include.sleep ? compute7DaySleepDebt(sleepStore, to).debtMinutes : 0;
+  const closingJournalStreak = include.journal
+    ? computeHistoricalJournalStreakEndingAt(journalStore, to)
+    : 0;
+
+  const closing: StatementOpeningClosing = {
+    sleepDebtMinutes: runningDebt,
+    sevenDaySleepDebtMinutes: closingSevenDayDebt,
+    journalStreakDays: closingJournalStreak,
+  };
+
+  // Totals
+  const totalCalendarDays = days.length;
+  const loggedSleepDays = days.filter((d) => d.sleepLogged && d.sleep !== null);
+  const sleepCount = loggedSleepDays.length;
+
+  const sleepDurations = loggedSleepDays.map((d) => d.sleep!.totalMinutes);
+  const sleepMainDurations = loggedSleepDays.map((d) => d.sleep!.mainSleepMinutes);
+  const sleepTimeInBed = loggedSleepDays.map((d) => d.sleep!.timeInBedMinutes);
+  const sleepGoals = loggedSleepDays.map((d) => d.sleep!.goalMinutes);
+  const sleepScores = loggedSleepDays.map((d) => d.sleep!.score);
+  const sleepEnergies = loggedSleepDays.map((d) => d.sleep!.avgEnergy);
+  const napDurations = loggedSleepDays.filter((d) => d.sleep!.napEnabled && d.sleep!.napMinutes > 0).map((d) => d.sleep!.napMinutes);
+
+  const totalAsleepMinutes = sleepDurations.reduce((a, b) => a + b, 0);
+  const totalNapMinutes = napDurations.reduce((a, b) => a + b, 0);
+  const totalDeficitMinutes = loggedSleepDays.reduce((a, d) => a + d.sleep!.deficitMinutes, 0);
+
+  const sleepTotals: StatementSleepTotals = {
+    loggedDays: sleepCount,
+    emptyDays: include.sleep ? Math.max(0, totalCalendarDays - sleepCount) : 0,
+    totalAsleepMinutes,
+    avgAsleepMinutes: sleepCount > 0 ? Math.round(totalAsleepMinutes / sleepCount) : null,
+    avgMainSleepMinutes: sleepMainDurations.length > 0 ? Math.round(sleepMainDurations.reduce((a, b) => a + b, 0) / sleepMainDurations.length) : null,
+    avgTimeInBedMinutes: sleepTimeInBed.length > 0 ? Math.round(sleepTimeInBed.reduce((a, b) => a + b, 0) / sleepTimeInBed.length) : null,
+    totalNapMinutes,
+    avgNapMinutes: napDurations.length > 0 ? Math.round(totalNapMinutes / napDurations.length) : null,
+    napDays: napDurations.length,
+    avgGoalMinutes: sleepGoals.length > 0 ? Math.round(sleepGoals.reduce((a, b) => a + b, 0) / sleepGoals.length) : null,
+    totalDeficitMinutes,
+    avgScore: averageOrNull(sleepScores, 1),
+    minScore: sleepScores.length > 0 ? Math.min(...sleepScores) : null,
+    maxScore: sleepScores.length > 0 ? Math.max(...sleepScores) : null,
+    avgEnergy: averageOrNull(sleepEnergies, 1),
+    consistencyPct:
+      include.sleep && totalCalendarDays > 0 ? Math.round((sleepCount / totalCalendarDays) * 100) : 0,
+    currentStreak: include.sleep ? computeHistoricalSleepStreakEndingAt(sleepStore, to) : 0,
+    longestStreak: include.sleep ? computeSleepLongestStreak(sleepStore) : 0,
+    socialJetlagMinutes: include.sleep
+      ? computeSocialJetlagMinutes(sleepStore.entries, to, Math.max(1, Math.min(30, totalCalendarDays)))
+      : null,
+    triggerCounts: {
+      lateCaffeine: loggedSleepDays.filter((d) => d.sleep!.triggers.lateCaffeine).length,
+      screensBeforeBed: loggedSleepDays.filter((d) => d.sleep!.triggers.screensBeforeBed).length,
+      lateWorkout: loggedSleepDays.filter((d) => d.sleep!.triggers.lateWorkout).length,
+      heavyLateMeal: loggedSleepDays.filter((d) => d.sleep!.triggers.heavyLateMeal).length,
+    },
+  };
+
+  const loggedJournalDays = days.filter((d) => d.journalLogged && d.journal !== null);
+  const journalCount = loggedJournalDays.length;
+  const totalPillarsDone = loggedJournalDays.reduce((s, d) => s + d.journal!.pillarsDone, 0);
+  const journalHabitPcts = loggedJournalDays
+    .filter((d) => d.journal!.habitsTotal > 0)
+    .map((d) => (d.journal!.habitsDone / d.journal!.habitsTotal) * 100);
+
+  const journalTotals: StatementJournalTotals = {
+    loggedDays: journalCount,
+    emptyDays: include.journal ? Math.max(0, totalCalendarDays - journalCount) : 0,
+    totalPillarsDone,
+    avgPillarsDone: averageOrNull(loggedJournalDays.map((d) => d.journal!.pillarsDone), 1),
+    avgHabitsPct:
+      journalHabitPcts.length > 0 ? Math.round(averageOrNull(journalHabitPcts, 1)!) : null,
+    totalAnswersCount: loggedJournalDays.reduce((s, d) => s + d.journal!.answersCount, 0),
+    currentStreak: closingJournalStreak,
+    longestStreak: include.journal ? computeLongestStreak(journalStore) : 0,
+    consistencyPct:
+      include.journal && totalCalendarDays > 0
+        ? Math.round((journalCount / totalCalendarDays) * 100)
+        : 0,
+    lockedDays: loggedJournalDays.filter((d) => d.journal!.locked).length,
+  };
+
+  const loggedHabitDays = days.filter((d) => d.habitsLogged && d.habits !== null);
+  let totalDoneMarks = 0;
+  let totalPartialMarks = 0;
+  let totalFrozenMarks = 0;
+  let totalDueMarks = 0;
+  for (const d of loggedHabitDays) {
+    if (!d.habits) continue;
+    totalDoneMarks += d.habits.doneCount;
+    totalPartialMarks += d.habits.partialCount;
+    totalFrozenMarks += d.habits.frozenCount;
+    totalDueMarks += d.habits.dueCount;
+  }
+
+  const habitsTotals: StatementHabitsTotals = {
+    activeTrackersCount: include.habits ? habitTrackers.length : 0,
+    totalHabitsCount: include.habits ? habitColumns.length : 0,
+    trackedDays: loggedHabitDays.length,
+    totalDoneMarks,
+    totalPartialMarks,
+    totalFrozenMarks,
+    overallCompletionPct:
+      totalDueMarks > 0 ? Math.round((totalDoneMarks / totalDueMarks) * 100) : null,
+  };
+
+  return {
+    days,
+    opening,
+    closing,
+    totals: {
+      sleep: sleepTotals,
+      journal: journalTotals,
+      habits: habitsTotals,
+    },
+  };
+}
+
+function buildCanonicalIncludedData(args: {
+  from: string;
+  to: string;
+  include: StatementInclude;
+  includeEmptyDays: boolean;
+  shareSafe: boolean;
+  sleepStore: SleepStore;
+  journalStore: JournalStore;
+  habitTrackers: ExportedHabitTrackerEntry[];
+}): Record<string, unknown> {
+  const { from, to, include, includeEmptyDays, shareSafe, sleepStore, journalStore, habitTrackers } = args;
+  const payload: Record<string, unknown> = {
+    from,
+    to,
+    include,
+    includeEmptyDays,
+    shareSafe,
+  };
+
+  if (include.sleep) {
+    const entriesInPeriod: Record<string, SleepEntry> = {};
+    for (const key of Object.keys(sleepStore.entries).sort()) {
+      const entry = sleepStore.entries[key];
+      if (key >= from && key <= to && isSleepEntryLogged(entry)) {
+        entriesInPeriod[key] = shareSafe ? sanitizeSleepEntryForShareSafe(entry) : entry;
+      }
+    }
+    payload.sleep = {
+      config: sleepStore.config,
+      entries: entriesInPeriod,
+    };
+  }
+
+  if (include.journal) {
+    const entriesInPeriod: Record<string, JournalEntry> = {};
+    for (const key of Object.keys(journalStore.entries).sort()) {
+      const entry = journalStore.entries[key];
+      if (key >= from && key <= to && isEntryLogged(entry)) {
+        entriesInPeriod[key] = shareSafe ? sanitizeJournalEntryForShareSafe(entry) : entry;
+      }
+    }
+    payload.journal = {
+      config: journalStore.config,
+      entries: entriesInPeriod,
+    };
+  }
+
+  if (include.habits) {
+    payload.habits = habitTrackers.map((t) => ({
+      nodeId: t.nodeId,
+      title: t.title,
+      habits: t.habits.map((h) => (shareSafe ? sanitizeHabitItemForShareSafe(h) : h)),
+    }));
+  }
+
+  return payload;
+}
+
+export async function buildStatement(params: BuildStatementParams): Promise<Statement> {
+  const from = params.from;
+  const to = params.to;
+  if (!parseDateKey(from) || !parseDateKey(to) || from > to) {
+    throw new Error(`Invalid statement date range: "${from}" to "${to}".`);
+  }
+
+  const sleepStore: SleepStore = params.sleepStore
+    ? {
+        config: { ...DEFAULT_SLEEP_CONFIG, ...params.sleepStore.config },
+        entries: params.sleepStore.entries ?? {},
+      }
+    : { config: { ...DEFAULT_SLEEP_CONFIG }, entries: {} };
+
+  const journalStore: JournalStore = params.journalStore
+    ? {
+        config: { ...DEFAULT_JOURNAL_CONFIG, ...params.journalStore.config },
+        entries: params.journalStore.entries ?? {},
+      }
+    : { config: { ...DEFAULT_JOURNAL_CONFIG }, entries: {} };
+
+  const rawHabitTrackers = (params.habitData ?? []).map((t) => ({
+    ...t,
+    habits: (t.habits ?? []).map((h) => (params.shareSafe ? sanitizeHabitItemForShareSafe(h) : h)),
+  }));
+
+  const habitColumns: StatementHabitColumn[] = [];
+  const allFlatHabits: HabitItem[] = [];
+  if (params.include.habits) {
+    for (const tracker of rawHabitTrackers) {
+      for (const habit of tracker.habits) {
+        allFlatHabits.push(habit);
+        habitColumns.push({
+          key: `${tracker.nodeId}:${habit.id}`,
+          trackerId: tracker.nodeId,
+          trackerTitle: tracker.title,
+          workspaceName: tracker.workspaceName,
+          habitId: habit.id,
+          habitName: habit.name,
+          targetCount: getHabitTargetCount(habit),
+          unit: habit.unit,
+        });
+      }
+    }
+  }
+
+  const currentPeriod = computePeriodData({
+    sleepStore,
+    journalStore,
+    habitColumns,
+    habitTrackers: rawHabitTrackers,
+    allFlatHabits,
+    from,
+    to,
+    include: params.include,
+    shareSafe: params.shareSafe,
+  });
+
+  const totalDays = currentPeriod.days.length;
+  const loggedDaysCount = currentPeriod.days.filter((d) => d.anyLogged).length;
+  const emptyDaysCount = Math.max(0, totalDays - loggedDaysCount);
+
+  const previousTo = shiftDateKey(from, -1);
+  const previousFrom = shiftDateKey(from, -totalDays);
+
+  const previousPeriod = computePeriodData({
+    sleepStore,
+    journalStore,
+    habitColumns,
+    habitTrackers: rawHabitTrackers,
+    allFlatHabits,
+    from: previousFrom,
+    to: previousTo,
+    include: params.include,
+    shareSafe: params.shareSafe,
+  });
+
+  // Weekly rollups (Mon-Sun ISO weeks intersected with [from..to])
+  const weekBuckets = new Map<string, { labelFrom: string; labelTo: string; days: InternalComputedDay[] }>();
+  for (const day of currentPeriod.days) {
+    const { key } = computeIsoWeekKeyAndBounds(day.date);
+    const existing = weekBuckets.get(key);
+    if (!existing) {
+      weekBuckets.set(key, { labelFrom: day.date, labelTo: day.date, days: [day] });
+    } else {
+      existing.labelTo = day.date;
+      existing.days.push(day);
+    }
+  }
+
+  const weekly: StatementRollup[] = Array.from(weekBuckets.entries()).map(([key, bucket]) =>
+    buildRollupFromDays(
+      key,
+      formatStatementDateRangeLabel(bucket.labelFrom, bucket.labelTo),
+      bucket.labelFrom,
+      bucket.labelTo,
+      bucket.days
+    )
+  );
+
+  // Monthly rollups
+  const monthBuckets = new Map<string, { labelFrom: string; labelTo: string; days: InternalComputedDay[] }>();
+  for (const day of currentPeriod.days) {
+    const monthKey = day.date.slice(0, 7);
+    const existing = monthBuckets.get(monthKey);
+    if (!existing) {
+      monthBuckets.set(monthKey, { labelFrom: day.date, labelTo: day.date, days: [day] });
+    } else {
+      existing.labelTo = day.date;
+      existing.days.push(day);
+    }
+  }
+
+  const monthly: StatementRollup[] = Array.from(monthBuckets.entries()).map(([monthKey, bucket]) =>
+    buildRollupFromDays(
+      monthKey,
+      formatShortMonthLabel(monthKey),
+      bucket.labelFrom,
+      bucket.labelTo,
+      bucket.days
+    )
+  );
+
+  // Comparison deltas
+  const curT = currentPeriod.totals;
+  const prevT = previousPeriod.totals;
+  const comparison: StatementPeriodComparison = {
+    previousFrom,
+    previousTo,
+    sleep: {
+      loggedDays: makeDelta(
+        params.include.sleep ? curT.sleep.loggedDays : null,
+        params.include.sleep ? prevT.sleep.loggedDays : null,
+        0
+      ),
+      avgAsleepMinutes: makeDelta(curT.sleep.avgAsleepMinutes, prevT.sleep.avgAsleepMinutes, 0),
+      avgScore: makeDelta(curT.sleep.avgScore, prevT.sleep.avgScore, 1),
+      avgEnergy: makeDelta(curT.sleep.avgEnergy, prevT.sleep.avgEnergy, 1),
+      closingDebtMinutes: makeDelta(
+        params.include.sleep ? currentPeriod.closing.sleepDebtMinutes : null,
+        params.include.sleep ? previousPeriod.closing.sleepDebtMinutes : null,
+        0
+      ),
+      consistencyPct: makeDelta(
+        params.include.sleep ? curT.sleep.consistencyPct : null,
+        params.include.sleep ? prevT.sleep.consistencyPct : null,
+        0
+      ),
+    },
+    journal: {
+      loggedDays: makeDelta(
+        params.include.journal ? curT.journal.loggedDays : null,
+        params.include.journal ? prevT.journal.loggedDays : null,
+        0
+      ),
+      avgPillarsDone: makeDelta(curT.journal.avgPillarsDone, prevT.journal.avgPillarsDone, 1),
+      avgHabitsPct: makeDelta(curT.journal.avgHabitsPct, prevT.journal.avgHabitsPct, 0),
+      consistencyPct: makeDelta(
+        params.include.journal ? curT.journal.consistencyPct : null,
+        params.include.journal ? prevT.journal.consistencyPct : null,
+        0
+      ),
+    },
+    habits: {
+      trackedDays: makeDelta(
+        params.include.habits ? curT.habits.trackedDays : null,
+        params.include.habits ? prevT.habits.trackedDays : null,
+        0
+      ),
+      overallCompletionPct: makeDelta(
+        curT.habits.overallCompletionPct,
+        prevT.habits.overallCompletionPct,
+        0
+      ),
+    },
+  };
+
+  // Highlights
+  const activeWeeks = weekly.filter((w) => w.loggedDays > 0);
+  let bestWeek: StatementBestWeekHighlight | null = null;
+  if (activeWeeks.length > 0) {
+    const ranked = [...activeWeeks].sort((a, b) => {
+      const aScore = a.avgSleepScore ?? -1;
+      const bScore = b.avgSleepScore ?? -1;
+      if (bScore !== aScore) return bScore - aScore;
+      const aPillars = a.avgPillarsDone ?? -1;
+      const bPillars = b.avgPillarsDone ?? -1;
+      if (bPillars !== aPillars) return bPillars - aPillars;
+      const aHab = a.habitCompletionPct ?? -1;
+      const bHab = b.habitCompletionPct ?? -1;
+      return bHab - aHab;
+    })[0];
+
+    const parts: string[] = [];
+    if (ranked.avgSleepScore !== null) parts.push(`Sleep Score ${ranked.avgSleepScore}`);
+    if (ranked.avgPillarsDone !== null) parts.push(`${ranked.avgPillarsDone} pillars/day`);
+    if (ranked.habitCompletionPct !== null) parts.push(`${ranked.habitCompletionPct}% habits`);
+
+    bestWeek = {
+      key: ranked.key,
+      label: ranked.label,
+      from: ranked.from,
+      to: ranked.to,
+      avgSleepScore: ranked.avgSleepScore,
+      avgSleepMinutes: ranked.avgSleepMinutes,
+      avgPillarsDone: ranked.avgPillarsDone,
+      habitCompletionPct: ranked.habitCompletionPct,
+      metricLabel: parts.join(' · ') || `${ranked.loggedDays} logged days`,
+    };
+  }
+
+  const periodLoggedDates = currentPeriod.days.filter((d) => d.anyLogged).map((d) => d.date);
+  const periodSleepDates = currentPeriod.days.filter((d) => d.sleepLogged).map((d) => d.date);
+  const periodJournalDates = currentPeriod.days.filter((d) => d.journalLogged).map((d) => d.date);
+
+  const sleepStreakInPeriod = computeStrictLongestStreakFromDates(periodSleepDates);
+  const journalStreakInPeriod = computeStrictLongestStreakFromDates(periodJournalDates);
+  const overallStreakInPeriod = computeStrictLongestStreakFromDates(periodLoggedDates);
+
+  let longestStreak: StatementStreakHighlight | null = null;
+  const streakCandidates: StatementStreakHighlight[] = [];
+  if (journalStreakInPeriod) streakCandidates.push({ ...journalStreakInPeriod, domain: 'journal' });
+  if (sleepStreakInPeriod) streakCandidates.push({ ...sleepStreakInPeriod, domain: 'sleep' });
+  if (overallStreakInPeriod) streakCandidates.push({ ...overallStreakInPeriod, domain: 'overall' });
+  if (streakCandidates.length > 0) {
+    longestStreak = streakCandidates.sort((a, b) => b.days - a.days)[0];
+  }
+
+  const sleepLoggedRows = currentPeriod.days.filter((d) => d.sleepLogged && d.sleep !== null);
+  let worstSleepNight: StatementWorstSleepHighlight | null = null;
+  if (sleepLoggedRows.length > 0) {
+    const worst = [...sleepLoggedRows].sort((a, b) => {
+      const scoreDiff = a.sleep!.score - b.sleep!.score;
+      if (scoreDiff !== 0) return scoreDiff;
+      return a.sleep!.totalMinutes - b.sleep!.totalMinutes;
+    })[0];
+    worstSleepNight = {
+      date: worst.date,
+      score: worst.sleep!.score,
+      totalMinutes: worst.sleep!.totalMinutes,
+      goalMinutes: worst.sleep!.goalMinutes,
+      deficitMinutes: worst.sleep!.deficitMinutes,
+      avgEnergy: worst.sleep!.avgEnergy,
+    };
+  }
+
+  const regularWeeks = weekly.filter(
+    (w) => w.scheduleRegularityMinutes !== null && w.sleepLoggedDays >= 2
+  );
+  let mostRegularWeek: StatementRegularWeekHighlight | null = null;
+  if (regularWeeks.length > 0) {
+    const bestReg = [...regularWeeks].sort(
+      (a, b) => a.scheduleRegularityMinutes! - b.scheduleRegularityMinutes!
+    )[0];
+    mostRegularWeek = {
+      key: bestReg.key,
+      label: bestReg.label,
+      from: bestReg.from,
+      to: bestReg.to,
+      avgShiftMinutes: bestReg.scheduleRegularityMinutes!,
+      sleepLoggedDays: bestReg.sleepLoggedDays,
+    };
+  }
+
+  // Correlations
+  // Note: SleepEntry.date is the wake-up date (Night of d-1 -> Morning d), so journalStore.entries[d]
+  // is the daytime pillars completed after waking up from that night's sleep.
+  const asleepVsPillarPairs: Array<{ date: string; x: number; y: number }> = [];
+  const asleepVsEnergyPairs: Array<{ date: string; x: number; y: number }> = [];
+
+  for (const day of currentPeriod.days) {
+    if (!day.sleepLogged || !day.sleep) continue;
+    const asleepHours = Number((day.sleep.totalMinutes / 60).toFixed(2));
+    asleepVsEnergyPairs.push({
+      date: day.date,
+      x: asleepHours,
+      y: day.sleep.avgEnergy,
+    });
+
+    if (params.include.journal && day.journalLogged && day.journal) {
+      asleepVsPillarPairs.push({
+        date: day.date,
+        x: asleepHours,
+        y: day.journal.pillarsDone,
+      });
+    }
+  }
+
+  const asleepVsNextDayPillars = computePearsonCorrelation(
+    'asleep_vs_next_day_pillars',
+    'Sleep duration vs waking-day pillars done',
+    'Asleep Hours',
+    'Pillars Done',
+    asleepVsPillarPairs
+  );
+  const asleepVsAvgEnergy = computePearsonCorrelation(
+    'asleep_vs_avg_energy',
+    'Sleep duration vs average daily energy',
+    'Asleep Hours',
+    'Avg Energy (0-10)',
+    asleepVsEnergyPairs
+  );
+
+  const canonicalIncluded = buildCanonicalIncludedData({
+    from,
+    to,
+    include: params.include,
+    includeEmptyDays: params.includeEmptyDays,
+    shareSafe: params.shareSafe,
+    sleepStore,
+    journalStore,
+    habitTrackers: rawHabitTrackers,
+  });
+  const statementId = await computeShortSha256Hex(canonicalJsonStringify(canonicalIncluded), 10);
+
+  const visibleDays = params.includeEmptyDays
+    ? currentPeriod.days
+    : currentPeriod.days.filter((d) => d.anyLogged);
+
+  const dailyRows: StatementDailyRow[] = visibleDays.map((d) => ({
+    date: d.date,
+    dayOfWeek: d.dayOfWeek,
+    status: d.status,
+    locked: d.locked,
+    sleepLogged: d.sleepLogged,
+    journalLogged: d.journalLogged,
+    habitsLogged: d.habitsLogged,
+    runningSleepDebtMinutes: d.runningSleepDebtMinutes,
+    sleep: d.sleep,
+    journal: d.journal,
+    habits: d.habits,
+  }));
+
+  const defaultGoalForPeriod = getGoalMinutesForDate(sleepStore.config as SleepConfig, to);
+
+  return {
+    statementId,
+    generatedAt: params.generatedAt ?? new Date().toISOString(),
+    appVersion: params.appVersion ?? '1.0.0',
+    holderName: params.holderName?.trim() || resolveDefaultHolderName(),
+    shareSafe: params.shareSafe,
+    includeEmptyDays: params.includeEmptyDays,
+    include: { ...params.include },
+    period: {
+      from,
+      to,
+      totalDays,
+      loggedDays: loggedDaysCount,
+      emptyDays: emptyDaysCount,
+      previousFrom,
+      previousTo,
+      label: formatStatementDateRangeLabel(from, to),
+    },
+    opening: currentPeriod.opening,
+    closing: currentPeriod.closing,
+    dailyRows,
+    habitColumns,
+    journalQuestions: journalStore.config.questions.map((q) => ({ id: q.id, title: q.title })),
+    sleepGoalMinutes: defaultGoalForPeriod,
+    totals: currentPeriod.totals,
+    weekly,
+    monthly,
+    comparison,
+    highlights: {
+      bestWeek,
+      longestStreak,
+      worstSleepNight,
+      mostRegularWeek,
+    },
+    correlations: {
+      hidden: asleepVsNextDayPillars.hidden && asleepVsAvgEnergy.hidden,
+      asleepVsNextDayPillars,
+      asleepVsAvgEnergy,
+    },
+  };
+}
