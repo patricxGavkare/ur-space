@@ -29,6 +29,12 @@ import { SleepNode } from './components/nodes/SleepNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import { CanvasControlsCluster } from './components/CanvasControlsCluster';
+import { ExportStatementDialog } from './components/ExportStatementDialog';
+import {
+  checkPreviousMonthStatementReminder,
+  disableMonthEndReminder,
+  type PreviousMonthInfo,
+} from './export/statementHistory';
 import type {
   ActivityLog,
   CanvasSnapshot,
@@ -190,6 +196,8 @@ function CanvasApp({
   const [toastAction, setToastAction] = useState<{ label: string; onClick: () => void } | null>(
     null
   );
+  const [monthEndReminder, setMonthEndReminder] = useState<PreviousMonthInfo | null>(null);
+  const [isReminderExportOpen, setIsReminderExportOpen] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const activeWorkspace = useMemo(
@@ -361,6 +369,23 @@ function CanvasApp({
     window.addEventListener('ur-space:toast', handleToastEvent);
     return () => window.removeEventListener('ur-space:toast', handleToastEvent);
   }, [showToast]);
+
+  useEffect(() => {
+    let active = true;
+    void checkPreviousMonthStatementReminder(initialStore).then((info) => {
+      if (active && info) setMonthEndReminder(info);
+    });
+    const handleExported = () => {
+      void checkPreviousMonthStatementReminder(initialStore).then((info) => {
+        if (active && !info) setMonthEndReminder(null);
+      });
+    };
+    window.addEventListener('ur-space:statement-exported', handleExported);
+    return () => {
+      active = false;
+      window.removeEventListener('ur-space:statement-exported', handleExported);
+    };
+  }, [initialStore]);
 
   const pushSnapshot = useCallback((snapshot?: CanvasSnapshot) => {
     const snap = snapshot ?? cloneSnapshot(nodesRef.current, edgesRef.current);
@@ -1500,6 +1525,59 @@ function CanvasApp({
             OK
           </button>
         </div>
+      )}
+
+      {monthEndReminder && !toast && (
+        <div className="fixed bottom-5 right-5 z-[180] max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3.5 text-slate-800 dark:text-slate-100 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold">Export last month&apos;s statement?</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {monthEndReminder.label} has logged data without an exported statement.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMonthEndReminder(null)}
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold px-1"
+              title="Dismiss"
+              aria-label="Dismiss reminder"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                disableMonthEndReminder();
+                setMonthEndReminder(null);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            >
+              Don&apos;t remind me
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsReminderExportOpen(true);
+                setMonthEndReminder(null);
+              }}
+              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition shadow-xs"
+            >
+              Export Last Month
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isReminderExportOpen && (
+        <ExportStatementDialog
+          origin="journal"
+          initialPreset="last_month"
+          initialInclude={{ sleep: true, journal: true, habits: true }}
+          onClose={() => setIsReminderExportOpen(false)}
+        />
       )}
 
       {toast && (

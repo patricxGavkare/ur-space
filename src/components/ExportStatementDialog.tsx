@@ -52,6 +52,8 @@ export interface StatementFormatSelection {
 
 export interface ExportStatementDialogProps {
   origin: StatementOrigin;
+  initialPreset?: StatementDatePreset;
+  initialInclude?: Partial<StatementInclude>;
   initialSleepStore?: SleepStore | null;
   initialJournalStore?: JournalStore | null;
   initialHabitData?: ExportedHabitTrackerEntry[] | null;
@@ -189,6 +191,8 @@ function findEarliestLoggedDate(args: {
 
 export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
   origin,
+  initialPreset,
+  initialInclude,
   initialSleepStore = null,
   initialJournalStore = null,
   initialHabitData = null,
@@ -204,15 +208,17 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
   const [isLoadingStores, setIsLoadingStores] = useState(true);
 
   const [include, setInclude] = useState<StatementInclude>(() => ({
-    sleep: origin === 'sleep' ? true : Boolean(initialPrefs.include?.sleep),
-    journal: origin === 'journal' ? true : Boolean(initialPrefs.include?.journal),
-    habits: origin === 'habit' ? true : Boolean(initialPrefs.include?.habits),
+    sleep: initialInclude?.sleep ?? (origin === 'sleep' ? true : Boolean(initialPrefs.include?.sleep)),
+    journal: initialInclude?.journal ?? (origin === 'journal' ? true : Boolean(initialPrefs.include?.journal)),
+    habits: initialInclude?.habits ?? (origin === 'habit' ? true : Boolean(initialPrefs.include?.habits)),
   }));
 
   const [preset, setPreset] = useState<StatementDatePreset>(() =>
-    initialPrefs.preset && PRESET_OPTIONS.some((p) => p.value === initialPrefs.preset)
-      ? initialPrefs.preset
-      : 'last_30'
+    initialPreset
+      ? initialPreset
+      : initialPrefs.preset && PRESET_OPTIONS.some((p) => p.value === initialPrefs.preset)
+        ? initialPrefs.preset
+        : 'last_30'
   );
 
   const [customFrom, setCustomFrom] = useState<string>(

@@ -26,6 +26,7 @@ import {
   type SleepHistoryReportData,
 } from '../utils/sleepAnalytics';
 import type { Statement } from './statementData';
+import { markMonthsExportedFromStatement } from './statementHistory';
 
 export interface SelectedExportFormats {
   pdf: boolean;
@@ -767,6 +768,13 @@ export async function runStatementExports(
         'text/html;charset=utf-8'
       );
       browserDownloadedCount += 1;
+    }
+  }
+
+  if (savedPaths.length > 0 || browserDownloadedCount > 0) {
+    markMonthsExportedFromStatement(statement);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ur-space:statement-exported', { detail: statement.period }));
     }
   }
 
