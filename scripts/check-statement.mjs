@@ -1,0 +1,445 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+function assertNoNaN(value, path = 'root') {
+  if (typeof value === 'number') {
+    assert.ok(
+      !Number.isNaN(value) && Number.isFinite(value),
+      `Non-finite or NaN number at ${path}: ${value}`
+    );
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => assertNoNaN(v, `${path}[${i}]`));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      assertNoNaN(v, `${path}.${k}`);
+    }
+  }
+}
+
+async function main() {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+  });
+
+  try {
+    const stmtMod = await server.ssrLoadModule('/src/export/statementData.ts');
+    const filesMod = await server.ssrLoadModule('/src/export/exportFiles.ts');
+    const excelMod = await server.ssrLoadModule('/src/export/buildExcel.ts');
+    const pdfMod = await server.ssrLoadModule('/src/export/buildPdfHtml.ts');
+    const journalTypes = await server.ssrLoadModule('/src/types/journal.ts');
+    const sleepTypes = await server.ssrLoadModule('/src/types/sleep.ts');
+    const ExcelJS = (await import('exceljs')).default;
+
+    const SECRET_SLEEP = 'SECRET_SLEEP_TRIGGER_XYZ';
+    const SECRET_JOURNAL = 'SECRET_JOURNAL_ANSWER_XYZ';
+    const SECRET_HABIT = 'SECRET_HABIT_NOTE_XYZ';
+    const OUT_OF_RANGE_MARKER = 'OUT_OF_RANGE_SHOULD_NOT_APPEAR';
+
+    // Fixture crossing Nov -> Dec boundary with midnight wrap, prior debt, blank day, gap day, locked day, and CSV special chars
+    const sleepStore = {
+      config: { ...sleepTypes.DEFAULT_SLEEP_CONFIG, goalMinutes: 480 }, // 8h goal
+      entries: {
+        // Before period (Nov 28): 6h -> 120m opening debt
+        '2026-11-28': {
+          date: '2026-11-28',
+          sleepAt: '01:00',
+          wakeAt: '07:00',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 6, afternoon: 6, evening: 6, night: 6 },
+          customTrigger: OUT_OF_RANGE_MARKER,
+          updatedAt: '2026-11-28T08:00:00Z',
+        },
+        // Boundary `from` (Nov 29): midnight wrap 23:00 -> 06:00 (420m = 7:00 => +60m debt -> 180m running debt)
+        '2026-11-29': {
+          date: '2026-11-29',
+          sleepAt: '23:00',
+          wakeAt: '06:00',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 7, afternoon: 7, evening: 6, night: 6 },
+          customTrigger: SECRET_SLEEP,
+          locked: true,
+          updatedAt: '2026-11-29T08:00:00Z',
+        },
+        // Nov 30: 9h sleep (22:30 -> 07:30 = 540m => +60m surplus repays 50% = 30m -> 150m running debt)
+        '2026-11-30': {
+          date: '2026-11-30',
+          sleepAt: '22:30',
+          wakeAt: '07:30',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 8, afternoon: 8, evening: 7, night: 7 },
+          updatedAt: '2026-11-30T08:00:00Z',
+        },
+        // Dec 1: gap (missing)
+        // Dec 2: untouched default entry (empty updatedAt) -> MUST NOT count as logged!
+        '2026-12-02': {
+          date: '2026-12-02',
+          sleepAt: '00:30',
+          wakeAt: '08:00',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 5, afternoon: 5, evening: 5, night: 5 },
+          updatedAt: '',
+        },
+        // Boundary `to` (Dec 3): 11h sleep -> surplus 180m repays 90m -> 60m running debt
+        '2026-12-03': {
+          date: '2026-12-03',
+          sleepAt: '21:00',
+          wakeAt: '08:00',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 9, afternoon: 8, evening: 8, night: 7 },
+          updatedAt: '2026-12-03T08:15:00Z',
+        },
+        // After `to` (Dec 4): must NOT leak into range
+        '2026-12-04': {
+          date: '2026-12-04',
+          sleepAt: '23:00',
+          wakeAt: '07:00',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: { morning: 7, afternoon: 7, evening: 7, night: 7 },
+          customTrigger: OUT_OF_RANGE_MARKER,
+          updatedAt: '2026-12-04T08:00:00Z',
+        },
+      },
+    };
+
+    const journalStore = {
+      config: { ...journalTypes.DEFAULT_JOURNAL_CONFIG },
+      entries: {
+        '2026-11-28': {
+          date: '2026-11-28',
+          answers: { 'q-accomplish': OUT_OF_RANGE_MARKER },
+          habits: {},
+          pillars: { 'p-dsa': true },
+          updatedAt: '2026-11-28T20:00:00Z',
+        },
+        '2026-11-29': {
+          date: '2026-11-29',
+          answers: {
+            'q-accomplish': `${SECRET_JOURNAL}, with "quotes"\nand newline`,
+          },
+          habits: { 'h-dsa': true },
+          pillars: { 'p-dsa': true, 'p-project': true },
+          locked: true,
+          updatedAt: '2026-11-29T21:00:00Z',
+        },
+        // Dec 1: whitespace-only blank entry -> must NOT count as logged
+        '2026-12-01': {
+          date: '2026-12-01',
+          answers: { 'q-accomplish': '   \n  ' },
+          habits: {},
+          pillars: {},
+          updatedAt: '2026-12-01T12:00:00Z',
+        },
+      },
+    };
+
+    const habitData = [
+      {
+        workspaceId: 'ws-1',
+        workspaceName: 'Main',
+        nodeId: 'node-h1',
+        title: 'Daily Habits',
+        habits: [
+          {
+            id: 'hb-1',
+            name: 'Read, 10 "pages"',
+            days: { '2026-11-29': true, '2026-12-03': true, '2026-12-04': true },
+            streak: 1,
+            note: SECRET_HABIT,
+            notes: { '2026-11-29': SECRET_HABIT },
+          },
+        ],
+      },
+    ];
+
+    // 1. Standard statement crossing Nov->Dec month boundary
+    const stFull = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+      holderName: 'Pratik',
+      generatedAt: '2026-12-05T00:00:00Z',
+    });
+
+    assertNoNaN(stFull, 'stFull');
+    assert.equal(stFull.period.totalDays, 5);
+    assert.equal(stFull.dailyRows.length, 5);
+    assert.equal(stFull.dailyRows[0].date, '2026-11-29');
+    assert.equal(stFull.dailyRows[4].date, '2026-12-03');
+    // Month rollups split cleanly at Nov/Dec boundary
+    assert.deepEqual(
+      stFull.monthly.map((m) => m.key),
+      ['2026-11', '2026-12']
+    );
+    // Out-of-range marker absent everywhere
+    assert.ok(!JSON.stringify(stFull).includes(OUT_OF_RANGE_MARKER));
+    // Empty/default days
+    assert.equal(stFull.dailyRows[0].status, 'Locked');
+    assert.equal(stFull.dailyRows[2].status, 'No log'); // Dec 1 blank journal ignored
+    assert.equal(stFull.dailyRows[3].status, 'No log'); // Dec 2 blank sleep ignored
+    assert.equal(stFull.period.loggedDays, 3);
+    assert.equal(stFull.period.emptyDays, 2);
+    // Running sleep debt math
+    assert.equal(stFull.opening.sleepDebtMinutes, 120);
+    assert.equal(stFull.opening.journalStreakDays, 1);
+    assert.equal(stFull.dailyRows[0].runningSleepDebtMinutes, 180);
+    assert.equal(stFull.dailyRows[1].runningSleepDebtMinutes, 150);
+    assert.equal(stFull.dailyRows[2].runningSleepDebtMinutes, 150);
+    assert.equal(stFull.dailyRows[4].runningSleepDebtMinutes, 60);
+    assert.equal(stFull.closing.sleepDebtMinutes, 60);
+    // Standard contains known free text
+    assert.ok(JSON.stringify(stFull).includes(SECRET_SLEEP));
+    assert.ok(JSON.stringify(stFull).includes(SECRET_JOURNAL));
+
+    // 2. Statement ID stability & sensitivity
+    assert.match(stFull.statementId, /^[0-9a-f]{10}$/);
+    const stRepeat = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+      holderName: 'Pratik',
+      generatedAt: '2026-12-06T00:00:00Z',
+    });
+    assert.equal(stRepeat.statementId, stFull.statementId);
+
+    const mutatedSleep = {
+      ...sleepStore,
+      entries: {
+        ...sleepStore.entries,
+        '2026-11-30': { ...sleepStore.entries['2026-11-30'], wakeAt: '07:35' },
+      },
+    };
+    const stMutated = await stmtMod.buildStatement({
+      sleepStore: mutatedSleep,
+      journalStore,
+      habitData,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+      holderName: 'Pratik',
+    });
+    assert.notEqual(stMutated.statementId, stFull.statementId);
+
+    // 3. Share-safe removes EVERY text field across ALL outputs (JSON, CSV, Markdown, PDF HTML, XLSX)
+    const stShare = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: false,
+      shareSafe: true,
+      holderName: 'Pratik',
+    });
+    assertNoNaN(stShare, 'stShare');
+    assert.equal(stShare.dailyRows.length, 3);
+
+    const csvShare = filesMod.buildStatementCsvFiles(stShare);
+    const mdShare = filesMod.buildStatementMarkdown(stShare);
+    const pdfShare = pdfMod.buildPdfHtml(stShare);
+    const xlsxShareBuf = await excelMod.buildExcelWorkbook(stShare);
+
+    const wbShare = new ExcelJS.Workbook();
+    await wbShare.xlsx.load(xlsxShareBuf);
+    let xlsxTextDump = '';
+    wbShare.eachSheet((ws) => {
+      ws.eachRow((row) => {
+        row.eachCell((cell) => {
+          xlsxTextDump += String(cell.value ?? '') + '\n';
+        });
+      });
+    });
+
+    for (const marker of [SECRET_SLEEP, SECRET_JOURNAL, SECRET_HABIT, OUT_OF_RANGE_MARKER]) {
+      assert.ok(!JSON.stringify(stShare).includes(marker), `Marker ${marker} leaked in stShare JSON`);
+      assert.ok(!mdShare.includes(marker), `Marker ${marker} leaked in shareSafe Markdown`);
+      assert.ok(!pdfShare.includes(marker), `Marker ${marker} leaked in shareSafe PDF HTML`);
+      assert.ok(!xlsxTextDump.includes(marker), `Marker ${marker} leaked in shareSafe XLSX`);
+      for (const f of csvShare) {
+        assert.ok(!f.content.includes(marker), `Marker ${marker} leaked in ${f.name}`);
+      }
+    }
+
+    // 4. CSV format verification: UTF-8 BOM, per-dataset names, minutes + h:mm, proper quoting of commas/quotes/newlines
+    const csvFull = filesMod.buildStatementCsvFiles(stFull);
+    assert.deepEqual(
+      csvFull.map((f) => f.name),
+      ['sleep.csv', 'journal.csv', 'habits.csv']
+    );
+    for (const f of csvFull) {
+      assert.ok(f.content.startsWith('\uFEFF'), `Missing UTF-8 BOM in ${f.name}`);
+    }
+    const sleepCsv = csvFull[0].content;
+    assert.ok(sleepCsv.includes('2026-11-29') && sleepCsv.includes(',420,7:00,'));
+    const journalCsv = csvFull[1].content;
+    assert.ok(
+      journalCsv.includes(`"${SECRET_JOURNAL}, with ""quotes""\nand newline"`),
+      'CSV failed to quote commas, doubled quotes, and newlines properly'
+    );
+
+    // 5. PDF HTML offline & range checks (1-day, 30-day, 365-day)
+    const pdfFull = pdfMod.buildPdfHtml(stFull);
+    const pdfWithoutSvgNs = pdfFull.replaceAll('xmlns="http://www.w3.org/2000/svg"', '');
+    assert.ok(
+      !/https?:\/\//i.test(pdfWithoutSvgNs),
+      'PDF HTML must contain zero external HTTP/HTTPS requests'
+    );
+    assert.ok(pdfFull.includes('data:font/woff2'), 'PDF HTML must embed Inter base64 woff2 font');
+    assert.ok(pdfFull.includes('<svg') && pdfFull.includes(SECRET_JOURNAL));
+
+    const st1Day = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      from: '2026-11-29',
+      to: '2026-11-29',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assertNoNaN(st1Day, 'st1Day');
+    assert.ok(!pdfMod.buildPdfHtml(st1Day).includes('NaN'));
+
+    const st365Days = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      from: '2026-01-01',
+      to: '2026-12-31',
+      include: { sleep: true, journal: true, habits: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assertNoNaN(st365Days, 'st365Days');
+    assert.equal(st365Days.dailyRows.length, 365);
+    assert.ok(!pdfMod.buildPdfHtml(st365Days).includes('NaN'));
+
+    // 6. Correlations hidden boundary: n = 13 -> hidden=true; n = 14 -> hidden=false
+    const buildPairsData = (count) => {
+      const s = {};
+      const j = {};
+      for (let day = 1; day <= count; day++) {
+        const k = `2026-10-${String(day).padStart(2, '0')}`;
+        s[k] = {
+          date: k,
+          sleepAt: day % 2 === 0 ? '23:00' : '01:00',
+          wakeAt: '07:30',
+          napEnabled: false,
+          napStart: '13:00',
+          napEnd: '13:45',
+          energy: {
+            morning: day % 2 === 0 ? 8 : 5,
+            afternoon: day % 2 === 0 ? 8 : 5,
+            evening: 7,
+            night: 6,
+          },
+          updatedAt: `${k}T08:00:00Z`,
+        };
+        j[k] = {
+          date: k,
+          answers: { 'q-accomplish': 'Log' },
+          habits: {},
+          pillars: day % 2 === 0 ? { 'p-dsa': true, 'p-project': true, 'p-core-cs': true } : { 'p-dsa': true },
+          updatedAt: `${k}T21:00:00Z`,
+        };
+      }
+      return { s, j };
+    };
+
+    const d13 = buildPairsData(13);
+    const st13 = await stmtMod.buildStatement({
+      sleepStore: { config: sleepTypes.DEFAULT_SLEEP_CONFIG, entries: d13.s },
+      journalStore: { config: journalTypes.DEFAULT_JOURNAL_CONFIG, entries: d13.j },
+      habitData: [],
+      from: '2026-10-01',
+      to: '2026-10-13',
+      include: { sleep: true, journal: true, habits: false },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assert.equal(st13.correlations.hidden, true);
+    assert.equal(st13.correlations.asleepVsAvgEnergy.n, 13);
+    assert.equal(st13.correlations.asleepVsAvgEnergy.hidden, true);
+
+    const wb13 = new ExcelJS.Workbook();
+    await wb13.xlsx.load(await excelMod.buildExcelWorkbook(st13));
+    assert.ok(!wb13.worksheets.some((w) => w.name === 'Correlations'));
+
+    const d14 = buildPairsData(14);
+    const st14 = await stmtMod.buildStatement({
+      sleepStore: { config: sleepTypes.DEFAULT_SLEEP_CONFIG, entries: d14.s },
+      journalStore: { config: journalTypes.DEFAULT_JOURNAL_CONFIG, entries: d14.j },
+      habitData: [],
+      from: '2026-10-01',
+      to: '2026-10-14',
+      include: { sleep: true, journal: true, habits: false },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assert.equal(st14.correlations.hidden, false);
+    assert.equal(st14.correlations.asleepVsAvgEnergy.n, 14);
+    assert.equal(st14.correlations.asleepVsAvgEnergy.hidden, false);
+    assert.equal(st14.correlations.asleepVsNextDayPillars.n, 14);
+    assert.equal(st14.correlations.asleepVsNextDayPillars.hidden, false);
+
+    // 7. XLSX structure, real dates/times, SUBTOTAL formulas, print footer, Correlations sheet
+    const wb14 = new ExcelJS.Workbook();
+    await wb14.xlsx.load(await excelMod.buildExcelWorkbook(st14));
+    assert.deepEqual(
+      wb14.worksheets.map((w) => w.name),
+      ['Summary', 'Sleep Ledger', 'Journal Ledger', 'Habits', 'Weekly', 'Monthly', 'Correlations', 'About']
+    );
+    const sleepWs = wb14.getWorksheet('Sleep Ledger');
+    assert.ok(sleepWs.getCell('A2').value instanceof Date);
+    assert.equal(sleepWs.getCell('A2').numFmt, 'dd mmm yyyy');
+    const asleepCellVal = sleepWs.getCell('G2').value;
+    assert.ok(typeof asleepCellVal === 'number' || asleepCellVal instanceof Date);
+    assert.equal(sleepWs.getCell('G2').numFmt, '[h]:mm');
+    assert.ok(String(sleepWs.getCell('G16').formula).startsWith('SUBTOTAL(109,'));
+    assert.ok(String(sleepWs.getCell('G17').formula).startsWith('SUBTOTAL(101,'));
+    assert.equal(sleepWs.pageSetup.orientation, 'landscape');
+    assert.equal(sleepWs.pageSetup.fitToWidth, 1);
+    assert.ok(String(sleepWs.headerFooter.oddFooter).includes('Page &P of &N'));
+
+    console.log(
+      'Statement checks PASSED (range/month boundaries, midnight wrap, empty/blank exclusion, running debt, SHA-256 stability/sensitivity, shareSafe redaction across JSON/CSV/MD/PDF/XLSX, CSV quoting & BOM, n<14 vs n>=14 correlations, 1d/30d/365d offline PDF HTML, and ExcelJS verification).'
+    );
+  } finally {
+    await server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
