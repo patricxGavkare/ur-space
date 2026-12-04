@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage, session } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -351,27 +351,51 @@ ipcMain.handle('export:save-folder', async (_event, payload) => {
   };
 });
 
-ipcMain.handle('export:render-pdf', async (_event, html) => {
+ipcMain.handle('export:pdf', async (_event, payload) => {
+  const html = typeof payload === 'string' ? payload : payload?.html;
+  const statementId =
+    typeof payload === 'object' && payload?.statementId
+      ? String(payload.statementId).replace(/[^a-zA-Z0-9_-]/g, '')
+      : 'statement';
+
   if (typeof html !== 'string' || !html.trim()) {
     throw new Error('Empty HTML content for PDF export.');
   }
+
+  // Isolated session blocking every external network request
+  const pdfSession = session.fromPartition('export-pdf-isolated');
+  pdfSession.webRequest.onBeforeRequest((details, callback) => {
+    const allowed =
+      details.url.startsWith('data:') || details.url.startsWith('about:');
+    callback({ cancel: !allowed });
+  });
+  pdfSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+
   const pdfWindow = new BrowserWindow({
     show: false,
-    width: 1100,
-    height: 850,
+    width: 900,
+    height: 1200,
     webPreferences: {
+      session: pdfSession,
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      javascript: false,
     },
   });
+
   try {
     await pdfWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     const pdfBuffer = await pdfWindow.webContents.printToPDF({
+      pageSize: 'A4',
       printBackground: true,
       landscape: false,
-      pageSize: 'A4',
-      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: `<div style="width:100%;font-size:8px;font-family:sans-serif;color:#64748b;padding:0 20px;display:flex;justify-content:space-between;align-items:center;"><span>UR_SPACE · Statement ${statementId}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
+      margins: { top: 0.45, bottom: 0.55, left: 0.35, right: 0.35 },
     });
     return new Uint8Array(pdfBuffer);
   } finally {

@@ -27,6 +27,6 @@ contextBridge.exposeInMainWorld('electron', {
   backupAllNow: () => ipcRenderer.invoke('app:backup-all-now'),
   exportSaveFile: (payload) => ipcRenderer.invoke('export:save-file', payload),
   exportSaveFolder: (payload) => ipcRenderer.invoke('export:save-folder', payload),
-  exportRenderPdf: (html) => ipcRenderer.invoke('export:render-pdf', html),
+  exportPdf: (payload) => ipcRenderer.invoke('export:pdf', payload),
   isDesktop: true,
 });

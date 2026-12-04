@@ -74,14 +74,6 @@ function fmtHoursOrBlank(minutes: number | null | undefined): string {
   return (minutes / 60).toFixed(2);
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function formatDeltaText(delta: number | null, unit = ''): string {
   if (delta === null) return '—';
   if (delta === 0) return `→ 0${unit}`;
@@ -435,100 +427,37 @@ export function buildStatementMarkdown(statement: Statement): string {
   return lines.join('\n');
 }
 
-export function buildStatementPrintHtml(statement: Statement): string {
-  const s = statement;
-  const ledgerRows = s.dailyRows
-    .map((row) => {
-      const sleepCell = s.include.sleep
-        ? `<td>${row.sleep ? escapeHtml(formatDurationMinutes(row.sleep.totalMinutes)) : '—'}</td>
-           <td>${row.sleep ? row.sleep.score : '—'}</td>
-           <td>${row.runningSleepDebtMinutes !== null ? escapeHtml(formatDurationMinutes(row.runningSleepDebtMinutes)) : '—'}</td>`
-        : '';
-      const journalCell = s.include.journal
-        ? `<td>${row.journal ? `${row.journal.pillarsDone}/${row.journal.pillarsTotal}` : '—'}</td>`
-        : '';
-      const habitCell = s.include.habits
-        ? `<td>${row.habits ? `${row.habits.doneCount}/${row.habits.dueCount}` : '—'}</td>`
-        : '';
-      const statusBadge =
-        row.status === 'Locked'
-          ? '<span class="badge locked">Locked</span>'
-          : row.status === 'Logged'
-            ? '<span class="badge logged">Logged</span>'
-            : '<span class="badge empty">No log</span>';
-      return `<tr>
-        <td>${escapeHtml(row.date)} <span class="muted">${escapeHtml(row.dayOfWeek)}</span></td>
-        <td>${statusBadge}</td>
-        ${sleepCell}${journalCell}${habitCell}
-      </tr>`;
-    })
-    .join('');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>UR_SPACE Statement ${escapeHtml(s.period.from)} to ${escapeHtml(s.period.to)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 24px; font-size: 11px; line-height: 1.45; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1e293b; padding-bottom: 12px; margin-bottom: 16px; }
-    .title { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
-    .sub { color: #475569; margin: 2px 0 0; }
-    .meta { text-align: right; font-size: 10px; color: #475569; }
-    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-    .kpi { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; }
-    .kpi-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
-    .kpi-val { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px; }
-    h2 { font-size: 13px; margin: 14px 0 6px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10px; }
-    th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
-    th { background: #e2e8f0; color: #0f172a; font-weight: 700; }
-    tr:nth-child(even) td { background: #f8fafc; }
-    .badge { padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 600; }
-    .badge.logged { background: #dcfce7; color: #166534; }
-    .badge.locked { background: #dbeafe; color: #1e40af; }
-    .badge.empty { background: #f1f5f9; color: #64748b; }
-    .muted { color: #64748b; font-size: 9px; }
-    .footer { margin-top: 18px; padding-top: 8px; border-top: 1px solid #cbd5e1; font-size: 9px; color: #64748b; display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <h1 class="title">UR_SPACE Personal Statement</h1>
-      <p class="sub">${escapeHtml(s.holderName)} · ${escapeHtml(s.period.label)} (${s.period.loggedDays}/${s.period.totalDays} logged days)</p>
-    </div>
-    <div class="meta">
-      <div><strong>Statement ID:</strong> ${escapeHtml(s.statementId)}</div>
-      <div><strong>Generated:</strong> ${escapeHtml(s.generatedAt.slice(0, 10))}</div>
-      ${s.shareSafe ? '<div><strong>Share-Safe Mode:</strong> Active</div>' : ''}
-    </div>
-  </div>
-  <div class="kpis">
-    <div class="kpi"><div class="kpi-label">Logged / Empty</div><div class="kpi-val">${s.period.loggedDays} / ${s.period.emptyDays}</div></div>
-    <div class="kpi"><div class="kpi-label">Sleep Debt (Open → Close)</div><div class="kpi-val">${escapeHtml(formatDurationMinutes(s.opening.sleepDebtMinutes))} → ${escapeHtml(formatDurationMinutes(s.closing.sleepDebtMinutes))}</div></div>
-    <div class="kpi"><div class="kpi-label">Avg Sleep / Score</div><div class="kpi-val">${s.totals.sleep.avgAsleepMinutes !== null ? escapeHtml(formatDurationMinutes(s.totals.sleep.avgAsleepMinutes)) : '—'} · ${s.totals.sleep.avgScore ?? '—'}</div></div>
-    <div class="kpi"><div class="kpi-label">Journal Streak (Open → Close)</div><div class="kpi-val">${s.opening.journalStreakDays}d → ${s.closing.journalStreakDays}d</div></div>
-  </div>
-  <h2>Daily Statement Ledger</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Date</th>
-        <th>Status</th>
-        ${s.include.sleep ? '<th>Asleep</th><th>Score</th><th>Running Debt</th>' : ''}
-        ${s.include.journal ? '<th>Pillars</th>' : ''}
-        ${s.include.habits ? '<th>Habits Done</th>' : ''}
-      </tr>
-    </thead>
-    <tbody>${ledgerRows}</tbody>
-  </table>
-  <div class="footer">
-    <span>General guidance, not medical advice.</span>
-    <span>UR_SPACE v${escapeHtml(s.appVersion)} · ID ${escapeHtml(s.statementId)}</span>
-  </div>
-</body>
-</html>`;
+function printHtmlInBrowser(html: string): boolean {
+  const win = window.open('', '_blank');
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    win.print();
+    return true;
+  }
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument;
+  if (!doc || !iframe.contentWindow) {
+    document.body.removeChild(iframe);
+    return false;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  iframe.contentWindow.focus();
+  iframe.contentWindow.print();
+  window.setTimeout(() => {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+  }, 3000);
+  return true;
 }
 
 async function saveSingleFile(args: {
@@ -624,9 +553,13 @@ export async function runStatementExports(
 
   // 3. PDF
   if (formats.pdf) {
-    const html = buildStatementPrintHtml(statement);
-    if (bridge?.exportRenderPdf && bridge?.exportSaveFile) {
-      const pdfBytes = await bridge.exportRenderPdf(html);
+    const { buildPdfHtml } = await import('./buildPdfHtml');
+    const html = buildPdfHtml(statement);
+    if (bridge?.exportPdf && bridge?.exportSaveFile) {
+      const pdfBytes = await bridge.exportPdf({
+        html,
+        statementId: statement.statementId,
+      });
       const res = await saveSingleFile({
         statement,
         ext: 'pdf',
@@ -636,22 +569,15 @@ export async function runStatementExports(
       });
       if (res.cancelled) cancelledCount += 1;
       else if (res.path) savedPaths.push(res.path);
+    } else if (printHtmlInBrowser(html)) {
+      browserDownloadedCount += 1;
     } else {
-      const win = window.open('', '_blank');
-      if (win) {
-        win.document.write(html);
-        win.document.close();
-        win.focus();
-        win.print();
-        browserDownloadedCount += 1;
-      } else {
-        triggerBrowserDownload(
-          `UR_SPACE_Statement_${statement.period.from}_to_${statement.period.to}.html`,
-          html,
-          'text/html;charset=utf-8'
-        );
-        browserDownloadedCount += 1;
-      }
+      triggerBrowserDownload(
+        `UR_SPACE_Statement_${statement.period.from}_to_${statement.period.to}.html`,
+        html,
+        'text/html;charset=utf-8'
+      );
+      browserDownloadedCount += 1;
     }
   }
 

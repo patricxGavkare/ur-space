@@ -203,7 +203,7 @@ export interface ElectronBridge {
     to: string;
     files: Array<{ name: string; bytes: Uint8Array | string }>;
   }) => Promise<{ path: string; firstFilePath?: string; files: string[] } | null>;
-  exportRenderPdf?: (html: string) => Promise<Uint8Array>;
+  exportPdf?: (payload: { html: string; statementId: string }) => Promise<Uint8Array>;
   isDesktop?: boolean;
 }
 

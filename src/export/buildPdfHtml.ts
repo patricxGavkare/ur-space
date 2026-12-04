@@ -1,0 +1,831 @@
+import interWoff2DataUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?inline';
+import { formatDurationMinutes, formatSignedDurationMinutes } from '../utils/sleepAnalytics';
+import type { Statement } from './statementData';
+
+function esc(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtHM(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return '—';
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = String(safe % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function fmtDeltaArrow(delta: number | null, suffix = '', invertGood = false): {
+  text: string;
+  cls: string;
+} {
+  if (delta === null) return { text: '—', cls: 'muted' };
+  if (delta === 0) return { text: `→ 0${suffix}`, cls: 'neutral' };
+  const up = delta > 0;
+  const good = invertGood ? !up : up;
+  return {
+    text: `${up ? '↑' : '↓'} ${up ? '+' : ''}${delta}${suffix}`,
+    cls: good ? 'pos' : 'neg',
+  };
+}
+
+function buildHoursAsleepSvg(statement: Statement): string {
+  const rows = statement.dailyRows;
+  const w = 680;
+  const h = 190;
+  const padL = 38;
+  const padR = 14;
+  const padT = 22;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxY = 12;
+
+  const gridLines = [0, 3, 6, 9, 12]
+    .map((hr) => {
+      const y = padT + plotH - (hr / maxY) * plotH;
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />
+        <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#64748b">${hr}h</text>`;
+    })
+    .join('');
+
+  if (rows.length === 0) {
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">${gridLines}<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="11" fill="#64748b">No data</text></svg>`;
+  }
+
+  const slotW = plotW / rows.length;
+  const barW = Math.max(1.2, Math.min(26, slotW * 0.68));
+  const labelStep = Math.max(1, Math.ceil(rows.length / 10));
+
+  const bars: string[] = [];
+  const xLabels: string[] = [];
+  let goalSum = 0;
+
+  rows.forEach((row, idx) => {
+    const goalHr = (row.sleep?.goalMinutes ?? statement.sleepGoalMinutes) / 60;
+    goalSum += goalHr;
+    const cx = padL + idx * slotW + slotW / 2;
+
+    if (row.sleep) {
+      const hrs = Math.min(maxY, row.sleep.totalMinutes / 60);
+      const barH = Math.max(1, (hrs / maxY) * plotH);
+      const x = cx - barW / 2;
+      const y = padT + plotH - barH;
+      const color = hrs >= goalHr ? '#059669' : '#4f46e5';
+      bars.push(
+        `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${barW.toFixed(2)}" height="${barH.toFixed(2)}" rx="1.5" fill="${color}" />`
+      );
+    }
+
+    if (rows.length === 1 || idx % labelStep === 0 || idx === rows.length - 1) {
+      xLabels.push(
+        `<text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="8.5" fill="#64748b">${esc(row.date.slice(5))}</text>`
+      );
+    }
+  });
+
+  const avgGoalHr = Math.min(maxY, goalSum / rows.length);
+  const goalY = padT + plotH - (avgGoalHr / maxY) * plotH;
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${gridLines}
+    ${bars.join('')}
+    <line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${w - padR}" y2="${goalY.toFixed(1)}" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5 3" />
+    <text x="${w - padR}" y="${Math.max(12, goalY - 4).toFixed(1)}" text-anchor="end" font-size="9" font-weight="700" fill="#dc2626">Goal ${avgGoalHr.toFixed(1)}h</text>
+    ${xLabels.join('')}
+  </svg>`;
+}
+
+function buildScoreTrendSvg(statement: Statement): string {
+  const rows = statement.dailyRows;
+  const w = 680;
+  const h = 190;
+  const padL = 34;
+  const padR = 14;
+  const padT = 20;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const gridLines = [0, 25, 50, 75, 100]
+    .map((val) => {
+      const y = padT + plotH - (val / 100) * plotH;
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />
+        <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#64748b">${val}</text>`;
+    })
+    .join('');
+
+  if (rows.length === 0) {
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">${gridLines}</svg>`;
+  }
+
+  const labelStep = Math.max(1, Math.ceil(rows.length / 10));
+  const showAllDots = rows.length <= 45;
+  const segments: string[] = [];
+  let currentPath: string[] = [];
+  const dots: string[] = [];
+  const labels: string[] = [];
+
+  rows.forEach((row, idx) => {
+    const x = rows.length === 1 ? padL + plotW / 2 : padL + (idx / (rows.length - 1)) * plotW;
+    if (row.sleep) {
+      const y = padT + plotH - (Math.max(0, Math.min(100, row.sleep.score)) / 100) * plotH;
+      currentPath.push(`${currentPath.length === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`);
+      if (showAllDots || rows.length === 1) {
+        const fill = row.sleep.score >= 80 ? '#16a34a' : row.sleep.score >= 60 ? '#d97706' : '#dc2626';
+        dots.push(
+          `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${rows.length === 1 ? 5 : 3}" fill="${fill}" stroke="#ffffff" stroke-width="1" />`
+        );
+      }
+      if (rows.length === 1) {
+        dots.push(
+          `<text x="${x.toFixed(2)}" y="${Math.max(14, y - 9).toFixed(2)}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">${row.sleep.score}/100</text>`
+        );
+      }
+    } else if (currentPath.length > 0) {
+      if (currentPath.length >= 2) {
+        segments.push(
+          `<path d="${currentPath.join(' ')}" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`
+        );
+      }
+      currentPath = [];
+    }
+
+    if (rows.length === 1 || idx % labelStep === 0 || idx === rows.length - 1) {
+      labels.push(
+        `<text x="${x.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="8.5" fill="#64748b">${esc(row.date.slice(5))}</text>`
+      );
+    }
+  });
+
+  if (currentPath.length >= 2) {
+    segments.push(
+      `<path d="${currentPath.join(' ')}" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`
+    );
+  }
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${gridLines}
+    ${segments.join('')}
+    ${dots.join('')}
+    ${labels.join('')}
+  </svg>`;
+}
+
+function buildPillarsHeatmapSvg(statement: Statement): string {
+  const rows = statement.dailyRows;
+  const w = 680;
+  if (rows.length === 0) {
+    return `<svg viewBox="0 0 ${w} 60" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg"><text x="340" y="34" text-anchor="middle" font-size="11" fill="#64748b">No days in range</text></svg>`;
+  }
+
+  // Adaptive grid: compact wide cells for <=40 days; year-calendar grid for longer spans
+  const isDenseYear = rows.length > 95;
+  const cols = isDenseYear ? Math.min(53, Math.ceil(rows.length / 7)) : Math.min(16, Math.max(1, rows.length));
+  const rowCount = isDenseYear ? 7 : Math.ceil(rows.length / cols);
+  const gap = isDenseYear ? 2.5 : 4;
+  const padX = 8;
+  const padY = 8;
+  const cellW = isDenseYear
+    ? Math.max(7, Math.min(14, (w - padX * 2 - (cols - 1) * gap) / cols))
+    : Math.max(22, Math.min(44, (w - padX * 2 - (cols - 1) * gap) / cols));
+  const cellH = isDenseYear ? cellW : 26;
+  const svgH = Math.ceil(padY * 2 + rowCount * cellH + Math.max(0, rowCount - 1) * gap + 22);
+
+  const cells: string[] = [];
+  rows.forEach((day, idx) => {
+    const colIdx = isDenseYear ? Math.floor(idx / 7) : idx % cols;
+    const rowIdx = isDenseYear ? idx % 7 : Math.floor(idx / cols);
+    const x = padX + colIdx * (cellW + gap);
+    const y = padY + rowIdx * (cellH + gap);
+
+    let bg = '#f1f5f9';
+    let stroke = '#e2e8f0';
+    let fg = '#64748b';
+
+    if (day.journal) {
+      const ratio =
+        day.journal.pillarsTotal > 0 ? day.journal.pillarsDone / day.journal.pillarsTotal : 0;
+      if (ratio >= 0.75) {
+        bg = '#4ade80';
+        stroke = '#22c55e';
+        fg = '#14532d';
+      } else if (ratio >= 0.45) {
+        bg = '#bbf7d0';
+        stroke = '#86efac';
+        fg = '#166534';
+      } else if (ratio > 0) {
+        bg = '#dcfce7';
+        stroke = '#bbf7d0';
+        fg = '#166534';
+      } else {
+        bg = '#e2e8f0';
+        stroke = '#cbd5e1';
+        fg = '#334155';
+      }
+    } else if (day.sleep || day.habitsLogged) {
+      bg = '#dbeafe';
+      stroke = '#93c5fd';
+      fg = '#1e3a8a';
+    }
+
+    cells.push(
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cellW.toFixed(1)}" height="${cellH.toFixed(1)}" rx="2.5" fill="${bg}" stroke="${stroke}" stroke-width="0.8" />`
+    );
+
+    if (!isDenseYear) {
+      const topLabel = day.date.slice(8);
+      const subLabel = day.journal
+        ? `${day.journal.pillarsDone}P`
+        : day.sleep
+          ? `${day.sleep.score}S`
+          : '—';
+      cells.push(
+        `<text x="${(x + cellW / 2).toFixed(1)}" y="${(y + 10.5).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${fg}">${topLabel}</text>
+         <text x="${(x + cellW / 2).toFixed(1)}" y="${(y + 21).toFixed(1)}" text-anchor="middle" font-size="8" fill="${fg}">${subLabel}</text>`
+      );
+    }
+  });
+
+  const legendY = svgH - 6;
+  const legend = `
+    <rect x="8" y="${legendY - 8}" width="8" height="8" rx="1.5" fill="#f1f5f9" stroke="#e2e8f0" />
+    <text x="20" y="${legendY - 1}" font-size="8.5" fill="#64748b">No log</text>
+    <rect x="64" y="${legendY - 8}" width="8" height="8" rx="1.5" fill="#dbeafe" stroke="#93c5fd" />
+    <text x="76" y="${legendY - 1}" font-size="8.5" fill="#64748b">Sleep/Habits only</text>
+    <rect x="164" y="${legendY - 8}" width="8" height="8" rx="1.5" fill="#dcfce7" stroke="#bbf7d0" />
+    <text x="176" y="${legendY - 1}" font-size="8.5" fill="#64748b">Partial</text>
+    <rect x="216" y="${legendY - 8}" width="8" height="8" rx="1.5" fill="#bbf7d0" stroke="#86efac" />
+    <text x="228" y="${legendY - 1}" font-size="8.5" fill="#64748b">Good</text>
+    <rect x="262" y="${legendY - 8}" width="8" height="8" rx="1.5" fill="#4ade80" stroke="#22c55e" />
+    <text x="274" y="${legendY - 1}" font-size="8.5" fill="#64748b">Great (6+ pillars)</text>
+  `;
+
+  return `<svg viewBox="0 0 ${w} ${svgH}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${svgH}" fill="#ffffff" />
+    ${cells.join('')}
+    ${legend}
+  </svg>`;
+}
+
+export function buildPdfHtml(statement: Statement): string {
+  const s = statement;
+
+  const compRows: Array<{ label: string; cur: string; prev: string; delta: ReturnType<typeof fmtDeltaArrow> }> = [];
+  if (s.include.sleep) {
+    const c = s.comparison.sleep;
+    compRows.push(
+      {
+        label: 'Avg Sleep Duration',
+        cur: c.avgAsleepMinutes.current !== null ? formatDurationMinutes(c.avgAsleepMinutes.current) : '—',
+        prev: c.avgAsleepMinutes.previous !== null ? formatDurationMinutes(c.avgAsleepMinutes.previous) : '—',
+        delta: fmtDeltaArrow(
+          c.avgAsleepMinutes.delta !== null ? Number((c.avgAsleepMinutes.delta / 60).toFixed(2)) : null,
+          'h'
+        ),
+      },
+      {
+        label: 'Avg Sleep Score v2',
+        cur: c.avgScore.current !== null ? `${c.avgScore.current}/100` : '—',
+        prev: c.avgScore.previous !== null ? `${c.avgScore.previous}/100` : '—',
+        delta: fmtDeltaArrow(c.avgScore.delta, ' pts'),
+      },
+      {
+        label: 'Avg Daytime Energy',
+        cur: c.avgEnergy.current !== null ? `${c.avgEnergy.current}/10` : '—',
+        prev: c.avgEnergy.previous !== null ? `${c.avgEnergy.previous}/10` : '—',
+        delta: fmtDeltaArrow(c.avgEnergy.delta, ''),
+      },
+      {
+        label: 'Closing Sleep Debt',
+        cur: c.closingDebtMinutes.current !== null ? formatDurationMinutes(c.closingDebtMinutes.current) : '—',
+        prev: c.closingDebtMinutes.previous !== null ? formatDurationMinutes(c.closingDebtMinutes.previous) : '—',
+        delta: fmtDeltaArrow(
+          c.closingDebtMinutes.delta !== null ? Number((c.closingDebtMinutes.delta / 60).toFixed(2)) : null,
+          'h',
+          true
+        ),
+      }
+    );
+  }
+  if (s.include.journal) {
+    const j = s.comparison.journal;
+    compRows.push(
+      {
+        label: 'Journal Consistency',
+        cur: j.consistencyPct.current !== null ? `${j.consistencyPct.current}%` : '—',
+        prev: j.consistencyPct.previous !== null ? `${j.consistencyPct.previous}%` : '—',
+        delta: fmtDeltaArrow(j.consistencyPct.delta, '%'),
+      },
+      {
+        label: 'Avg Pillars Done',
+        cur: j.avgPillarsDone.current !== null ? `${j.avgPillarsDone.current}` : '—',
+        prev: j.avgPillarsDone.previous !== null ? `${j.avgPillarsDone.previous}` : '—',
+        delta: fmtDeltaArrow(j.avgPillarsDone.delta, ''),
+      }
+    );
+  }
+  if (s.include.habits) {
+    const h = s.comparison.habits;
+    compRows.push({
+      label: 'Habit Completion',
+      cur: h.overallCompletionPct.current !== null ? `${h.overallCompletionPct.current}%` : '—',
+      prev: h.overallCompletionPct.previous !== null ? `${h.overallCompletionPct.previous}%` : '—',
+      delta: fmtDeltaArrow(h.overallCompletionPct.delta, '%'),
+    });
+  }
+
+  const ledgerBodyRows = s.dailyRows
+    .map((row) => {
+      const badgeCls =
+        row.status === 'Locked' ? 'locked' : row.status === 'Logged' ? 'logged' : 'empty';
+      const sleepCells = s.include.sleep
+        ? `<td>${row.sleep ? `${esc(row.sleep.sleepAt)}–${esc(row.sleep.wakeAt)}` : '—'}</td>
+           <td class="num">${row.sleep ? esc(fmtHM(row.sleep.totalMinutes)) : '—'}</td>
+           <td class="num ${row.sleep ? (row.sleep.deficitMinutes < 0 ? 'neg' : 'pos') : 'muted'}">${row.sleep ? esc(formatSignedDurationMinutes(row.sleep.deficitMinutes)) : '—'}</td>
+           <td class="num">${row.runningSleepDebtMinutes !== null ? esc(fmtHM(row.runningSleepDebtMinutes)) : '—'}</td>
+           <td class="num">${row.sleep ? row.sleep.score : '—'}</td>
+           <td class="num">${row.sleep ? row.sleep.avgEnergy : '—'}</td>`
+        : '';
+      const journalCells = s.include.journal
+        ? `<td class="num">${row.journal ? `${row.journal.pillarsDone}/${row.journal.pillarsTotal}` : '—'}</td>
+           <td class="num">${row.journal ? `${row.journal.habitsDone}/${row.journal.habitsTotal}` : '—'}</td>`
+        : '';
+      const habitCells = s.include.habits
+        ? `<td class="num">${row.habits ? `${row.habits.doneCount}/${row.habits.dueCount}` : '—'}</td>`
+        : '';
+      return `<tr>
+        <td class="nowrap"><strong>${esc(row.date)}</strong> <span class="muted">${esc(row.dayOfWeek)}</span></td>
+        <td><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
+        ${sleepCells}${journalCells}${habitCells}
+      </tr>`;
+    })
+    .join('');
+
+  const sleepTotalsCells = s.include.sleep
+    ? `<td>${s.totals.sleep.loggedDays} nights</td>
+       <td class="num">${s.totals.sleep.avgAsleepMinutes !== null ? `Avg ${esc(fmtHM(s.totals.sleep.avgAsleepMinutes))}` : '—'}</td>
+       <td class="num ${s.totals.sleep.totalDeficitMinutes < 0 ? 'neg' : 'pos'}">${esc(formatSignedDurationMinutes(s.totals.sleep.totalDeficitMinutes))}</td>
+       <td class="num">Close ${esc(fmtHM(s.closing.sleepDebtMinutes))}</td>
+       <td class="num">${s.totals.sleep.avgScore ?? '—'}</td>
+       <td class="num">${s.totals.sleep.avgEnergy ?? '—'}</td>`
+    : '';
+  const journalTotalsCells = s.include.journal
+    ? `<td class="num">${s.totals.journal.avgPillarsDone !== null ? `Avg ${s.totals.journal.avgPillarsDone}` : '—'}</td>
+       <td class="num">${s.totals.journal.avgHabitsPct !== null ? `${s.totals.journal.avgHabitsPct}%` : '—'}</td>`
+    : '';
+  const habitTotalsCells = s.include.habits
+    ? `<td class="num">${s.totals.habits.overallCompletionPct !== null ? `${s.totals.habits.overallCompletionPct}%` : '—'}</td>`
+    : '';
+
+  // Optional Journal Text Section (STRICTLY omitted when shareSafe is true)
+  let journalEntriesHtml = '';
+  if (!s.shareSafe && s.include.journal) {
+    const cards = s.dailyRows
+      .filter((r) => r.journal && r.journal.answersCount > 0)
+      .map((r) => {
+        const j = r.journal!;
+        const qItems = s.journalQuestions
+          .map((q) => {
+            const ans = (j.answers[q.id] ?? '').trim();
+            if (!ans) return '';
+            return `<div class="j-qa"><div class="j-q">${esc(q.title)}</div><div class="j-a">${esc(ans)}</div></div>`;
+          })
+          .filter(Boolean)
+          .join('');
+        const pillarChips = j.pillarNames
+          .map((p) => `<span class="chip">${esc(p)}</span>`)
+          .join('');
+        return `<div class="j-card">
+          <div class="j-head">
+            <span><strong>${esc(r.date)} (${esc(r.dayOfWeek)})</strong> · <span class="badge ${r.locked ? 'locked' : 'logged'}">${esc(r.status)}</span></span>
+            <span class="muted">${j.pillarsDone}/${j.pillarsTotal} pillars · ${j.habitsDone}/${j.habitsTotal} habits</span>
+          </div>
+          ${pillarChips ? `<div class="chips">${pillarChips}</div>` : ''}
+          ${qItems}
+        </div>`;
+      })
+      .join('');
+
+    if (cards) {
+      journalEntriesHtml = `<section class="section">
+        <h2>Journal Reflections</h2>
+        ${cards}
+      </section>`;
+    }
+  }
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:;" />
+  <title>UR_SPACE Statement · ${esc(s.period.from)} to ${esc(s.period.to)}</title>
+  <style>
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('${interWoff2DataUrl}') format('woff2');
+    }
+    @page {
+      size: A4 portrait;
+      margin: 12mm 10mm 14mm 10mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 20px;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 10.5px;
+      line-height: 1.42;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      break-inside: avoid;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin: 0;
+      color: #0f172a;
+    }
+    .brand-sub {
+      font-size: 10.5px;
+      color: #475569;
+      margin: 2px 0 0;
+    }
+    .meta {
+      text-align: right;
+      font-size: 9.5px;
+      color: #334155;
+      line-height: 1.5;
+    }
+    .pill-safe {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #86efac;
+      font-size: 8.5px;
+      font-weight: 700;
+    }
+    .balance-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+      break-inside: avoid;
+    }
+    .balance-card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+    .balance-card h3 {
+      margin: 0 0 6px;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #475569;
+    }
+    .balance-grid {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 10px;
+    }
+    .balance-grid strong {
+      display: block;
+      font-size: 12.5px;
+      color: #0f172a;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+      break-inside: avoid;
+    }
+    .kpi {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .kpi-label {
+      font-size: 8.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .kpi-value {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-top: 2px;
+    }
+    .kpi-note {
+      font-size: 8.5px;
+      color: #64748b;
+      margin-top: 1px;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+      break-inside: avoid;
+    }
+    .panel {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 9px 11px;
+      background: #ffffff;
+      break-inside: avoid;
+    }
+    h2 {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 7px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .section { margin-bottom: 12px; }
+    .hl-list { margin: 0; padding: 0; list-style: none; font-size: 9.5px; }
+    .hl-list li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #e2e8f0; }
+    .hl-list li:last-child { border-bottom: none; }
+    .charts-stack { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .chart-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .chart-title {
+      font-size: 10px;
+      font-weight: 700;
+      color: #1e293b;
+      margin: 0 0 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9px;
+      background: #ffffff;
+    }
+    thead { display: table-header-group; }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 4px 6px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #e2e8f0;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 8.5px;
+    }
+    tbody tr:nth-child(even) td { background: #f8fafc; }
+    tr.totals-row td {
+      background: #e0e7ff !important;
+      font-weight: 700;
+      border-top: 2px solid #94a3b8;
+    }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .nowrap { white-space: nowrap; }
+    .pos { color: #15803d; font-weight: 600; }
+    .neg { color: #b91c1c; font-weight: 600; }
+    .neutral { color: #334155; font-weight: 600; }
+    .muted { color: #64748b; }
+    .badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 8px;
+      font-weight: 700;
+    }
+    .badge.logged { background: #dcfce7; color: #166534; }
+    .badge.locked { background: #dbeafe; color: #1e40af; }
+    .badge.empty { background: #f1f5f9; color: #64748b; }
+    .j-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      padding: 7px 10px;
+      margin-bottom: 7px;
+      background: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .j-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-size: 9.5px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+    .chip {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #e0e7ff;
+      color: #1e3a8a;
+      font-size: 8px;
+      font-weight: 600;
+    }
+    .j-qa { margin-top: 4px; }
+    .j-q { font-size: 8.5px; font-weight: 700; color: #334155; }
+    .j-a { font-size: 9px; color: #0f172a; white-space: pre-wrap; word-break: break-word; }
+    .disclaimer {
+      margin-top: 14px;
+      padding: 8px 10px;
+      border-top: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 8.5px;
+      color: #475569;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      break-inside: avoid;
+    }
+    @media print {
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="doc-header">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+        <rect x="1" y="1" width="34" height="34" rx="9" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5" />
+        <path d="M10 12v8a8 8 0 0 0 16 0v-8" fill="none" stroke="#4f46e5" stroke-width="2.6" stroke-linecap="round" />
+        <circle cx="18" cy="11" r="2.2" fill="#059669" />
+      </svg>
+      <div>
+        <h1 class="brand-title">UR_SPACE · Personal Statement</h1>
+        <p class="brand-sub"><strong>${esc(s.holderName)}</strong> · ${esc(s.period.label)} (${s.period.loggedDays} logged / ${s.period.totalDays} days)</p>
+      </div>
+    </div>
+    <div class="meta">
+      <div><strong>Statement ID:</strong> ${esc(s.statementId)}</div>
+      <div><strong>Generated:</strong> ${esc(s.generatedAt.slice(0, 10))}</div>
+      ${s.shareSafe ? '<span class="pill-safe">Share-Safe Mode (No Free Text)</span>' : ''}
+    </div>
+  </header>
+
+  <section class="balance-box">
+    <div class="balance-card">
+      <h3>Opening Balances (${esc(s.period.from)})</h3>
+      <div class="balance-grid">
+        <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.opening.sleepDebtMinutes))}</strong></div>
+        <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.opening.sevenDaySleepDebtMinutes))}</strong></div>
+        <div><span class="muted">Journal Streak</span><strong>${s.opening.journalStreakDays}d</strong></div>
+      </div>
+    </div>
+    <div class="balance-card">
+      <h3>Closing Balances (${esc(s.period.to)})</h3>
+      <div class="balance-grid">
+        <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.closing.sleepDebtMinutes))}</strong></div>
+        <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.closing.sevenDaySleepDebtMinutes))}</strong></div>
+        <div><span class="muted">Journal Streak</span><strong>${s.closing.journalStreakDays}d</strong></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Logged Coverage</div>
+      <div class="kpi-value">${s.period.loggedDays} / ${s.period.totalDays} d</div>
+      <div class="kpi-note">${s.period.emptyDays} empty days</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Avg Sleep &amp; Score</div>
+      <div class="kpi-value">${s.totals.sleep.avgAsleepMinutes !== null ? esc(formatDurationMinutes(s.totals.sleep.avgAsleepMinutes)) : '—'} · ${s.totals.sleep.avgScore ?? '—'}</div>
+      <div class="kpi-note">Avg energy ${s.totals.sleep.avgEnergy ?? '—'}/10</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Journal Consistency</div>
+      <div class="kpi-value">${s.include.journal ? `${s.totals.journal.consistencyPct}%` : '—'}</div>
+      <div class="kpi-note">Avg pillars ${s.totals.journal.avgPillarsDone ?? '—'}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Habit Completion</div>
+      <div class="kpi-value">${s.include.habits && s.totals.habits.overallCompletionPct !== null ? `${s.totals.habits.overallCompletionPct}%` : '—'}</div>
+      <div class="kpi-note">${s.totals.habits.trackedDays} active days</div>
+    </div>
+  </section>
+
+  <section class="two-col">
+    <div class="panel">
+      <h2>Highlights</h2>
+      <ul class="hl-list">
+        <li><span class="muted">Best Week</span><strong>${s.highlights.bestWeek ? `${esc(s.highlights.bestWeek.label)} (${esc(s.highlights.bestWeek.metricLabel)})` : 'N/A'}</strong></li>
+        <li><span class="muted">Longest Streak</span><strong>${s.highlights.longestStreak ? `${s.highlights.longestStreak.days}d (${esc(s.highlights.longestStreak.from)} → ${esc(s.highlights.longestStreak.to)})` : 'N/A'}</strong></li>
+        <li><span class="muted">Worst Sleep Night</span><strong>${s.highlights.worstSleepNight ? `${esc(s.highlights.worstSleepNight.date)} (${s.highlights.worstSleepNight.score}/100)` : 'N/A'}</strong></li>
+        <li><span class="muted">Most Regular Week</span><strong>${s.highlights.mostRegularWeek ? `${esc(s.highlights.mostRegularWeek.label)} (±${s.highlights.mostRegularWeek.avgShiftMinutes}m)` : 'N/A'}</strong></li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>vs Previous Period (${esc(s.comparison.previousFrom)} → ${esc(s.comparison.previousTo)})</h2>
+      <table>
+        <thead><tr><th>Metric</th><th class="num">Current</th><th class="num">Prev</th><th class="num">Delta</th></tr></thead>
+        <tbody>
+          ${
+            compRows.length > 0
+              ? compRows
+                  .map(
+                    (c) => `<tr><td>${esc(c.label)}</td><td class="num">${esc(c.cur)}</td><td class="num">${esc(c.prev)}</td><td class="num ${c.delta.cls}">${esc(c.delta.text)}</td></tr>`
+                  )
+                  .join('')
+              : '<tr><td colspan="4" class="muted">No sections selected</td></tr>'
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="charts-stack">
+    ${
+      s.include.sleep
+        ? `<div class="chart-box">
+            <div class="chart-title">Hours Asleep vs Daily Goal (${s.dailyRows.length} days)</div>
+            ${buildHoursAsleepSvg(s)}
+          </div>
+          <div class="chart-box">
+            <div class="chart-title">Sleep Score v2 Trend (0–100)</div>
+            ${buildScoreTrendSvg(s)}
+          </div>`
+        : ''
+    }
+    <div class="chart-box">
+      <div class="chart-title">Daily Life Pillars &amp; Activity Heatmap</div>
+      ${buildPillarsHeatmapSvg(s)}
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Daily Statement Ledger</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Status</th>
+          ${s.include.sleep ? '<th>Bed–Wake</th><th class="num">Asleep</th><th class="num">Goal Δ</th><th class="num">Run Debt</th><th class="num">Score</th><th class="num">Energy</th>' : ''}
+          ${s.include.journal ? '<th class="num">Pillars</th><th class="num">Habits</th>' : ''}
+          ${s.include.habits ? '<th class="num">Tracker</th>' : ''}
+        </tr>
+      </thead>
+      <tbody>
+        ${ledgerBodyRows}
+        <tr class="totals-row">
+          <td>Totals / Summary</td>
+          <td>${s.period.loggedDays}/${s.period.totalDays} logged</td>
+          ${sleepTotalsCells}${journalTotalsCells}${habitTotalsCells}
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  ${journalEntriesHtml}
+
+  <footer class="disclaimer">
+    <span>General guidance, not medical advice. Sleep Score v2 &amp; debt figures summarize personal logs offline.</span>
+    <span>UR_SPACE v${esc(s.appVersion)} · Statement ${esc(s.statementId)}</span>
+  </footer>
+</body>
+</html>`;
+}
