@@ -250,8 +250,57 @@ async function main() {
     assert.equal(stCorr.correlations.asleepVsNextDayPillars.hidden, false);
     assert.ok((stCorr.correlations.asleepVsNextDayPillars.r ?? 0) > 0.9);
 
+    // Excel workbook verification (round-trip via ExcelJS)
+    const excelMod = await server.ssrLoadModule('/src/export/buildExcel.ts');
+    const ExcelJS = (await import('exceljs')).default;
+
+    const xlsxSmallBuf = await excelMod.buildExcelWorkbook(stFull);
+    const wbSmall = new ExcelJS.Workbook();
+    await wbSmall.xlsx.load(xlsxSmallBuf);
+    const smallNames = wbSmall.worksheets.map((w) => w.name);
+    assert.deepEqual(smallNames, [
+      'Summary',
+      'Sleep Ledger',
+      'Journal Ledger',
+      'Habits',
+      'Weekly',
+      'Monthly',
+      'About',
+    ]);
+
+    const sleepSheet = wbSmall.getWorksheet('Sleep Ledger');
+    assert.equal(sleepSheet.pageSetup.orientation, 'landscape');
+    assert.equal(sleepSheet.pageSetup.fitToPage, true);
+    assert.equal(sleepSheet.pageSetup.fitToWidth, 1);
+    assert.ok(String(sleepSheet.headerFooter.oddFooter).includes('Page &P of &N'));
+    assert.equal(sleepSheet.views[0]?.state, 'frozen');
+    assert.ok(sleepSheet.autoFilter);
+    assert.ok(sleepSheet.getCell('A2').value instanceof Date);
+    assert.equal(sleepSheet.getCell('A2').numFmt, 'dd mmm yyyy');
+    const g2Val = sleepSheet.getCell('G2').value;
+    assert.ok(
+      typeof g2Val === 'number' || g2Val instanceof Date,
+      `Expected numeric/Date Excel time in G2, got ${typeof g2Val}`
+    );
+    assert.equal(sleepSheet.getCell('G2').numFmt, '[h]:mm');
+    // Row 7 is Totals (5 data rows: rows 2..6), Row 8 is Averages
+    assert.ok(String(sleepSheet.getCell('G7').formula).startsWith('SUBTOTAL(109,'));
+    assert.ok(String(sleepSheet.getCell('G8').formula).startsWith('SUBTOTAL(101,'));
+
+    // Large n>=14 statement includes Correlations sheet
+    const xlsxCorrBuf = await excelMod.buildExcelWorkbook(stCorr);
+    const wbCorr = new ExcelJS.Workbook();
+    await wbCorr.xlsx.load(xlsxCorrBuf);
+    const corrNames = wbCorr.worksheets.map((w) => w.name);
+    assert.ok(corrNames.includes('Correlations'));
+    assert.ok(
+      String(wbCorr.getWorksheet('Correlations').getCell('A1').value).includes(
+        'A pattern in your own data, not proof of cause'
+      )
+    );
+
     console.log(
-      'Statement data checks PASSED (SHA-256 statementId, shareSafe stripping, opening/running/closing sleep debt, empty/blank day exclusion, rollups, period deltas, highlights, n>=14 correlations).'
+      'Statement data & Excel checks PASSED (SHA-256 statementId, shareSafe stripping, opening/running/closing sleep debt, empty/blank day exclusion, rollups, period deltas, highlights, n>=14 correlations, ExcelJS workbook round-trip).'
     );
   } finally {
     await server.close();

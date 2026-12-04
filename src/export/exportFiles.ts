@@ -569,6 +569,22 @@ export async function runStatementExports(
   let browserDownloadedCount = 0;
   let cancelledCount = 0;
 
+  // 0. Excel (.xlsx) — dynamically loaded only on export
+  if (formats.excel) {
+    const { buildExcelWorkbook } = await import('./buildExcel');
+    const xlsxBytes = await buildExcelWorkbook(statement);
+    const res = await saveSingleFile({
+      statement,
+      ext: 'xlsx',
+      formatLabel: 'excel',
+      bytes: xlsxBytes,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    if (res.cancelled) cancelledCount += 1;
+    else if (res.path) savedPaths.push(res.path);
+    else browserDownloadedCount += 1;
+  }
+
   // 1. Markdown
   if (formats.markdown) {
     const md = buildStatementMarkdown(statement);
@@ -646,8 +662,6 @@ export async function runStatementExports(
     );
   } else if (browserDownloadedCount > 0) {
     emitExportToast('Statement downloaded');
-  } else if (formats.excel && cancelledCount === 0) {
-    emitExportToast('Excel export will be wired in the Excel step.');
   }
 
   return { savedPaths, browserDownloadedCount, cancelledCount };
