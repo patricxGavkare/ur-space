@@ -1,6 +1,6 @@
 import { getElectronBridge } from '../services/storage';
 import { formatDurationMinutes, formatSignedDurationMinutes } from '../utils/sleepAnalytics';
-import type { Statement, StatementRollup } from './statementData';
+import type { Statement } from './statementData';
 
 export interface SelectedExportFormats {
   pdf: boolean;
@@ -69,9 +69,14 @@ function toCsvText(headers: string[], rows: Array<Array<string | number | boolea
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
-function fmtHoursOrBlank(minutes: number | null | undefined): string {
-  if (minutes === null || minutes === undefined) return '';
-  return (minutes / 60).toFixed(2);
+function formatMinutesAsHM(minutes: number | null | undefined, signed = false): string {
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) return '';
+  const rounded = Math.round(minutes);
+  const sign = rounded < 0 ? '-' : signed && rounded > 0 ? '+' : '';
+  const abs = Math.abs(rounded);
+  const h = Math.floor(abs / 60);
+  const m = String(abs % 60).padStart(2, '0');
+  return `${sign}${h}:${m}`;
 }
 
 function formatDeltaText(delta: number | null, unit = ''): string {
@@ -85,210 +90,181 @@ function formatDeltaText(delta: number | null, unit = ''): string {
 export function buildStatementCsvFiles(
   statement: Statement
 ): Array<{ name: string; content: string }> {
-  const { from, to } = statement.period;
   const files: Array<{ name: string; content: string }> = [];
 
-  // 1. Summary CSV
-  const summaryRows: Array<Array<string | number | null>> = [
-    ['Statement ID', statement.statementId],
-    ['Holder Name', statement.holderName],
-    ['Period', statement.period.label],
-    ['Generated At', statement.generatedAt],
-    ['Share-Safe Mode', statement.shareSafe ? 'Yes (numbers only)' : 'No'],
-    ['Calendar Days', statement.period.totalDays],
-    ['Logged Days', statement.period.loggedDays],
-    ['Empty Days', statement.period.emptyDays],
-    ['Opening Sleep Debt (min)', statement.opening.sleepDebtMinutes],
-    ['Closing Sleep Debt (min)', statement.closing.sleepDebtMinutes],
-    ['Opening Journal Streak (days)', statement.opening.journalStreakDays],
-    ['Closing Journal Streak (days)', statement.closing.journalStreakDays],
-  ];
-
   if (statement.include.sleep) {
-    summaryRows.push(
-      ['Sleep Logged Days', statement.totals.sleep.loggedDays],
-      ['Avg Sleep Duration (min)', statement.totals.sleep.avgAsleepMinutes],
-      ['Avg Sleep Score v2', statement.totals.sleep.avgScore],
-      ['Avg Daytime Energy (0-10)', statement.totals.sleep.avgEnergy]
-    );
-  }
-  if (statement.include.journal) {
-    summaryRows.push(
-      ['Journal Logged Days', statement.totals.journal.loggedDays],
-      ['Avg Pillars Done', statement.totals.journal.avgPillarsDone],
-      ['Avg Journal Habits (%)', statement.totals.journal.avgHabitsPct]
-    );
-  }
-  if (statement.include.habits) {
-    summaryRows.push(
-      ['Habit Tracked Days', statement.totals.habits.trackedDays],
-      ['Habit Completion (%)', statement.totals.habits.overallCompletionPct]
-    );
-  }
-  if (!statement.correlations.hidden) {
-    summaryRows.push([
-      'Correlation Note',
-      'A pattern in your own data, not proof of cause',
-    ]);
-    if (!statement.correlations.asleepVsNextDayPillars.hidden) {
-      summaryRows.push([
-        statement.correlations.asleepVsNextDayPillars.label,
-        `r=${statement.correlations.asleepVsNextDayPillars.r ?? 'N/A'} (n=${statement.correlations.asleepVsNextDayPillars.n})`,
-      ]);
-    }
-    if (!statement.correlations.asleepVsAvgEnergy.hidden) {
-      summaryRows.push([
-        statement.correlations.asleepVsAvgEnergy.label,
-        `r=${statement.correlations.asleepVsAvgEnergy.r ?? 'N/A'} (n=${statement.correlations.asleepVsAvgEnergy.n})`,
-      ]);
-    }
-  }
-
-  files.push({
-    name: `UR_SPACE_Summary_${from}_to_${to}.csv`,
-    content: toCsvText(['Metric', 'Value'], summaryRows),
-  });
-
-  // 2. Daily Ledger CSV
-  const dailyHeaders: string[] = ['Date', 'Day', 'Status', 'Locked'];
-  if (statement.include.sleep) {
-    dailyHeaders.push(
-      'Sleep_At',
-      'Wake_At',
-      'Asleep_Hours',
-      'Asleep_Formatted',
-      'Nap_Min',
-      'Goal_Min',
-      'Deficit_Surplus_Min',
-      'Running_Debt_Min',
-      'Avg_Energy',
-      'Sleep_Score',
-      'Sleep_Custom_Trigger'
-    );
-  }
-  if (statement.include.journal) {
-    dailyHeaders.push(
-      'Pillars_Done',
-      'Pillars_Total',
-      'Journal_Habits_Done',
-      'Journal_Habits_Total',
-      'Answers_Count',
-      'Journal_Summary'
-    );
-  }
-  if (statement.include.habits) {
-    dailyHeaders.push('Habit_Done', 'Habit_Due', 'Habit_Partial', 'Habit_Frozen');
-    for (const col of statement.habitColumns) {
-      dailyHeaders.push(`Habit:${col.habitName}`);
-    }
-  }
-
-  const dailyRowsCsv = statement.dailyRows.map((row) => {
-    const cells: Array<string | number | boolean | null | undefined> = [
-      row.date,
-      row.dayOfWeek,
-      row.status,
-      row.locked ? 'Yes' : 'No',
+    const sleepHeaders = [
+      'date',
+      'day',
+      'status',
+      'locked',
+      'sleep_at',
+      'wake_at',
+      'asleep_minutes',
+      'asleep_hm',
+      'main_sleep_minutes',
+      'main_sleep_hm',
+      'in_bed_minutes',
+      'in_bed_hm',
+      'nap_minutes',
+      'nap_hm',
+      'goal_minutes',
+      'goal_hm',
+      'deficit_surplus_minutes',
+      'deficit_surplus_hm',
+      'running_debt_minutes',
+      'running_debt_hm',
+      'avg_energy',
+      'score_v2',
+      'late_caffeine',
+      'screens_before_bed',
+      'late_workout',
+      'heavy_late_meal',
+      ...(statement.shareSafe ? [] : ['custom_trigger']),
     ];
-    if (statement.include.sleep) {
-      if (row.sleep) {
-        cells.push(
-          row.sleep.sleepAt,
-          row.sleep.wakeAt,
-          fmtHoursOrBlank(row.sleep.totalMinutes),
-          formatDurationMinutes(row.sleep.totalMinutes),
-          row.sleep.napMinutes,
-          row.sleep.goalMinutes,
-          row.sleep.deficitMinutes,
-          row.runningSleepDebtMinutes,
-          row.sleep.avgEnergy,
-          row.sleep.score,
-          statement.shareSafe ? '' : row.sleep.customTrigger
-        );
-      } else {
-        cells.push('', '', '', '', '', '', '', row.runningSleepDebtMinutes, '', '', '');
+
+    const sleepRows = statement.dailyRows.map((row) => {
+      const s = row.sleep;
+      const runDebt = row.runningSleepDebtMinutes;
+      const base: Array<string | number | boolean | null | undefined> = [
+        row.date,
+        row.dayOfWeek,
+        row.status,
+        row.locked ? 'true' : 'false',
+        s?.sleepAt ?? '',
+        s?.wakeAt ?? '',
+        s ? s.totalMinutes : '',
+        s ? formatMinutesAsHM(s.totalMinutes) : '',
+        s ? s.mainSleepMinutes : '',
+        s ? formatMinutesAsHM(s.mainSleepMinutes) : '',
+        s ? s.timeInBedMinutes : '',
+        s ? formatMinutesAsHM(s.timeInBedMinutes) : '',
+        s ? s.napMinutes : '',
+        s ? formatMinutesAsHM(s.napMinutes) : '',
+        s ? s.goalMinutes : '',
+        s ? formatMinutesAsHM(s.goalMinutes) : '',
+        s ? s.deficitMinutes : '',
+        s ? formatMinutesAsHM(s.deficitMinutes, true) : '',
+        runDebt ?? '',
+        formatMinutesAsHM(runDebt),
+        s ? s.avgEnergy : '',
+        s ? s.score : '',
+        s ? (s.triggers.lateCaffeine ? 'true' : 'false') : '',
+        s ? (s.triggers.screensBeforeBed ? 'true' : 'false') : '',
+        s ? (s.triggers.lateWorkout ? 'true' : 'false') : '',
+        s ? (s.triggers.heavyLateMeal ? 'true' : 'false') : '',
+      ];
+      if (!statement.shareSafe) {
+        base.push(s ? s.customTrigger : '');
       }
-    }
-    if (statement.include.journal) {
-      if (row.journal) {
-        cells.push(
-          row.journal.pillarsDone,
-          row.journal.pillarsTotal,
-          row.journal.habitsDone,
-          row.journal.habitsTotal,
-          row.journal.answersCount,
-          statement.shareSafe ? '' : row.journal.answerSummary
-        );
-      } else {
-        cells.push('', '', '', '', '', '');
-      }
-    }
-    if (statement.include.habits) {
-      if (row.habits) {
-        cells.push(
-          row.habits.doneCount,
-          row.habits.dueCount,
-          row.habits.partialCount,
-          row.habits.frozenCount
-        );
-        for (const col of statement.habitColumns) {
-          cells.push(row.habits.statuses[col.key] ?? '');
-        }
-      } else {
-        cells.push('', '', '', '');
-        for (const _col of statement.habitColumns) {
-          cells.push('');
+      return base;
+    });
+
+    files.push({
+      name: 'sleep.csv',
+      content: toCsvText(sleepHeaders, sleepRows),
+    });
+  }
+
+  if (statement.include.journal) {
+    const questionCols = statement.shareSafe ? [] : statement.journalQuestions;
+    const journalHeaders = [
+      'date',
+      'day',
+      'status',
+      'locked',
+      'pillars_done',
+      'pillars_total',
+      'ticked_pillars',
+      'habits_done',
+      'habits_total',
+      'answers_count',
+      ...questionCols.map((q) => q.title),
+    ];
+
+    const journalRows = statement.dailyRows.map((row) => {
+      const j = row.journal;
+      const base: Array<string | number | boolean | null | undefined> = [
+        row.date,
+        row.dayOfWeek,
+        row.status,
+        row.locked ? 'true' : 'false',
+        j ? j.pillarsDone : '',
+        j ? j.pillarsTotal : '',
+        j ? j.pillarNames.join('; ') : '',
+        j ? j.habitsDone : '',
+        j ? j.habitsTotal : '',
+        j ? j.answersCount : '',
+      ];
+      if (!statement.shareSafe) {
+        for (const q of questionCols) {
+          base.push(j ? (j.answers[q.id] ?? '') : '');
         }
       }
-    }
-    return cells;
-  });
+      return base;
+    });
 
-  files.push({
-    name: `UR_SPACE_Daily_Ledger_${from}_to_${to}.csv`,
-    content: toCsvText(dailyHeaders, dailyRowsCsv),
-  });
+    files.push({
+      name: 'journal.csv',
+      content: toCsvText(journalHeaders, journalRows),
+    });
+  }
 
-  const buildRollupCsv = (rollups: StatementRollup[], fileName: string) => {
-    const headers = [
-      'Period_Key',
-      'Label',
-      'From',
-      'To',
-      'Calendar_Days',
-      'Logged_Days',
-      'Sleep_Logged',
-      'Avg_Sleep_Hours',
-      'Avg_Sleep_Score',
-      'Avg_Energy',
-      'Net_Deficit_Min',
-      'Closing_Debt_Min',
-      'Journal_Logged',
-      'Avg_Pillars_Done',
-      'Habit_Completion_Pct',
+  if (statement.include.habits) {
+    const multiTracker = new Set(statement.habitColumns.map((c) => c.trackerId)).size > 1;
+    const habitHeaders = [
+      'date',
+      'day',
+      'status',
+      'done_count',
+      'due_count',
+      'partial_count',
+      'frozen_count',
+      'completion_pct',
+      ...statement.habitColumns.map((c) =>
+        multiTracker ? `${c.trackerTitle}: ${c.habitName}` : c.habitName
+      ),
+      ...(statement.shareSafe ? [] : ['notes']),
     ];
-    const rows = rollups.map((r) => [
-      r.key,
-      r.label,
-      r.from,
-      r.to,
-      r.calendarDays,
-      r.loggedDays,
-      r.sleepLoggedDays,
-      fmtHoursOrBlank(r.avgSleepMinutes),
-      r.avgSleepScore ?? '',
-      r.avgEnergy ?? '',
-      r.netDeficitMinutes,
-      r.closingDebtMinutes ?? '',
-      r.journalLoggedDays,
-      r.avgPillarsDone ?? '',
-      r.habitCompletionPct ?? '',
-    ]);
-    files.push({ name: fileName, content: toCsvText(headers, rows) });
-  };
 
-  buildRollupCsv(statement.weekly, `UR_SPACE_Weekly_${from}_to_${to}.csv`);
-  buildRollupCsv(statement.monthly, `UR_SPACE_Monthly_${from}_to_${to}.csv`);
+    const habitRows = statement.dailyRows.map((row) => {
+      const h = row.habits;
+      const pct = h && h.dueCount > 0 ? Math.round((h.doneCount / h.dueCount) * 100) : '';
+      const base: Array<string | number | boolean | null | undefined> = [
+        row.date,
+        row.dayOfWeek,
+        row.status,
+        h ? h.doneCount : '',
+        h ? h.dueCount : '',
+        h ? h.partialCount : '',
+        h ? h.frozenCount : '',
+        pct,
+      ];
+      for (const col of statement.habitColumns) {
+        if (!h) {
+          base.push('');
+        } else {
+          const st = h.statuses[col.key] ?? '';
+          const cnt = h.counts[col.key] ?? 0;
+          base.push(st === 'partial' ? `partial (${cnt}/${col.targetCount})` : st);
+        }
+      }
+      if (!statement.shareSafe) {
+        const noteParts = h
+          ? Object.entries(h.notes)
+              .map(([k, v]) => (v ? `${k}: ${v}` : ''))
+              .filter(Boolean)
+          : [];
+        base.push(noteParts.join(' | '));
+      }
+      return base;
+    });
+
+    files.push({
+      name: 'habits.csv',
+      content: toCsvText(habitHeaders, habitRows),
+    });
+  }
 
   return files;
 }
