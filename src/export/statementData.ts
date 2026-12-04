@@ -96,9 +96,12 @@ export interface StatementSleepDay {
 export interface StatementJournalDay {
   pillarsDone: number;
   pillarsTotal: number;
+  pillarIds: string[];
   pillarNames: string[];
   habitsDone: number;
   habitsTotal: number;
+  habits: Record<string, boolean>;
+  habitConfigs: Array<{ id: string; name: string }>;
   answersCount: number;
   answers: Record<string, string>;
   answerSummary: string;
@@ -336,6 +339,7 @@ export interface Statement {
   dailyRows: StatementDailyRow[];
   habitColumns: StatementHabitColumn[];
   journalQuestions: Array<{ id: string; title: string }>;
+  journalPillars: Array<{ id: string; name: string }>;
   sleepGoalMinutes: number;
   totals: {
     sleep: StatementSleepTotals;
@@ -866,9 +870,10 @@ function computePeriodData(args: {
       const activeHabits = getHabitsForDate(journalStore.config, dateKey);
       const habitsDone = activeHabits.filter((h) => Boolean(rawJournalEntry.habits?.[h.id])).length;
       const pillarsDone = countPillarsDone(rawJournalEntry, journalStore.config);
-      const pillarNames = Object.entries(rawJournalEntry.pillars ?? {})
+      const pillarIds = Object.entries(rawJournalEntry.pillars ?? {})
         .filter(([, ticked]) => Boolean(ticked))
-        .map(([id]) => pillarNameById.get(id) ?? id);
+        .map(([id]) => id);
+      const pillarNames = pillarIds.map((id) => pillarNameById.get(id) ?? id);
 
       const nonEmptyAnswers = Object.values(rawJournalEntry.answers ?? {}).filter(
         (v) => v.trim().length > 0
@@ -877,9 +882,12 @@ function computePeriodData(args: {
       journalDay = {
         pillarsDone,
         pillarsTotal: journalStore.config.pillars.length,
+        pillarIds,
         pillarNames,
         habitsDone,
         habitsTotal: activeHabits.length,
+        habits: { ...(rawJournalEntry.habits ?? {}) },
+        habitConfigs: activeHabits.map((h) => ({ id: h.id, name: h.name })),
         answersCount: nonEmptyAnswers.length,
         answers: shareSafe ? {} : { ...(rawJournalEntry.answers ?? {}) },
         answerSummary: shareSafe ? '' : getEntryOneLineSummary(rawJournalEntry, journalStore.config),
@@ -1497,6 +1505,7 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     dailyRows,
     habitColumns,
     journalQuestions: journalStore.config.questions.map((q) => ({ id: q.id, title: q.title })),
+    journalPillars: journalStore.config.pillars.map((p) => ({ id: p.id, name: p.name })),
     sleepGoalMinutes: defaultGoalForPeriod,
     totals: currentPeriod.totals,
     weekly,

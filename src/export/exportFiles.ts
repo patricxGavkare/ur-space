@@ -1,5 +1,30 @@
 import { getElectronBridge } from '../services/storage';
-import { formatDurationMinutes, formatSignedDurationMinutes } from '../utils/sleepAnalytics';
+import type { HabitItem } from '../types/canvas';
+import {
+  DEFAULT_JOURNAL_CONFIG,
+  type JournalEntry,
+  type JournalHabitVersion,
+  type JournalStore,
+} from '../types/journal';
+import {
+  DEFAULT_SLEEP_CONFIG,
+  type SleepEntry,
+  type SleepGoalVersion,
+  type SleepStore,
+} from '../types/sleep';
+import { buildHabitMarkdownReport } from '../utils/habitAnalytics';
+import {
+  buildJournalMarkdownReport,
+  type HabitCompletionStat,
+  type HistoryReportData,
+  type PillarFrequencyStat,
+} from '../utils/journalAnalytics';
+import {
+  buildSleepMarkdownReport,
+  formatDurationMinutes,
+  formatSignedDurationMinutes,
+  type SleepHistoryReportData,
+} from '../utils/sleepAnalytics';
 import type { Statement } from './statementData';
 
 export interface SelectedExportFormats {
@@ -275,8 +300,12 @@ export function buildStatementMarkdown(statement: Statement): string {
   lines.push('');
   lines.push(`- **Account Holder:** ${statement.holderName}`);
   lines.push(`- **Statement ID:** \`${statement.statementId}\``);
-  lines.push(`- **Period:** ${statement.period.label} (${statement.period.totalDays} days · ${statement.period.loggedDays} logged · ${statement.period.emptyDays} empty)`);
-  lines.push(`- **Previous Period Comparison:** ${statement.comparison.previousFrom} to ${statement.comparison.previousTo}`);
+  lines.push(
+    `- **Period:** ${statement.period.label} (${statement.period.totalDays} days · ${statement.period.loggedDays} logged · ${statement.period.emptyDays} empty)`
+  );
+  lines.push(
+    `- **Previous Period Comparison:** ${statement.comparison.previousFrom} to ${statement.comparison.previousTo}`
+  );
   lines.push(`- **Generated At:** ${statement.generatedAt}`);
   if (statement.shareSafe) {
     lines.push(`- **Privacy Mode:** Share-safe (numbers only, all free text removed)`);
@@ -350,7 +379,7 @@ export function buildStatementMarkdown(statement: Statement): string {
     lines.push('');
   }
 
-  lines.push(`## Daily Ledger`);
+  lines.push(`## Daily Statement Ledger`);
   lines.push('');
   const cols = ['Date', 'Status'];
   if (statement.include.sleep) cols.push('Sleep', 'Score', 'Energy', 'Running Debt');
@@ -381,6 +410,190 @@ export function buildStatementMarkdown(statement: Statement): string {
     lines.push(`| ${vals.join(' | ')} |`);
   }
   lines.push('');
+
+  // Reuse existing analytics Markdown builders strictly through this Statement object
+  if (statement.include.sleep) {
+    const sleepEntriesMap: Record<string, SleepEntry> = {};
+    const goalVersions: SleepGoalVersion[] = [];
+    const loggedEntries: SleepEntry[] = [];
+
+    for (const row of statement.dailyRows) {
+      if (!row.sleep) continue;
+      goalVersions.push({ effectiveFrom: row.date, goalMinutes: row.sleep.goalMinutes });
+      const reconstructed: SleepEntry = {
+        date: row.date,
+        sleepAt: row.sleep.sleepAt,
+        wakeAt: row.sleep.wakeAt,
+        napEnabled: row.sleep.napEnabled,
+        napStart: '13:00',
+        napEnd: row.sleep.napEnabled
+          ? `${String(13 + Math.floor(row.sleep.napMinutes / 60)).padStart(2, '0')}:${String(row.sleep.napMinutes % 60).padStart(2, '0')}`
+          : '13:45',
+        energy: { ...row.sleep.energy },
+        sleepLatencyMinutes: row.sleep.latencyMinutes,
+        nightWakeCount: row.sleep.nightWakeCount,
+        nightAwakeMinutes: row.sleep.nightAwakeMinutes,
+        restedRating: row.sleep.restedRating,
+        triggers: { ...row.sleep.triggers },
+        customTrigger: statement.shareSafe ? '' : row.sleep.customTrigger,
+        locked: row.sleep.locked,
+        updatedAt: statement.generatedAt,
+      };
+      sleepEntriesMap[row.date] = reconstructed;
+      loggedEntries.push(reconstructed);
+    }
+
+    const scopedSleepStore: SleepStore = {
+      config: {
+        ...DEFAULT_SLEEP_CONFIG,
+        goalMinutes: statement.sleepGoalMinutes,
+        ...(goalVersions.length > 0 ? { goalVersions } : {}),
+      },
+      entries: sleepEntriesMap,
+    };
+
+    const sleepReport: SleepHistoryReportData = {
+      range: 'all',
+      rangeStartKey: statement.period.from,
+      rangeEndKey: statement.period.to,
+      totalDaysInRange: statement.period.totalDays,
+      loggedCount: statement.totals.sleep.loggedDays,
+      currentStreak: statement.totals.sleep.currentStreak,
+      longestStreak: statement.totals.sleep.longestStreak,
+      consistencyPct: statement.totals.sleep.consistencyPct,
+      avgSleepMinutes: statement.totals.sleep.avgAsleepMinutes ?? 0,
+      avgEnergy: statement.totals.sleep.avgEnergy ?? 0,
+      avgScore: statement.totals.sleep.avgScore ?? 0,
+      sevenDayDebt: {
+        debtMinutes: statement.closing.sevenDaySleepDebtMinutes,
+        loggedDays: Math.min(7, statement.totals.sleep.loggedDays),
+        isCapped: statement.closing.sevenDaySleepDebtMinutes >= 900,
+        capMinutes: 900,
+      },
+      socialJetlagMinutes: statement.totals.sleep.socialJetlagMinutes,
+      chart14Days: [],
+      loggedEntries: [...loggedEntries].reverse(),
+    };
+
+    lines.push(buildSleepMarkdownReport(sleepReport, scopedSleepStore));
+    lines.push('');
+  }
+
+  if (statement.include.journal) {
+    const jEntriesMap: Record<string, JournalEntry> = {};
+    const jLoggedEntries: JournalEntry[] = [];
+    const habitVersions: JournalHabitVersion[] = [];
+    const habitCounts = new Map<string, { name: string; done: number; total: number }>();
+
+    for (const row of statement.dailyRows) {
+      if (!row.journal) continue;
+      if (row.journal.habitConfigs.length > 0) {
+        habitVersions.push({ effectiveFrom: row.date, habits: row.journal.habitConfigs });
+      }
+      const pillarsMap: Record<string, boolean> = {};
+      for (const pid of row.journal.pillarIds) pillarsMap[pid] = true;
+
+      for (const hc of row.journal.habitConfigs) {
+        const cur = habitCounts.get(hc.id) ?? { name: hc.name, done: 0, total: 0 };
+        cur.total += 1;
+        if (row.journal.habits[hc.id]) cur.done += 1;
+        habitCounts.set(hc.id, cur);
+      }
+
+      const reconstructed: JournalEntry = {
+        date: row.date,
+        answers: statement.shareSafe ? {} : { ...row.journal.answers },
+        habits: { ...row.journal.habits },
+        pillars: pillarsMap,
+        locked: row.journal.locked,
+        updatedAt: statement.generatedAt,
+      };
+      jEntriesMap[row.date] = reconstructed;
+      jLoggedEntries.push(reconstructed);
+    }
+
+    const pillarsConfig =
+      statement.journalPillars.length > 0
+        ? statement.journalPillars.map((p) => ({ id: p.id, name: p.name, keywords: [] }))
+        : DEFAULT_JOURNAL_CONFIG.pillars;
+
+    const scopedJournalStore: JournalStore = {
+      config: {
+        questions: statement.journalQuestions.map((q) => ({
+          id: q.id,
+          title: q.title,
+          maxChars: 500,
+        })),
+        habits: habitVersions[habitVersions.length - 1]?.habits ?? DEFAULT_JOURNAL_CONFIG.habits,
+        ...(habitVersions.length > 0 ? { habitVersions } : {}),
+        pillars: pillarsConfig,
+      },
+      entries: jEntriesMap,
+    };
+
+    const habitStats: HabitCompletionStat[] = Array.from(habitCounts.entries()).map(([id, h]) => ({
+      id,
+      name: h.name,
+      completedCount: h.done,
+      totalDays: h.total,
+      pct: h.total > 0 ? Math.round((h.done / h.total) * 100) : 0,
+    }));
+
+    const pillarStats: PillarFrequencyStat[] = pillarsConfig.map((p) => ({
+      id: p.id,
+      name: p.name,
+      count: jLoggedEntries.filter((e) => e.pillars[p.id]).length,
+    }));
+
+    const journalReport: HistoryReportData = {
+      range: 'all',
+      rangeStartKey: statement.period.from,
+      rangeEndKey: statement.period.to,
+      totalDaysInRange: statement.period.totalDays,
+      loggedCount: statement.totals.journal.loggedDays,
+      currentStreak: statement.totals.journal.currentStreak,
+      longestStreak: statement.totals.journal.longestStreak,
+      consistencyPct: statement.totals.journal.consistencyPct,
+      avgPillarsPerLoggedDay: statement.totals.journal.avgPillarsDone ?? 0,
+      habitStats,
+      pillarStats,
+      loggedEntries: [...jLoggedEntries].reverse(),
+    };
+
+    lines.push(buildJournalMarkdownReport(journalReport, scopedJournalStore));
+    lines.push('');
+  }
+
+  if (statement.include.habits && statement.habitColumns.length > 0) {
+    const scopedHabits: HabitItem[] = statement.habitColumns.map((col) => {
+      const days: Record<string, boolean> = {};
+      const counts: Record<string, number> = {};
+      const frozenDays: Record<string, boolean> = {};
+      for (const row of statement.dailyRows) {
+        if (!row.habits) continue;
+        const st = row.habits.statuses[col.key];
+        const cnt = row.habits.counts[col.key] ?? 0;
+        if (st === 'done') days[row.date] = true;
+        if (cnt > 0) counts[row.date] = cnt;
+        if (st === 'frozen') frozenDays[row.date] = true;
+      }
+      return {
+        id: col.habitId,
+        name: col.habitName,
+        days,
+        counts,
+        frozenDays,
+        targetCount: col.targetCount,
+        unit: col.unit,
+        streak: 0,
+      };
+    });
+
+    lines.push(
+      buildHabitMarkdownReport(`Habits (${statement.period.label})`, scopedHabits, statement.period.to)
+    );
+    lines.push('');
+  }
 
   if (!statement.correlations.hidden) {
     lines.push(`## Correlations`);
