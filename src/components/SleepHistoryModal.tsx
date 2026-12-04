@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileSpreadsheet,
   FileText,
   History,
   Lock,
   Search,
   X,
 } from 'lucide-react';
+import { ExportStatementDialog } from './ExportStatementDialog';
 import type { SleepStore } from '../types/sleep';
 import { formatReadableDate, getTodayDateKey, type HistoryRange } from '../utils/journalAnalytics';
 import {
@@ -57,6 +59,7 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
   const [range, setRange] = useState<HistoryRange>('30d');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
 
   const todayKey = getTodayDateKey();
   const totalEverLogged = getTotalLoggedSleepEntriesCount(store);
@@ -65,6 +68,7 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isStatementOpen) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -72,7 +76,7 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [onClose, isStatementOpen]);
 
   const handleExportMarkdown = () => {
     const markdown = buildSleepMarkdownReport(report, store);
@@ -122,6 +126,15 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsStatementOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Download statement
+            </button>
+
             <button
               type="button"
               onClick={handleExportMarkdown}
@@ -657,6 +670,13 @@ export const SleepHistoryModal: React.FC<SleepHistoryModalProps> = ({
           )}
         </div>
       </div>
+      {isStatementOpen && (
+        <ExportStatementDialog
+          origin="sleep"
+          initialSleepStore={store}
+          onClose={() => setIsStatementOpen(false)}
+        />
+      )}
     </div>,
     document.body
   );

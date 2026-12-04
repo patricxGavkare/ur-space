@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileSpreadsheet,
   FileText,
   Flame,
   History,
@@ -14,6 +15,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { ExportStatementDialog } from './ExportStatementDialog';
 import type { JournalStore } from '../types/journal';
 import {
   buildJournalMarkdownReport,
@@ -58,6 +60,7 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
   const [range, setRange] = useState<HistoryRange>('30d');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
 
   const todayKey = getTodayDateKey();
   const totalEverLogged = getTotalLoggedEntriesCount(store);
@@ -68,6 +71,7 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isStatementOpen) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -75,7 +79,7 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [onClose, isStatementOpen]);
 
   const handleExportMarkdown = () => {
     const markdown = buildJournalMarkdownReport(report, store);
@@ -127,6 +131,14 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsStatementOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Download statement
+            </button>
             <button
               type="button"
               onClick={handleExportMarkdown}
@@ -442,6 +454,13 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
           )}
         </div>
       </div>
+      {isStatementOpen && (
+        <ExportStatementDialog
+          origin="journal"
+          initialJournalStore={store}
+          onClose={() => setIsStatementOpen(false)}
+        />
+      )}
     </div>,
     document.body
   );

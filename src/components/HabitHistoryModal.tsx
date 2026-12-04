@@ -4,6 +4,7 @@ import {
   BarChart3,
   Check,
   Download,
+  FileSpreadsheet,
   FileText,
   Flame,
   Snowflake,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { HabitItem } from '../types/canvas';
+import { ExportStatementDialog } from './ExportStatementDialog';
 import { formatReadableDate, getTodayDateKey } from '../utils/journalAnalytics';
 import {
   buildHabitHeatmap,
@@ -61,10 +63,12 @@ export const HabitHistoryModal: React.FC<HabitHistoryModalProps> = ({
   const [weeks, setWeeks] = useState<number>(20);
   const [inspectedDate, setInspectedDate] = useState<string>(todayKey);
   const [copied, setCopied] = useState(false);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isStatementOpen) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -72,7 +76,20 @@ export const HabitHistoryModal: React.FC<HabitHistoryModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [onClose, isStatementOpen]);
+
+  const initialHabitFallback = useMemo(
+    () => [
+      {
+        workspaceId: 'current',
+        workspaceName: 'Current Space',
+        nodeId: 'habit-modal',
+        title,
+        habits,
+      },
+    ],
+    [title, habits]
+  );
 
   const todaySummary = useMemo(() => computeTodaySummary(habits, todayKey), [habits, todayKey]);
   const heatmapCells = useMemo(
@@ -202,6 +219,14 @@ export const HabitHistoryModal: React.FC<HabitHistoryModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsStatementOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition flex items-center gap-1 shadow-xs"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Download statement
+            </button>
             <button
               type="button"
               onClick={() => void handleCopyMarkdown()}
@@ -531,6 +556,13 @@ export const HabitHistoryModal: React.FC<HabitHistoryModalProps> = ({
           </section>
         </div>
       </div>
+      {isStatementOpen && (
+        <ExportStatementDialog
+          origin="habit"
+          initialHabitData={initialHabitFallback}
+          onClose={() => setIsStatementOpen(false)}
+        />
+      )}
     </div>,
     document.body
   );
