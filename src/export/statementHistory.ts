@@ -8,6 +8,57 @@ import type { Statement } from './statementData';
 
 const EXPORTED_MONTHS_KEY = 'ur_space_statement_exported_months_v1';
 const REMINDER_DISABLED_KEY = 'ur_space_statement_reminder_disabled_v1';
+const EXPORT_HISTORY_KEY = 'ur_space_statement_export_history_v1';
+const MAX_EXPORT_HISTORY = 10;
+
+export interface StatementExportHistoryItem {
+  id: string;
+  statementId: string;
+  format: string;
+  rangeLabel: string;
+  from: string;
+  to: string;
+  exportedAt: string;
+  path?: string | null;
+}
+
+export function loadStatementExportHistory(): StatementExportHistoryItem[] {
+  try {
+    const raw = localStorage.getItem(EXPORT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (x): x is StatementExportHistoryItem =>
+          Boolean(x && typeof x === 'object' && typeof (x as StatementExportHistoryItem).format === 'string')
+      )
+      .slice(0, MAX_EXPORT_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+export function recordStatementExportHistory(
+  entries: Array<Omit<StatementExportHistoryItem, 'id'>>
+): StatementExportHistoryItem[] {
+  if (entries.length === 0) return loadStatementExportHistory();
+  try {
+    const existing = loadStatementExportHistory();
+    const stamped: StatementExportHistoryItem[] = entries.map((e, idx) => ({
+      ...e,
+      id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+    }));
+    const next = [...stamped, ...existing].slice(0, MAX_EXPORT_HISTORY);
+    localStorage.setItem(EXPORT_HISTORY_KEY, JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ur-space:export-history-updated'));
+    }
+    return next;
+  } catch {
+    return [];
+  }
+}
 
 export interface PreviousMonthInfo {
   monthKey: string; // YYYY-MM

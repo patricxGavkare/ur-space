@@ -26,7 +26,11 @@ import {
   type SleepHistoryReportData,
 } from '../utils/sleepAnalytics';
 import type { Statement } from './statementData';
-import { markMonthsExportedFromStatement } from './statementHistory';
+import {
+  markMonthsExportedFromStatement,
+  recordStatementExportHistory,
+  type StatementExportHistoryItem,
+} from './statementHistory';
 
 export interface SelectedExportFormats {
   pdf: boolean;
@@ -685,8 +689,10 @@ export async function runStatementExports(
 ): Promise<SaveOutcome> {
   const bridge = getElectronBridge();
   const savedPaths: string[] = [];
+  const recordedHistory: Array<Omit<StatementExportHistoryItem, 'id'>> = [];
   let browserDownloadedCount = 0;
   let cancelledCount = 0;
+  const nowIso = new Date().toISOString();
 
   // 0. Excel (.xlsx) — dynamically loaded only on export
   if (formats.excel) {
@@ -700,8 +706,19 @@ export async function runStatementExports(
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     if (res.cancelled) cancelledCount += 1;
-    else if (res.path) savedPaths.push(res.path);
-    else browserDownloadedCount += 1;
+    else {
+      if (res.path) savedPaths.push(res.path);
+      else browserDownloadedCount += 1;
+      recordedHistory.push({
+        statementId: statement.statementId,
+        format: 'Excel',
+        rangeLabel: statement.period.label,
+        from: statement.period.from,
+        to: statement.period.to,
+        exportedAt: nowIso,
+        path: res.path,
+      });
+    }
   }
 
   // 1. Markdown
@@ -715,8 +732,19 @@ export async function runStatementExports(
       mimeType: 'text/markdown;charset=utf-8',
     });
     if (res.cancelled) cancelledCount += 1;
-    else if (res.path) savedPaths.push(res.path);
-    else browserDownloadedCount += 1;
+    else {
+      if (res.path) savedPaths.push(res.path);
+      else browserDownloadedCount += 1;
+      recordedHistory.push({
+        statementId: statement.statementId,
+        format: 'Markdown',
+        rangeLabel: statement.period.label,
+        from: statement.period.from,
+        to: statement.period.to,
+        exportedAt: nowIso,
+        path: res.path,
+      });
+    }
   }
 
   // 2. CSV (folder of CSV files in Electron, multi-file download in browser)
@@ -731,13 +759,32 @@ export async function runStatementExports(
       if (!folderRes) {
         cancelledCount += 1;
       } else {
-        savedPaths.push(folderRes.firstFilePath || folderRes.path);
+        const revealPath = folderRes.firstFilePath || folderRes.path;
+        savedPaths.push(revealPath);
+        recordedHistory.push({
+          statementId: statement.statementId,
+          format: 'CSV',
+          rangeLabel: statement.period.label,
+          from: statement.period.from,
+          to: statement.period.to,
+          exportedAt: nowIso,
+          path: revealPath,
+        });
       }
     } else {
       for (const f of csvFiles) {
         triggerBrowserDownload(f.name, f.content, 'text/csv;charset=utf-8');
         browserDownloadedCount += 1;
       }
+      recordedHistory.push({
+        statementId: statement.statementId,
+        format: 'CSV',
+        rangeLabel: statement.period.label,
+        from: statement.period.from,
+        to: statement.period.to,
+        exportedAt: nowIso,
+        path: null,
+      });
     }
   }
 
@@ -758,9 +805,29 @@ export async function runStatementExports(
         mimeType: 'application/pdf',
       });
       if (res.cancelled) cancelledCount += 1;
-      else if (res.path) savedPaths.push(res.path);
+      else {
+        if (res.path) savedPaths.push(res.path);
+        recordedHistory.push({
+          statementId: statement.statementId,
+          format: 'PDF',
+          rangeLabel: statement.period.label,
+          from: statement.period.from,
+          to: statement.period.to,
+          exportedAt: nowIso,
+          path: res.path,
+        });
+      }
     } else if (printHtmlInBrowser(html)) {
       browserDownloadedCount += 1;
+      recordedHistory.push({
+        statementId: statement.statementId,
+        format: 'PDF',
+        rangeLabel: statement.period.label,
+        from: statement.period.from,
+        to: statement.period.to,
+        exportedAt: nowIso,
+        path: null,
+      });
     } else {
       triggerBrowserDownload(
         `UR_SPACE_Statement_${statement.period.from}_to_${statement.period.to}.html`,
@@ -768,7 +835,20 @@ export async function runStatementExports(
         'text/html;charset=utf-8'
       );
       browserDownloadedCount += 1;
+      recordedHistory.push({
+        statementId: statement.statementId,
+        format: 'PDF',
+        rangeLabel: statement.period.label,
+        from: statement.period.from,
+        to: statement.period.to,
+        exportedAt: nowIso,
+        path: null,
+      });
     }
+  }
+
+  if (recordedHistory.length > 0) {
+    recordStatementExportHistory(recordedHistory);
   }
 
   if (savedPaths.length > 0 || browserDownloadedCount > 0) {

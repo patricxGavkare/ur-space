@@ -7,6 +7,8 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
+  History,
   Lock,
   ShieldCheck,
   X,
@@ -20,12 +22,16 @@ import {
 } from '../export/statementData';
 import { runStatementExports } from '../export/exportFiles';
 import {
+  loadStatementExportHistory,
+  type StatementExportHistoryItem,
+} from '../export/statementHistory';
+import {
   extractHabitDataFromWorkspaces,
   type ExportedHabitTrackerEntry,
 } from '../services/fullBackup';
 import { loadJournalStoreAsync } from '../services/journalStorage';
 import { loadSleepStoreAsync } from '../services/sleepStorage';
-import { loadWorkspaceStoreAsync } from '../services/storage';
+import { getElectronBridge, loadWorkspaceStoreAsync } from '../services/storage';
 import type { JournalStore } from '../types/journal';
 import type { SleepStore } from '../types/sleep';
 import { isEntryLogged, getTodayDateKey, parseDateKey, shiftDateKey } from '../utils/journalAnalytics';
@@ -240,6 +246,15 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportHistory, setExportHistory] = useState<StatementExportHistoryItem[]>(() =>
+    loadStatementExportHistory()
+  );
+
+  useEffect(() => {
+    const refresh = () => setExportHistory(loadStatementExportHistory());
+    window.addEventListener('ur-space:export-history-updated', refresh);
+    return () => window.removeEventListener('ur-space:export-history-updated', refresh);
+  }, []);
 
   // Load any stores not supplied by the opener modal
   useEffect(() => {
@@ -709,6 +724,59 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
               {exportNotice}
             </div>
           )}
+
+          {/* Last 10 Exports */}
+          <div>
+            <div className="flex items-center gap-1.5 mb-2">
+              <History className="w-3.5 h-3.5 text-slate-400" />
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Recent Exports (Last 10)
+              </p>
+            </div>
+            {exportHistory.length === 0 ? (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                No statements exported yet.
+              </p>
+            ) : (
+              <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30">
+                {exportHistory.map((item) => {
+                  const dateLabel = new Date(item.exportedAt).toLocaleString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  const canReveal = Boolean(item.path && getElectronBridge()?.showItemInFolder);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-semibold shrink-0">
+                          {item.format}
+                        </span>
+                        <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                          {item.rangeLabel}
+                        </span>
+                        <span className="text-slate-400 shrink-0">{dateLabel}</span>
+                      </div>
+                      {canReveal && (
+                        <button
+                          type="button"
+                          onClick={() => void getElectronBridge()?.showItemInFolder?.(item.path!)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-200 shrink-0 transition"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          Show in folder
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}
