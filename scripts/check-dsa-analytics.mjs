@@ -86,8 +86,81 @@ DRILL: LeetCode #167 Two Sum II`;
     assert.ok(!Number.isNaN(badScore.aiScore));
     assert.equal(badScore.improveItems.length, 1);
 
+    // 7. Carry-over reminder matching (lcNumber / normalized title) and most-recent fallback
+    const entriesMap = {
+      '2026-12-01': [
+        {
+          id: 'e1',
+          date: '2026-12-01',
+          lcNumber: 1,
+          title: 'Two Sum',
+          topics: ['Array'],
+          attemptType: 'first',
+          confidence: 3,
+          mistakeTags: [],
+          aiReport: '',
+          improveNext: '- Use hash map from start',
+          improveItems: [{ id: 'i1', text: 'Use hash map from start', done: false }],
+          createdAt: '2026-12-01T10:00:00Z',
+          updatedAt: '2026-12-01T10:00:00Z',
+        },
+      ],
+      '2026-12-03': [
+        {
+          id: 'e2',
+          date: '2026-12-03',
+          lcNumber: 20,
+          title: 'Valid Parentheses',
+          topics: ['Stack'],
+          attemptType: 'first',
+          confidence: 4,
+          mistakeTags: [],
+          aiReport: '',
+          improveNext: 'Check stack empty before pop',
+          improveItems: [],
+          createdAt: '2026-12-03T10:00:00Z',
+          updatedAt: '2026-12-03T10:00:00Z',
+        },
+      ],
+    };
+    const matchByTitle = mod.findCarryOverImproveContext(entriesMap, {
+      id: 'e3',
+      date: '2026-12-05',
+      title: '  two   sum ',
+      topics: [],
+      attemptType: 'revision',
+      mistakeTags: [],
+      aiReport: '',
+      improveNext: '',
+      improveItems: [],
+      createdAt: '2026-12-05T10:00:00Z',
+      updatedAt: '2026-12-05T10:00:00Z',
+    });
+    assert.equal(matchByTitle.matchedProblem, true);
+    assert.equal(matchByTitle.date, '2026-12-01');
+    assert.equal(matchByTitle.confidence, 3);
+    assert.equal(matchByTitle.improveItemsText, 'Use hash map from start');
+
+    const fallbackMostRecent = mod.findCarryOverImproveContext(entriesMap, {
+      id: 'e4',
+      date: '2026-12-05',
+      lcNumber: 999,
+      title: 'Brand New Problem',
+      topics: [],
+      attemptType: 'first',
+      mistakeTags: [],
+      aiReport: '',
+      improveNext: '',
+      improveItems: [],
+      createdAt: '2026-12-05T11:00:00Z',
+      updatedAt: '2026-12-05T11:00:00Z',
+    });
+    assert.equal(fallbackMostRecent.matchedProblem, false);
+    assert.equal(fallbackMostRecent.date, '2026-12-03');
+    assert.equal(fallbackMostRecent.improveItemsText, 'Check stack empty before pop');
+
     console.log(
-      'DSA analytics parser checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, no NaN).'
+      'DSA analytics parser & carry-over checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, carry-over match & fallback, no NaN).'
     );
   } finally {
     await server.close();

@@ -44,7 +44,7 @@ import {
   getTodayDateKey,
   shiftDateKey,
 } from '../../utils/journalAnalytics';
-import { parseDsaAiReport } from '../../utils/dsaAnalytics';
+import { findCarryOverImproveContext, parseDsaAiReport } from '../../utils/dsaAnalytics';
 
 const DIFFICULTIES: DsaDifficulty[] = ['Easy', 'Medium', 'Hard'];
 
@@ -376,6 +376,11 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const isToday = selectedDate === todayKey;
 
+  const carryOver = useMemo(() => {
+    if (!dsaStore || !selectedEntry) return null;
+    return findCarryOverImproveContext(dsaStore.entries, selectedEntry);
+  }, [dsaStore, selectedEntry]);
+
   const chipLabel = (entry: DsaProblemEntry) => {
     const prefix = entry.lcNumber !== undefined ? `#${entry.lcNumber} ` : '';
     const name = entry.title.trim() || 'Untitled problem';
@@ -685,7 +690,50 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3.5">
+                  <div className="space-y-2.5">
+                    {carryOver && (
+                      <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/75 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <p className="text-indigo-950 dark:text-indigo-100 leading-snug">
+                          <span className="font-semibold">
+                            Last time ({carryOver.date}, confidence {carryOver.confidence ?? '?'}):
+                          </span>{' '}
+                          <span className="text-indigo-900/90 dark:text-indigo-200">
+                            {carryOver.improveItemsText}
+                          </span>
+                        </p>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 mr-0.5">
+                            Applied?
+                          </span>
+                          {APPLIED_OPTIONS.map((opt) => {
+                            const active = selectedEntry.appliedPrevious === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedEntry({
+                                    appliedPrevious: active ? undefined : opt.value,
+                                  })
+                                }
+                                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition ${
+                                  active
+                                    ? opt.value === 'yes'
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : opt.value === 'partly'
+                                        ? 'bg-amber-600 border-amber-600 text-white'
+                                        : 'bg-rose-600 border-rose-600 text-white'
+                                    : 'border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 text-indigo-800 dark:text-indigo-200 hover:border-indigo-400'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3.5">
                     {/* Entry Action Bar: Revise again & Delete (with confirm) */}
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
                       <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
@@ -1314,6 +1362,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         })}
                       </div>
                     </div>
+                  </div>
                   </div>
                 )}
               </div>

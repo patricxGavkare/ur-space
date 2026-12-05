@@ -1,6 +1,8 @@
 import {
   createDsaEntryId,
+  type DsaConfidence,
   type DsaImproveItem,
+  type DsaProblemEntry,
 } from '../types/dsa';
 
 export interface ParsedDsaAiReport {
@@ -8,6 +10,88 @@ export interface ParsedDsaAiReport {
   improveItems: DsaImproveItem[];
   improveNext: string;
   found: boolean;
+}
+
+export interface CarryOverImproveContext {
+  matchedProblem: boolean;
+  date: string;
+  confidence: DsaConfidence | null;
+  improveItemsText: string;
+}
+
+export function normalizeProblemTitle(title: string): string {
+  return title.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function formatImproveSummary(entry: DsaProblemEntry): string {
+  if (entry.improveItems.length > 0) {
+    return entry.improveItems.map((item) => item.text).join(' · ');
+  }
+  return entry.improveNext.trim();
+}
+
+/**
+ * Finds the most relevant earlier entry for carry-over coaching:
+ * matches by lcNumber or normalized title first, otherwise falls back to
+ * the most recent earlier entry that recorded improvement notes.
+ */
+export function findCarryOverImproveContext(
+  entriesByDate: Record<string, DsaProblemEntry[]>,
+  currentEntry: DsaProblemEntry
+): CarryOverImproveContext | null {
+  const earlier: DsaProblemEntry[] = [];
+  for (const list of Object.values(entriesByDate)) {
+    for (const item of list) {
+      if (item.id === currentEntry.id) continue;
+      const isEarlierDate = item.date < currentEntry.date;
+      const isSameDateEarlier =
+        item.date === currentEntry.date && item.createdAt < currentEntry.createdAt;
+      if (isEarlierDate || isSameDateEarlier) {
+        earlier.push(item);
+      }
+    }
+  }
+
+  if (earlier.length === 0) return null;
+
+  earlier.sort((a, b) => {
+    const dateCmp = b.date.localeCompare(a.date);
+    if (dateCmp !== 0) return dateCmp;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+
+  const curTitleNorm = normalizeProblemTitle(currentEntry.title);
+  const matching = earlier.find((item) => {
+    if (
+      currentEntry.lcNumber !== undefined &&
+      item.lcNumber !== undefined &&
+      item.lcNumber === currentEntry.lcNumber
+    ) {
+      return true;
+    }
+    const itemTitleNorm = normalizeProblemTitle(item.title);
+    return curTitleNorm !== '' && itemTitleNorm !== '' && itemTitleNorm === curTitleNorm;
+  });
+
+  if (matching) {
+    const summary = formatImproveSummary(matching);
+    return {
+      matchedProblem: true,
+      date: matching.date,
+      confidence: matching.confidence ?? null,
+      improveItemsText: summary || 'No improvement items recorded.',
+    };
+  }
+
+  const mostRecentWithAdvice = earlier.find((item) => formatImproveSummary(item).length > 0);
+  if (!mostRecentWithAdvice) return null;
+
+  return {
+    matchedProblem: false,
+    date: mostRecentWithAdvice.date,
+    confidence: mostRecentWithAdvice.confidence ?? null,
+    improveItemsText: formatImproveSummary(mostRecentWithAdvice),
+  };
 }
 
 function stripLineMarkdownDecorators(rawLine: string): string {
