@@ -410,6 +410,45 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     el.setSelectionRange(len, len);
   };
 
+  const handleQuestionTextareaKeyDown = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>,
+    questionIndex: number,
+    refMap: Record<string, HTMLTextAreaElement | null>
+  ) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isLocked && journalStore) {
+        setIsSubmitConfirmOpen(true);
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.blur();
+      return;
+    }
+
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const targetIdx = e.shiftKey ? questionIndex - 1 : questionIndex + 1;
+      if (targetIdx >= 0 && targetIdx < configuredQuestions.length) {
+        e.preventDefault();
+        const nextQuestion = configuredQuestions[targetIdx];
+        setExpandedQuestion(nextQuestion.id);
+        window.requestAnimationFrame(() => {
+          const nextEl = refMap[nextQuestion.id];
+          if (nextEl) {
+            nextEl.focus();
+            const len = nextEl.value.length;
+            nextEl.setSelectionRange(len, len);
+          }
+        });
+      }
+    }
+  };
+
   const handleToggleHabit = (habitId: string) => {
     if (isLocked) return;
     updateCurrentDraft((prev) => ({
@@ -1025,6 +1064,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           e.currentTarget.style.height = `${Math.max(200, e.currentTarget.scrollHeight)}px`;
                           handleAnswerChange(q.id, e.target.value, q.maxChars);
                         }}
+                        onKeyDown={(e) => handleQuestionTextareaKeyDown(e, idx, textareaRefs.current)}
                         placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
                         style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
                         className={`nodrag w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition ${
