@@ -9,9 +9,11 @@ import {
   Clock,
   Code2,
   ExternalLink,
+  Eye,
   FileAudio,
   Flame,
   FolderSearch,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -44,7 +46,12 @@ import {
   getTodayDateKey,
   shiftDateKey,
 } from '../../utils/journalAnalytics';
-import { findCarryOverImproveContext, parseDsaAiReport } from '../../utils/dsaAnalytics';
+import {
+  findCarryOverImproveContext,
+  parseDsaAiReport,
+  parseMinimalMarkdownBlocks,
+  type InlineMarkdownToken,
+} from '../../utils/dsaAnalytics';
 
 const DIFFICULTIES: DsaDifficulty[] = ['Easy', 'Medium', 'Hard'];
 
@@ -75,6 +82,29 @@ function isValidHttpUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+function renderInlineTokens(tokens: InlineMarkdownToken[]): React.ReactNode {
+  return tokens.map((tok, i) => {
+    if (tok.type === 'bold') {
+      return (
+        <strong key={i} className="font-semibold text-slate-900 dark:text-slate-100">
+          {tok.text}
+        </strong>
+      );
+    }
+    if (tok.type === 'code') {
+      return (
+        <code
+          key={i}
+          className="px-1 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[11px] font-mono text-amber-800 dark:text-amber-300"
+        >
+          {tok.text}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{tok.text}</React.Fragment>;
+  });
 }
 
 function buildDsaAiPrompt(entry: DsaProblemEntry): string {
@@ -113,6 +143,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [customTopicInput, setCustomTopicInput] = useState('');
   const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
   const [missingAudioPath, setMissingAudioPath] = useState<string | null>(null);
+  const [reportViewMode, setReportViewMode] = useState<'edit' | 'preview'>('edit');
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1203,6 +1234,30 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           </label>
                           <button
                             type="button"
+                            onClick={() =>
+                              setReportViewMode((m) => (m === 'edit' ? 'preview' : 'edit'))
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                              reportViewMode === 'preview'
+                                ? 'bg-amber-600 border-amber-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                            title="Toggle between raw markdown editor and safe preview"
+                          >
+                            {reportViewMode === 'preview' ? (
+                              <>
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3 h-3" />
+                                Preview
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               const parsed = parseDsaAiReport(selectedEntry.aiReport);
                               if (!parsed.found) {
@@ -1253,30 +1308,80 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           </button>
                         </div>
                       </div>
-                      <textarea
-                        id={`dsa-report-${id}`}
-                        rows={7}
-                        value={selectedEntry.aiReport}
-                        onChange={(e) => {
-                          const nextReport = e.target.value;
-                          const parsed = parseDsaAiReport(nextReport);
-                          const patch: Partial<DsaProblemEntry> = { aiReport: nextReport };
-                          if (selectedEntry.aiScore === undefined && parsed.aiScore !== null) {
-                            patch.aiScore = parsed.aiScore;
-                          }
-                          if (
-                            selectedEntry.improveNext.trim() === '' &&
-                            selectedEntry.improveItems.length === 0 &&
-                            parsed.improveItems.length > 0
-                          ) {
-                            patch.improveItems = parsed.improveItems;
-                            patch.improveNext = parsed.improveNext;
-                          }
-                          updateSelectedEntry(patch);
-                        }}
-                        placeholder="Paste the AI interview critique here..."
-                        className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
-                      />
+                      {reportViewMode === 'preview' ? (
+                        <div className="nodrag select-text min-h-[152px] max-h-64 overflow-y-auto px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 text-xs leading-relaxed space-y-2">
+                          {selectedEntry.aiReport.trim() === '' ? (
+                            <p className="text-slate-400 dark:text-slate-500 italic">
+                              No AI analysis report to preview yet.
+                            </p>
+                          ) : (
+                            parseMinimalMarkdownBlocks(selectedEntry.aiReport).map((block, bIdx) => {
+                              if (block.type === 'heading') {
+                                const sizeCls =
+                                  block.level === 1
+                                    ? 'text-sm font-bold text-slate-900 dark:text-white'
+                                    : block.level === 2
+                                      ? 'text-xs font-bold text-slate-900 dark:text-slate-100'
+                                      : 'text-xs font-semibold text-slate-800 dark:text-slate-200';
+                                return (
+                                  <h4 key={bIdx} className={sizeCls}>
+                                    {renderInlineTokens(block.inlines)}
+                                  </h4>
+                                );
+                              }
+                              if (block.type === 'list') {
+                                return (
+                                  <ul key={bIdx} className="list-disc pl-4 space-y-1 text-slate-700 dark:text-slate-200">
+                                    {block.items.map((item, liIdx) => (
+                                      <li key={liIdx}>{renderInlineTokens(item)}</li>
+                                    ))}
+                                  </ul>
+                                );
+                              }
+                              if (block.type === 'codeBlock') {
+                                return (
+                                  <pre
+                                    key={bIdx}
+                                    className="p-2 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto"
+                                  >
+                                    <code>{block.code}</code>
+                                  </pre>
+                                );
+                              }
+                              return (
+                                <p key={bIdx} className="text-slate-700 dark:text-slate-200">
+                                  {renderInlineTokens(block.inlines)}
+                                </p>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
+                        <textarea
+                          id={`dsa-report-${id}`}
+                          rows={7}
+                          value={selectedEntry.aiReport}
+                          onChange={(e) => {
+                            const nextReport = e.target.value;
+                            const parsed = parseDsaAiReport(nextReport);
+                            const patch: Partial<DsaProblemEntry> = { aiReport: nextReport };
+                            if (selectedEntry.aiScore === undefined && parsed.aiScore !== null) {
+                              patch.aiScore = parsed.aiScore;
+                            }
+                            if (
+                              selectedEntry.improveNext.trim() === '' &&
+                              selectedEntry.improveItems.length === 0 &&
+                              parsed.improveItems.length > 0
+                            ) {
+                              patch.improveItems = parsed.improveItems;
+                              patch.improveNext = parsed.improveNext;
+                            }
+                            updateSelectedEntry(patch);
+                          }}
+                          placeholder="Paste the AI interview critique here..."
+                          className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                        />
+                      )}
                     </div>
 
                     {/* 13. Big "What to improve next" textarea + Checklist items */}

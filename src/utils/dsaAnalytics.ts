@@ -202,3 +202,155 @@ export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
     found: aiScore !== null || improveItems.length > 0,
   };
 }
+
+export type InlineMarkdownToken =
+  | { type: 'text'; text: string }
+  | { type: 'bold'; text: string }
+  | { type: 'code'; text: string };
+
+export type MarkdownBlock =
+  | { type: 'heading'; level: 1 | 2 | 3; inlines: InlineMarkdownToken[] }
+  | { type: 'list'; items: InlineMarkdownToken[][] }
+  | { type: 'codeBlock'; language: string; code: string }
+  | { type: 'paragraph'; inlines: InlineMarkdownToken[] };
+
+export function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function parseInlineMarkdownTokens(line: string): InlineMarkdownToken[] {
+  const tokens: InlineMarkdownToken[] = [];
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push({ type: 'text', text: line.slice(lastIndex, match.index) });
+    }
+    const raw = match[0];
+    if (raw.startsWith('`') && raw.endsWith('`')) {
+      tokens.push({ type: 'code', text: raw.slice(1, -1) });
+    } else if (raw.startsWith('**') && raw.endsWith('**')) {
+      tokens.push({ type: 'bold', text: raw.slice(2, -2) });
+    } else {
+      tokens.push({ type: 'text', text: raw });
+    }
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < line.length) {
+    tokens.push({ type: 'text', text: line.slice(lastIndex) });
+  }
+
+  return tokens.length > 0 ? tokens : [{ type: 'text', text: '' }];
+}
+
+export function parseMinimalMarkdownBlocks(markdown: string): MarkdownBlock[] {
+  if (!markdown || !markdown.trim()) return [];
+  const lines = markdown.split(/\r?\n/);
+  const blocks: MarkdownBlock[] = [];
+  let idx = 0;
+
+  while (idx < lines.length) {
+    const rawLine = lines[idx];
+    const trimmed = rawLine.trim();
+
+    if (!trimmed) {
+      idx += 1;
+      continue;
+    }
+
+    // Fenced code blocks ```
+    if (trimmed.startsWith('```')) {
+      const language = trimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      idx += 1;
+      while (idx < lines.length && !lines[idx].trim().startsWith('```')) {
+        codeLines.push(lines[idx]);
+        idx += 1;
+      }
+      if (idx < lines.length && lines[idx].trim().startsWith('```')) {
+        idx += 1;
+      }
+      blocks.push({ type: 'codeBlock', language, code: codeLines.join('\n') });
+      continue;
+    }
+
+    // Headings #, ##, ###
+    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const level = headingMatch[1].length as 1 | 2 | 3;
+      blocks.push({
+        type: 'heading',
+        level,
+        inlines: parseInlineMarkdownTokens(headingMatch[2]),
+      });
+      idx += 1;
+      continue;
+    }
+
+    // Bulleted list lines (- or *)
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: InlineMarkdownToken[][] = [];
+      while (idx < lines.length && /^[-*]\s+/.test(lines[idx].trim())) {
+        const itemText = lines[idx].trim().replace(/^[-*]\s+/, '');
+        items.push(parseInlineMarkdownTokens(itemText));
+        idx += 1;
+      }
+      blocks.push({ type: 'list', items });
+      continue;
+    }
+
+    // Paragraph (collect consecutive non-special lines)
+    const paraLines: string[] = [];
+    while (idx < lines.length) {
+      const t = lines[idx].trim();
+      if (!t || t.startsWith('```') || /^(#{1,3})\s+/.test(t) || /^[-*]\s+/.test(t)) {
+        break;
+      }
+      paraLines.push(t);
+      idx += 1;
+    }
+    blocks.push({
+      type: 'paragraph',
+      inlines: parseInlineMarkdownTokens(paraLines.join(' ')),
+    });
+  }
+
+  return blocks;
+}
+
+export function renderEscapedMarkdownHtml(markdown: string): string {
+  const blocks = parseMinimalMarkdownBlocks(markdown);
+  const renderInlines = (inlines: InlineMarkdownToken[]) =>
+    inlines
+      .map((tok) => {
+        const safe = escapeHtmlText(tok.text);
+        if (tok.type === 'bold') return `<strong>${safe}</strong>`;
+        if (tok.type === 'code') return `<code>${safe}</code>`;
+        return safe;
+      })
+      .join('');
+
+  return blocks
+    .map((block) => {
+      if (block.type === 'heading') {
+        return `<h${block.level}>${renderInlines(block.inlines)}</h${block.level}>`;
+      }
+      if (block.type === 'list') {
+        const lis = block.items.map((item) => `<li>${renderInlines(item)}</li>`).join('');
+        return `<ul>${lis}</ul>`;
+      }
+      if (block.type === 'codeBlock') {
+        return `<pre><code>${escapeHtmlText(block.code)}</code></pre>`;
+      }
+      return `<p>${renderInlines(block.inlines)}</p>`;
+    })
+    .join('\n');
+}

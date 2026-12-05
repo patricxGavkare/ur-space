@@ -159,8 +159,24 @@ DRILL: LeetCode #167 Two Sum II`;
     assert.equal(fallbackMostRecent.date, '2026-12-03');
     assert.equal(fallbackMostRecent.improveItemsText, 'Check stack empty before pop');
 
+    // 8. Minimal Markdown preview escaping (headings, bullets, bold, inline code, code blocks + XSS escaping)
+    const rawMd = `# Verdict <script>alert(1)</script>
+**SCORE:** 8/10 with \`O(n)\` time & <img src=x onerror=alert(1)>
+- Handle \`null\` & empty array
+\`\`\`ts
+const x = "<script>";
+\`\`\``;
+    const html = mod.renderEscapedMarkdownHtml(rawMd);
+    assert.ok(!html.includes('<script>'));
+    assert.ok(!html.includes('<img '));
+    assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+    assert.ok(html.includes('<strong>SCORE:</strong>'));
+    assert.ok(html.includes('<code>O(n)</code>'));
+    assert.ok(html.includes('<ul><li>'));
+    assert.ok(html.includes('<pre><code>const x = &quot;&lt;script&gt;&quot;;</code></pre>'));
+
     console.log(
-      'DSA analytics parser & carry-over checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, carry-over match & fallback, no NaN).'
+      'DSA analytics parser, carry-over & markdown checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, carry-over match & fallback, escaped markdown preview, no NaN).'
     );
   } finally {
     await server.close();
