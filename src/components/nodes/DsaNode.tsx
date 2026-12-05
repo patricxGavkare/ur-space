@@ -5,6 +5,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ClipboardCopy,
   Clock,
   Code2,
   ExternalLink,
@@ -73,6 +74,24 @@ function isValidHttpUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+function buildDsaAiPrompt(entry: DsaProblemEntry): string {
+  const numStr = entry.lcNumber !== undefined ? String(entry.lcNumber) : '?';
+  const titleStr = entry.title.trim() || 'Untitled';
+  const attemptLabel = entry.attemptType === 'revision' ? 'Revision' : 'First solve';
+  return `I am attaching an audio recording of me explaining my solution to LeetCode #${numStr} ${titleStr} (${attemptLabel}). Analyse it like a strict but fair interviewer. Reply in EXACTLY this format:
+SCORE: <1-10>
+APPROACH: <1-2 lines: the approach I described, and whether it is correct and optimal>
+COMPLEXITY: <time and space I claimed vs the actual>
+MISSED: <edge cases or ideas I missed, as bullets>
+CLARITY: <how clear my explanation was: structure, pace, filler words, long pauses>
+IMPROVE_NEXT:
+- <action 1>
+- <action 2>
+- <action 3>
+DRILL: <one similar problem to practise, with its number>
+If something in the audio was unclear, say so instead of guessing.`;
 }
 
 export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
@@ -1097,14 +1116,42 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </div>
                     </div>
 
-                    {/* 12. Big "AI analysis report" textarea */}
+                    {/* 12. Big "AI analysis report" textarea + Copy AI prompt button */}
                     <div>
-                      <label
-                        htmlFor={`dsa-report-${id}`}
-                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
-                      >
-                        AI analysis report
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label
+                          htmlFor={`dsa-report-${id}`}
+                          className="text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                        >
+                          AI analysis report
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const promptText = buildDsaAiPrompt(selectedEntry);
+                            void (async () => {
+                              try {
+                                await navigator.clipboard.writeText(promptText);
+                                nodeData.onToast?.('Copied AI prompt to clipboard');
+                              } catch {
+                                const ta = document.createElement('textarea');
+                                ta.value = promptText;
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                document.execCommand('copy');
+                                document.body.removeChild(ta);
+                                nodeData.onToast?.('Copied AI prompt to clipboard');
+                              }
+                            })();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
+                        >
+                          <ClipboardCopy className="w-3 h-3" />
+                          Copy AI prompt
+                        </button>
+                      </div>
                       <textarea
                         id={`dsa-report-${id}`}
                         rows={7}
