@@ -1005,7 +1005,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         key={q.id}
                         type="button"
                         onClick={() => setExpandedQuestion(q.id)}
-                        className="nodrag w-full text-left rounded-xl bg-white/80 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 transition"
+                        className={`nodrag w-full text-left rounded-xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 transition ${
+                          isLocked
+                            ? 'opacity-90'
+                            : 'hover:bg-white dark:hover:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-500/50'
+                        }`}
                       >
                         <span
                           className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
@@ -1017,14 +1021,14 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-[#f1f4ff] truncate">
                             {q.title}
                           </div>
                           <div
                             className={`text-[11px] truncate ${
                               isAnswered
-                                ? 'text-slate-500 dark:text-slate-300'
-                                : 'text-slate-400 dark:text-slate-400 opacity-55 italic'
+                                ? 'text-slate-600 dark:text-[#f1f4ff]/80'
+                                : 'text-slate-500 dark:text-[#f1f4ff] opacity-55 italic'
                             }`}
                           >
                             {isAnswered ? trimmed : 'Not answered yet'}
@@ -1043,7 +1047,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   return (
                     <div
                       key={q.id}
-                      className="rounded-xl bg-white dark:bg-slate-800/70 border border-indigo-400/90 dark:border-indigo-400/80 ring-1 ring-indigo-500/35 shadow-[0_0_20px_-4px_rgba(99,102,241,0.4)] p-3 space-y-2 transition-all"
+                      className={`rounded-xl p-3 space-y-2 transition-all border ${
+                        isLocked
+                          ? 'bg-slate-100/70 dark:bg-slate-900/75 border-slate-200/90 dark:border-slate-800'
+                          : 'bg-white dark:bg-slate-800/70 border-indigo-400/90 dark:border-indigo-400/80 ring-1 ring-indigo-500/35 shadow-[0_0_20px_-4px_rgba(99,102,241,0.4)]'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2 min-w-0">
@@ -1059,20 +1067,27 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           <div className="min-w-0">
                             <label
                               htmlFor={`journal-${id}-${q.id}`}
-                              className="block text-[14px] font-semibold leading-snug text-slate-800 dark:text-slate-100"
+                              className="block text-[14px] font-semibold leading-snug text-slate-800 dark:text-[#f1f4ff]"
                             >
                               {q.title}
                             </label>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            <p className="text-[11px] text-slate-500 dark:text-[#f1f4ff]/65 mt-0.5 truncate">
                               {getJournalQuestionHint(q.id, idx, q.maxChars)}
                             </p>
                           </div>
                         </div>
-                        <span
-                          className={`text-[11px] font-semibold font-mono shrink-0 ${counterColorClass}`}
-                        >
-                          {count}/{q.maxChars}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isLocked && (
+                            <span title="Locked — read-only" className="inline-flex items-center">
+                              <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            </span>
+                          )}
+                          <span
+                            className={`text-[11px] font-semibold font-mono ${counterColorClass}`}
+                          >
+                            {count}/{q.maxChars}
+                          </span>
+                        </div>
                       </div>
                       <textarea
                         ref={(el) => {
@@ -1090,9 +1105,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         onKeyDown={(e) => handleQuestionTextareaKeyDown(e, idx, textareaRefs.current)}
                         placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
                         style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
-                        className={`nodrag w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition ${
+                        className={`nodrag w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
                           isLocked
-                            ? 'opacity-85 cursor-default'
+                            ? 'opacity-90 cursor-default'
                             : 'focus:border-indigo-400 dark:focus:border-indigo-400'
                         }`}
                       />
@@ -1919,20 +1934,27 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <div className="min-w-0">
                         <label
                           htmlFor={`journal-focus-${id}-${focusQ.id}`}
-                          className="block text-base font-semibold text-slate-900 dark:text-slate-100"
+                          className="block text-base font-semibold text-slate-900 dark:text-[#f1f4ff]"
                         >
                           {focusQ.title}
                         </label>
-                        <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
+                        <p className="text-xs text-slate-500 dark:text-[#f1f4ff]/65 mt-0.5">
                           {getJournalQuestionHint(focusQ.id, activeIndex, focusQ.maxChars)}
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`text-[11px] font-semibold font-mono shrink-0 ${focusCounterColor}`}
-                    >
-                      {focusCount}/{focusQ.maxChars}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isLocked && (
+                        <span title="Locked — read-only" className="inline-flex items-center">
+                          <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        </span>
+                      )}
+                      <span
+                        className={`text-[11px] font-semibold font-mono ${focusCounterColor}`}
+                      >
+                        {focusCount}/{focusQ.maxChars}
+                      </span>
+                    </div>
                   </div>
 
                   <textarea
@@ -1949,9 +1971,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     }
                     placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
                     style={{ fontSize: '16px', lineHeight: 1.6 }}
-                    className={`w-full min-h-[280px] max-h-[50vh] resize-y bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-4 py-3 text-[16px] leading-[1.6] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400/70 outline-none transition ${
+                    className={`w-full min-h-[280px] max-h-[50vh] resize-y bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-4 py-3 text-[16px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
                       isLocked
-                        ? 'opacity-85 cursor-default'
+                        ? 'opacity-90 cursor-default'
                         : 'focus:border-indigo-400 dark:focus:border-indigo-400'
                     }`}
                   />
