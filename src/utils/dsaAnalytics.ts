@@ -513,3 +513,112 @@ export function pickWeakestDueProblem(dueItems: DsaDueProblemItem[]): DsaDueProb
   });
   return sorted[0];
 }
+
+export interface DsaStreakAndGoalSummary {
+  currentStreak: number;
+  bestStreak: number;
+  weekStart: string;
+  weekEnd: string;
+  weekCount: number;
+  weeklyGoal: number;
+  weekRemaining: number;
+  weekProgressPct: number;
+  loggedDaysTotal: number;
+}
+
+/**
+ * Computes current/best consecutive-day streaks (days with >= 1 entry)
+ * and Mon-Sun weekly problem count against `config.weeklyGoal`.
+ * Entries dated after `todayKey` are excluded so future entries don't inflate streaks.
+ */
+export function computeDsaStreakAndGoal(
+  store: DsaStore,
+  todayKey: string
+): DsaStreakAndGoalSummary {
+  const todayDate = parseDateKey(todayKey);
+  let weekStart = todayKey;
+  let weekEnd = todayKey;
+  if (todayDate) {
+    const dayOfWeek = todayDate.getDay();
+    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    weekStart = shiftDateKey(todayKey, mondayOffset);
+    weekEnd = shiftDateKey(weekStart, 6);
+  }
+
+  const loggedDateKeys: string[] = [];
+  let weekCount = 0;
+
+  for (const [dateKey, list] of Object.entries(store.entries)) {
+    if (!parseDateKey(dateKey) || dateKey > todayKey || list.length === 0) continue;
+    loggedDateKeys.push(dateKey);
+    if (dateKey >= weekStart && dateKey <= weekEnd) {
+      weekCount += list.length;
+    }
+  }
+
+  loggedDateKeys.sort((a, b) => a.localeCompare(b));
+  const loggedSet = new Set(loggedDateKeys);
+
+  let currentStreak = 0;
+  if (loggedSet.size > 0) {
+    let cursor = loggedSet.has(todayKey) ? todayKey : shiftDateKey(todayKey, -1);
+    while (loggedSet.has(cursor)) {
+      currentStreak += 1;
+      cursor = shiftDateKey(cursor, -1);
+    }
+  }
+
+  let bestStreak = 0;
+  let run = 0;
+  for (let i = 0; i < loggedDateKeys.length; i++) {
+    if (i === 0) {
+      run = 1;
+    } else {
+      const gap = diffDateKeysDays(loggedDateKeys[i], loggedDateKeys[i - 1]);
+      run = gap === 1 ? run + 1 : 1;
+    }
+    if (run > bestStreak) bestStreak = run;
+  }
+
+  const rawGoal = store.config.weeklyGoal;
+  const weeklyGoal =
+    typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal >= 1
+      ? Math.round(rawGoal)
+      : DEFAULT_DSA_CONFIG.weeklyGoal;
+
+  const weekRemaining = Math.max(0, weeklyGoal - weekCount);
+  const weekProgressPct = Math.min(100, Math.round((weekCount / weeklyGoal) * 100));
+
+  return {
+    currentStreak,
+    bestStreak,
+    weekStart,
+    weekEnd,
+    weekCount,
+    weeklyGoal,
+    weekRemaining,
+    weekProgressPct,
+    loggedDaysTotal: loggedDateKeys.length,
+  };
+}
+
+/**
+ * Parses comma- or space-separated positive integer review intervals (e.g. "1, 3, 7, 21").
+ * Returns null if empty or any token is invalid / < 1.
+ */
+export function parseReviewIntervalsInput(raw: string): number[] | null {
+  const parts = raw
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 12) return null;
+
+  const parsed: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const val = Number(part);
+    if (!Number.isFinite(val) || val < 1 || val > 365) return null;
+    parsed.push(val);
+  }
+  return parsed;
+}

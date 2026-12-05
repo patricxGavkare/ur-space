@@ -246,8 +246,40 @@ const x = "<script>";
     assert.equal(weakest?.title, 'Maximum Subarray');
     assert.equal(mod.pickWeakestDueProblem([]), null);
 
+    // 10. Phase 2 Item 2: Streak & goal + interval parser
+    const streakStore = {
+      config: { weeklyGoal: 4, customTopics: ['Trie'], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        // Prior 4-day streak Nov 20..23
+        '2026-11-20': [makeEntry({ id: 's1', date: '2026-11-20' })],
+        '2026-11-21': [makeEntry({ id: 's2', date: '2026-11-21' })],
+        '2026-11-22': [makeEntry({ id: 's3', date: '2026-11-22' })],
+        '2026-11-23': [makeEntry({ id: 's4', date: '2026-11-23' })],
+        // Current 3-day streak ending Dec 4 (yesterday relative to Dec 5 = still active!)
+        // Week of Sat 2026-12-05 is Mon 2026-11-30 .. Sun 2026-12-06 -> 3 problems in week
+        '2026-12-02': [makeEntry({ id: 's5', date: '2026-12-02' })],
+        '2026-12-03': [makeEntry({ id: 's6', date: '2026-12-03' })],
+        '2026-12-04': [makeEntry({ id: 's7', date: '2026-12-04' })],
+        // Empty array should NOT count toward streak
+        '2026-12-05': [],
+      },
+    };
+    const streakSummary = mod.computeDsaStreakAndGoal(streakStore, '2026-12-05');
+    assert.equal(streakSummary.currentStreak, 3);
+    assert.equal(streakSummary.bestStreak, 4);
+    assert.equal(streakSummary.weekStart, '2026-11-30');
+    assert.equal(streakSummary.weekEnd, '2026-12-06');
+    assert.equal(streakSummary.weekCount, 3);
+    assert.equal(streakSummary.weeklyGoal, 4);
+    assert.equal(streakSummary.weekRemaining, 1);
+    assert.equal(streakSummary.weekProgressPct, 75);
+
+    assert.deepEqual(mod.parseReviewIntervalsInput('1, 3, 7, 21'), [1, 3, 7, 21]);
+    assert.equal(mod.parseReviewIntervalsInput('0, 3'), null);
+    assert.equal(mod.parseReviewIntervalsInput('abc'), null);
+
     console.log(
-      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition Due for revision, Pick for me).'
+      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal).'
     );
   } finally {
     await server.close();

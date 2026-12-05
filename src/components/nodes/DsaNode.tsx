@@ -17,10 +17,12 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Settings,
   Sparkles,
   Target,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   acceptDsaRecoveryAsync,
@@ -48,10 +50,12 @@ import {
   shiftDateKey,
 } from '../../utils/journalAnalytics';
 import {
+  computeDsaStreakAndGoal,
   computeDueForRevision,
   findCarryOverImproveContext,
   parseDsaAiReport,
   parseMinimalMarkdownBlocks,
+  parseReviewIntervalsInput,
   pickWeakestDueProblem,
   type InlineMarkdownToken,
 } from '../../utils/dsaAnalytics';
@@ -147,6 +151,11 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
   const [missingAudioPath, setMissingAudioPath] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'edit' | 'preview'>('edit');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [goalInput, setGoalInput] = useState('5');
+  const [intervalsInput, setIntervalsInput] = useState('1, 3, 7, 21');
+  const [settingsTopicInput, setSettingsTopicInput] = useState('');
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -433,6 +442,76 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, [dsaStore, selectedEntry]);
 
   const dueItems = dsaStore ? computeDueForRevision(dsaStore, todayKey) : [];
+  const streakGoal = dsaStore ? computeDsaStreakAndGoal(dsaStore, todayKey) : null;
+
+  const toggleSettingsPopover = () => {
+    if (!dsaStore) return;
+    if (!settingsOpen) {
+      setGoalInput(String(dsaStore.config.weeklyGoal));
+      setIntervalsInput(dsaStore.config.reviewIntervals.join(', '));
+      setSettingsTopicInput('');
+      setSettingsError(null);
+      setSettingsOpen(true);
+    } else {
+      setSettingsOpen(false);
+      setSettingsError(null);
+    }
+  };
+
+  const handleSaveSettings = () => {
+    if (!dsaStore) return;
+    const goalNum = Number(goalInput.trim());
+    if (!Number.isInteger(goalNum) || goalNum < 1 || goalNum > 100) {
+      setSettingsError('Weekly goal must be a whole number between 1 and 100.');
+      return;
+    }
+    const parsedIntervals = parseReviewIntervalsInput(intervalsInput);
+    if (!parsedIntervals) {
+      setSettingsError('Intervals must be positive whole days separated by commas (e.g. 1, 3, 7, 21).');
+      return;
+    }
+    commitStoreUpdate((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        weeklyGoal: goalNum,
+        reviewIntervals: parsedIntervals,
+      },
+    }));
+    setSettingsError(null);
+    setSettingsOpen(false);
+    nodeData.onToast?.('Saved DSA goal and review interval settings.');
+  };
+
+  const handleAddConfigCustomTopic = () => {
+    if (!dsaStore) return;
+    const trimmed = settingsTopicInput.trim();
+    if (!trimmed) return;
+    const allKnown = [...DSA_PRESET_TOPICS, ...dsaStore.config.customTopics];
+    if (allKnown.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+      setSettingsTopicInput('');
+      return;
+    }
+    commitStoreUpdate((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        customTopics: [...prev.config.customTopics, trimmed],
+      },
+    }));
+    setSettingsTopicInput('');
+  };
+
+  const handleRemoveConfigCustomTopic = (topic: string) => {
+    if (!dsaStore) return;
+    commitStoreUpdate((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        customTopics: prev.config.customTopics.filter((t) => t !== topic),
+      },
+    }));
+  };
 
   const chipLabel = (entry: DsaProblemEntry) => {
     const prefix = entry.lcNumber !== undefined ? `#${entry.lcNumber} ` : '';
@@ -1628,19 +1707,194 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </p>
               </section>
 
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+              {/* Streak & goal */}
+              <section className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
                     <Flame className="w-3.5 h-3.5 text-emerald-500" />
                     Streak &amp; goal
                   </h4>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-                    Phase 2
-                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSettingsPopover}
+                    className={`p-1 rounded-lg border text-slate-500 dark:text-slate-400 transition ${
+                      settingsOpen
+                        ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300'
+                        : 'border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                    title="Goal, intervals & custom topics settings"
+                    aria-label="DSA settings"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Weekly goal: {dsaStore.config.weeklyGoal} problems/week. Streak &amp; weekly velocity coming in Phase 2.
-                </p>
+
+                {streakGoal && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2 py-1.5">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">Current</div>
+                        <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                          {streakGoal.currentStreak}d
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2 py-1.5">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">Best</div>
+                        <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                          {streakGoal.bestStreak}d
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2 py-1.5">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">This week</div>
+                        <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                          {streakGoal.weekCount}/{streakGoal.weeklyGoal}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                        <span>Weekly target</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          {streakGoal.weekProgressPct}%
+                          {streakGoal.weekRemaining > 0
+                            ? ` (${streakGoal.weekRemaining} to go)`
+                            : ' (Goal hit!)'}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            streakGoal.weekCount >= streakGoal.weeklyGoal
+                              ? 'bg-emerald-500'
+                              : 'bg-amber-500'
+                          }`}
+                          style={{ width: `${streakGoal.weekProgressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {settingsOpen && (
+                  <div className="nodrag rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 p-3 space-y-2.5 shadow-lg">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                        DSA Preferences
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(false)}
+                        className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        aria-label="Close settings"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          Weekly goal
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={goalInput}
+                          onChange={(e) => setGoalInput(e.target.value)}
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          Intervals (days)
+                        </span>
+                        <input
+                          type="text"
+                          value={intervalsInput}
+                          onChange={(e) => setIntervalsInput(e.target.value)}
+                          placeholder="1, 3, 7, 21"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                        Custom topics
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={settingsTopicInput}
+                          onChange={(e) => setSettingsTopicInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddConfigCustomTopic();
+                            }
+                          }}
+                          placeholder="Add topic (e.g. Trie)"
+                          className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddConfigCustomTopic}
+                          className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-[11px] font-semibold"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      {dsaStore.config.customTopics.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {dsaStore.config.customTopics.map((topic) => (
+                            <span
+                              key={topic}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-medium"
+                            >
+                              {topic}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveConfigCustomTopic(topic)}
+                                className="hover:text-red-600"
+                                title={`Remove ${topic}`}
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {settingsError && (
+                      <p className="text-[10px] text-red-600 dark:text-red-400 font-medium">
+                        {settingsError}
+                      </p>
+                    )}
+
+                    <div className="flex justify-end gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          setSettingsError(null);
+                        }}
+                        className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveSettings}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-semibold"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             </div>
           </div>
