@@ -26,6 +26,7 @@ import { GroupZoneNode } from './components/nodes/GroupZoneNode';
 import { SketchNode } from './components/nodes/SketchNode';
 import { JournalNode } from './components/nodes/JournalNode';
 import { SleepNode } from './components/nodes/SleepNode';
+import { DsaNode } from './components/nodes/DsaNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import { CanvasControlsCluster } from './components/CanvasControlsCluster';
@@ -727,6 +728,18 @@ function CanvasApp({
           }}
         />
       ),
+      dsa: (props: React.ComponentProps<typeof DsaNode>) => (
+        <DsaNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onActivity: logActivity,
+            onToast: showToast,
+          }}
+        />
+      ),
     }),
     [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast, handleAddSubZone]
   );
@@ -930,6 +943,19 @@ function CanvasApp({
             data: { title: 'Sleep & Energy' },
           };
           logActivity('Added Sleep & Energy card', id);
+          break;
+        case 'dsa':
+          newNode = {
+            id,
+            type: 'dsa',
+            position: {
+              x: Math.round(center.x - 500),
+              y: Math.round(center.y - 360),
+            },
+            style: { width: 1000, height: 720 },
+            data: { title: 'DSA Journal' },
+          };
+          logActivity('Added DSA Journal card', id);
           break;
         default:
           return;
@@ -1635,7 +1661,9 @@ function CanvasApp({
                       ? 'This removes the Journal card from your canvas, while your saved journal entries and history stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
                       : nodeToDelete.type === 'sleep'
                         ? 'This removes the Sleep & Energy card from your canvas, while your saved sleep logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                        : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
+                        : nodeToDelete.type === 'dsa'
+                          ? 'This removes the DSA Journal card from your canvas, while your saved DSA problem logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                          : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
                 </p>
               </div>
             </div>

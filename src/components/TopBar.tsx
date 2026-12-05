@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
-  PenTool, BookOpen, BedDouble, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
+  PenTool, BookOpen, BedDouble, Code2, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
   Download, Upload, Edit2, Check, Grid3x3, Search, FolderOpen
 } from 'lucide-react';
 import type { Node as FlowNode } from '@xyflow/react';
@@ -120,7 +120,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? 'Journal'
               : n.type === 'sleep'
                 ? 'Sleep'
-                : n.type === 'habit'
+                : n.type === 'dsa'
+                  ? 'DSA Journal'
+                  : n.type === 'habit'
                   ? 'Habits'
                   : n.type === 'todo'
                     ? 'To-Do'
@@ -478,6 +480,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <BedDouble className="w-3.5 h-3.5 stroke-[1.75] text-violet-600/85 dark:text-violet-400/85" />
           <span>Sleep</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onAddNode('dsa')}
+          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
+          title="Add DSA Journal Card"
+        >
+          <Code2 className="w-3.5 h-3.5 stroke-[1.75] text-amber-600/85 dark:text-amber-400/85" />
+          <span>DSA</span>
         </button>
       </div>
 

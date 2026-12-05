@@ -14,6 +14,7 @@ const DEFAULT_SIZES: Record<string, Size> = {
   sketch: { width: 320, height: 240 },
   journal: { width: 1100, height: 760 },
   sleep: { width: 680, height: 560 },
+  dsa: { width: 1000, height: 720 },
   groupZone: { width: 620, height: 440 },
 };
 

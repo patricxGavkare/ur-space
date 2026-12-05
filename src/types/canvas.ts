@@ -11,7 +11,8 @@ export type NodeType =
   | 'groupZone'
   | 'sketch'
   | 'journal'
-  | 'sleep';
+  | 'sleep'
+  | 'dsa';
 
 export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
 
@@ -104,6 +105,11 @@ export interface JournalNodeData extends Record<string, unknown> {
 }
 
 export interface SleepNodeData extends Record<string, unknown> {
+  title?: string;
+  updatedAt?: string;
+}
+
+export interface DsaNodeData extends Record<string, unknown> {
   title?: string;
   updatedAt?: string;
 }

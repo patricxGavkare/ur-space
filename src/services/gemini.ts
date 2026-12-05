@@ -2,6 +2,7 @@ import type { Node } from '@xyflow/react';
 import type { GeneratedWorkspacePlan, StickyColor } from '../types/canvas';
 import { getJournalSummaryCounts } from './journalStorage';
 import { getSleepSummaryCounts } from './sleepStorage';
+import { getDsaSummaryCounts } from './dsaStorage';
 
 let cachedModelName: string | null = null;
 
@@ -144,6 +145,21 @@ export function summarizeCanvasForPrompt(nodes: Node[]): string {
             title: 'Sleep & Energy',
             entryCount: counts.entryCount,
             goalMinutes: counts.goalMinutes,
+          },
+        };
+      }
+      if (n.type === 'dsa') {
+        // Privacy: NEVER include DSA problem titles, URLs, notes, or AI reports in Gemini prompts.
+        const counts = getDsaSummaryCounts();
+        return {
+          id: n.id,
+          type: n.type,
+          parentId: n.parentId,
+          data: {
+            title: 'DSA Journal',
+            entryCount: counts.entryCount,
+            dayCount: counts.dayCount,
+            weeklyGoal: counts.weeklyGoal,
           },
         };
       }
