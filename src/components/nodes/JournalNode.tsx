@@ -86,6 +86,17 @@ function appendQuickChipText(current: string, chip: string, maxChars: number): s
   return next.length <= maxChars ? next : current;
 }
 
+function getCharCounterClass(count: number, maxChars: number): string {
+  const amberThreshold = maxChars >= 500 ? 450 : Math.floor(maxChars * 0.9);
+  if (count >= maxChars) {
+    return 'text-rose-500';
+  }
+  if (count >= amberThreshold) {
+    return 'text-amber-500';
+  }
+  return 'text-slate-400 dark:text-slate-400';
+}
+
 // Editable short writing hints per journal question (by id / order)
 const JOURNAL_QUESTION_HINTS: Array<{ id: string; hint: string }> = [
   { id: 'q-accomplish', hint: 'Name the concrete things you finished.' },
@@ -961,7 +972,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   const trimmed = value.trim();
                   const isAnswered = trimmed.length > 0;
                   const count = value.length;
-                  const nearLimit = count >= q.maxChars * 0.9;
+                  const counterColorClass = getCharCounterClass(count, q.maxChars);
                   const isExpanded = q.id === activeQuestionId;
 
                   if (!isExpanded) {
@@ -996,13 +1007,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           </div>
                         </div>
                         <span
-                          className={`text-[11px] font-mono shrink-0 ${
-                            count >= q.maxChars
-                              ? 'text-rose-500 font-semibold'
-                              : nearLimit
-                                ? 'text-amber-500 font-semibold'
-                                : 'text-slate-500 dark:text-slate-300'
-                          }`}
+                          className={`text-[11px] font-semibold font-mono shrink-0 ${counterColorClass}`}
                         >
                           {count}/{q.maxChars}
                         </span>
@@ -1040,13 +1045,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           </div>
                         </div>
                         <span
-                          className={`text-[11px] font-mono shrink-0 ${
-                            count >= q.maxChars
-                              ? 'text-rose-500 font-semibold'
-                              : nearLimit
-                                ? 'text-amber-500 font-semibold'
-                                : 'text-slate-500 dark:text-slate-300'
-                          }`}
+                          className={`text-[11px] font-semibold font-mono shrink-0 ${counterColorClass}`}
                         >
                           {count}/{q.maxChars}
                         </span>
