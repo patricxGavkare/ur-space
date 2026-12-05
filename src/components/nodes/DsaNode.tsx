@@ -144,7 +144,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [dsaStore, setDsaStore] = useState<DsaStore | null>(null);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
+  const [loadError, setLoadError] = useState<{ filePath?: string; message?: string } | null>(null);
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
   const [pendingConflictStore, setPendingConflictStore] = useState<DsaStore | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>(
@@ -170,7 +170,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         const result = await loadDsaStoreAsync();
         if (cancelled) return;
         if ('error' in result && result.error) {
-          setLoadError({ filePath: result.filePath });
+          setLoadError({ filePath: result.filePath, message: result.message });
           return;
         }
         if ('store' in result) {
@@ -756,7 +756,8 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     Unable to Load DSA File
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                    UR_SPACE refused to overwrite your DSA logs because the file and backups could not be parsed cleanly.
+                    {loadError.message ||
+                      'UR_SPACE refused to overwrite your DSA logs because the file and backups could not be parsed cleanly.'}
                   </p>
                 </div>
               </div>

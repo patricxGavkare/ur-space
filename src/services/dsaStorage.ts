@@ -20,7 +20,7 @@ const DSA_SAVE_DEBOUNCE_MS = 800;
 
 export type LoadDsaResult =
   | { store: DsaStore; recoveredFrom?: string; recoveredDate?: string }
-  | { error: true; filePath?: string };
+  | { error: true; filePath?: string; message?: string };
 
 let hasLoadedSuccessfully = false;
 let loadErrorState = false;
@@ -235,13 +235,29 @@ export async function loadDsaStoreAsync(): Promise<LoadDsaResult> {
   const electron = getElectronBridge();
 
   if (electron?.dsaLoad && electron?.dsaSave) {
-    const raw = await electron.dsaLoad();
+    let raw: unknown;
+    try {
+      raw = await electron.dsaLoad();
+    } catch (err) {
+      hasLoadedSuccessfully = false;
+      loadErrorState = true;
+      cachedStore = null;
+      const errText = err instanceof Error ? err.message : String(err);
+      const needsRestart = errText.includes('No handler registered');
+      return {
+        error: true,
+        message: needsRestart
+          ? 'The desktop app backend is still running an older session without DSA storage support. Fully close and reopen UR_SPACE to activate dsa.json persistence.'
+          : `Failed to communicate with desktop DSA storage: ${errText}`,
+      };
+    }
 
     if (raw && typeof raw === 'object' && 'error' in raw && raw.error === true) {
       hasLoadedSuccessfully = false;
       loadErrorState = true;
       cachedStore = null;
-      return { error: true, filePath: raw.filePath };
+      const filePath = 'filePath' in raw && typeof raw.filePath === 'string' ? raw.filePath : undefined;
+      return { error: true, filePath };
     }
 
     if (raw === null) {
