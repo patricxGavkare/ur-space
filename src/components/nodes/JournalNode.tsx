@@ -8,6 +8,7 @@ import {
   Calendar,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Flame,
@@ -136,6 +137,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [expandedQuestionByDate, setExpandedQuestionByDate] = useState<Record<string, string>>({});
+  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const autoDetectTimerRef = useRef<number | null>(null);
   const onToastRef = useRef(nodeData.onToast);
 
@@ -240,6 +243,29 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const activeDraft: JournalDraft = isLocked
     ? entryToDraft(savedEntry)
     : draftsByDate[selectedDate] ?? entryToDraft(savedEntry);
+  const configuredQuestions = journalStore?.config.questions ?? [];
+  const defaultExpandedQuestionId =
+    configuredQuestions.find((q) => (activeDraft.answers[q.id] ?? '').trim().length === 0)?.id ??
+    configuredQuestions[0]?.id ??
+    '';
+  const storedExpandedQuestionId = expandedQuestionByDate[selectedDate];
+  const activeQuestionId = configuredQuestions.some((q) => q.id === storedExpandedQuestionId)
+    ? storedExpandedQuestionId
+    : defaultExpandedQuestionId;
+
+  const setExpandedQuestion = (questionId: string) => {
+    setExpandedQuestionByDate((prev) => ({
+      ...prev,
+      [selectedDate]: questionId,
+    }));
+  };
+
+  useEffect(() => {
+    const el = textareaRefs.current[activeQuestionId];
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(200, el.scrollHeight)}px`;
+  }, [activeQuestionId, selectedDate, activeDraft.answers]);
   const habitsForDate = journalStore ? getHabitsForDate(journalStore.config, selectedDate) : [];
   const hasUnsavedChanges =
     !isLocked && journalStore
@@ -807,23 +833,90 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </span>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
                 {journalStore.config.questions.map((q, idx) => {
                   const value = activeDraft.answers[q.id] ?? '';
+                  const trimmed = value.trim();
+                  const isAnswered = trimmed.length > 0;
                   const count = value.length;
                   const nearLimit = count >= q.maxChars * 0.9;
+                  const isExpanded = q.id === activeQuestionId;
+
+                  if (!isExpanded) {
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setExpandedQuestion(q.id)}
+                        className="nodrag w-full text-left rounded-xl bg-white/80 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 transition"
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                            isAnswered
+                              ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                            {q.title}
+                          </div>
+                          <div
+                            className={`text-[11px] truncate ${
+                              isAnswered
+                                ? 'text-slate-500 dark:text-slate-300'
+                                : 'text-slate-400 dark:text-slate-400 opacity-55 italic'
+                            }`}
+                          >
+                            {isAnswered ? trimmed : 'Not answered yet'}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[11px] font-mono shrink-0 ${
+                            count >= q.maxChars
+                              ? 'text-rose-500 font-semibold'
+                              : nearLimit
+                                ? 'text-amber-500 font-semibold'
+                                : 'text-slate-500 dark:text-slate-300'
+                          }`}
+                        >
+                          {count}/{q.maxChars}
+                        </span>
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </button>
+                    );
+                  }
+
                   return (
                     <div
                       key={q.id}
-                      className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5 space-y-1.5"
+                      className="rounded-xl bg-white dark:bg-slate-800/70 border border-indigo-400/90 dark:border-indigo-400/80 ring-1 ring-indigo-500/35 shadow-[0_0_20px_-4px_rgba(99,102,241,0.4)] p-3 space-y-2 transition-all"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`journal-${id}-${q.id}`}
-                          className="text-xs font-semibold text-slate-700 dark:text-slate-200"
-                        >
-                          {idx + 1}. {q.title}
-                        </label>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span
+                            className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                              isAnswered
+                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                                : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                            }`}
+                          >
+                            {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <label
+                              htmlFor={`journal-${id}-${q.id}`}
+                              className="block text-[14px] font-semibold leading-snug text-slate-800 dark:text-slate-100"
+                            >
+                              {q.title}
+                            </label>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              Write clearly and concisely · max {q.maxChars} chars
+                            </p>
+                          </div>
+                        </div>
                         <span
                           className={`text-[11px] font-mono shrink-0 ${
                             count >= q.maxChars
@@ -837,17 +930,24 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         </span>
                       </div>
                       <textarea
+                        ref={(el) => {
+                          textareaRefs.current[q.id] = el;
+                        }}
                         id={`journal-${id}-${q.id}`}
-                        rows={2}
                         maxLength={q.maxChars}
                         readOnly={isLocked}
                         value={value}
-                        onChange={(e) => handleAnswerChange(q.id, e.target.value, q.maxChars)}
+                        onChange={(e) => {
+                          e.currentTarget.style.height = 'auto';
+                          e.currentTarget.style.height = `${Math.max(200, e.currentTarget.scrollHeight)}px`;
+                          handleAnswerChange(q.id, e.target.value, q.maxChars);
+                        }}
                         placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
-                        className={`nodrag w-full resize-none bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition ${
+                        style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
+                        className={`nodrag w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition ${
                           isLocked
                             ? 'opacity-85 cursor-default'
-                            : 'focus:border-indigo-400 dark:focus:border-indigo-500'
+                            : 'focus:border-indigo-400 dark:focus:border-indigo-400'
                         }`}
                       />
                     </div>
