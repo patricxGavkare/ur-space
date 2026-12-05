@@ -73,6 +73,23 @@ const HEATMAP_CELL_CLASSES: Record<HeatmapLevel, string> = {
 
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
+// Editable short writing hints per journal question (by id / order)
+const JOURNAL_QUESTION_HINTS: Array<{ id: string; hint: string }> = [
+  { id: 'q-accomplish', hint: 'Name the concrete things you finished.' },
+  { id: 'q-wasted', hint: 'Be specific and honest: name the thing and roughly how long.' },
+  { id: 'q-learned', hint: 'One thing you understood better today, in your own words.' },
+  { id: 'q-how', hint: 'One or two sentences on energy and mood.' },
+  { id: 'q-priorities', hint: 'Three small, doable things for tomorrow.' },
+];
+
+function getJournalQuestionHint(questionId: string, index: number, maxChars: number): string {
+  const byId = JOURNAL_QUESTION_HINTS.find((item) => item.id === questionId);
+  if (byId) return byId.hint;
+  const byIndex = JOURNAL_QUESTION_HINTS[index];
+  if (byIndex) return byIndex.hint;
+  return `Write your reflection (${maxChars} chars max).`;
+}
+
 function entryToDraft(entry?: JournalEntry): JournalDraft {
   return {
     answers: { ...(entry?.answers ?? {}) },
@@ -939,7 +956,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                               {q.title}
                             </label>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                              Write clearly and concisely · max {q.maxChars} chars
+                              {getJournalQuestionHint(q.id, idx, q.maxChars)}
                             </p>
                           </div>
                         </div>
