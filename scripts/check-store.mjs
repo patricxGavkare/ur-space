@@ -291,8 +291,61 @@ async function main() {
       assert.equal(bakCount, 10, `Expected 10 rotated backups kept, got ${bakCount}`);
     }
 
+    // 6. DSA Store (dsa.json) resilience: load/save, corrupt quarantine + accept gate, conflict guard, sync save
+    {
+      const dir = path.join(rootDir, 'case-dsa-store');
+      fs.mkdirSync(dir, { recursive: true });
+      const isValidDsa = (parsed) =>
+        Boolean(
+          parsed &&
+            typeof parsed === 'object' &&
+            parsed.config &&
+            typeof parsed.config.weeklyGoal === 'number' &&
+            parsed.entries &&
+            typeof parsed.entries === 'object' &&
+            !Array.isArray(parsed.entries)
+        );
+
+      const dsaFile = path.join(dir, 'dsa.json');
+      const backupDsa = {
+        config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+        entries: { '2026-12-01': [{ id: 'p1', date: '2026-12-01', title: 'Two Sum', topics: ['Array'], attemptType: 'first', mistakeTags: [], aiReport: '', improveNext: '', improveItems: [], createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' }] },
+      };
+      fs.writeFileSync(path.join(dir, 'dsa.bak1.json'), JSON.stringify(backupDsa), 'utf8');
+      fs.writeFileSync(dsaFile, '{ corrupt dsa json', 'utf8');
+
+      const ipc = createFakeIpcMain();
+      registerJsonFileStore({
+        ipcMain: ipc,
+        getUserDataDir: () => dir,
+        channelPrefix: 'dsa',
+        filePrefix: 'dsa',
+        isValid: isValidDsa,
+        retryDelayMs: 5,
+      });
+
+      const loaded = await ipc.invoke('dsa:load');
+      assert.equal(loaded.recoveredFrom, 'dsa.bak1.json');
+      assert.equal(loaded.entries['2026-12-01'][0].title, 'Two Sum');
+
+      // Refuses normal save before accept-recovery
+      const blocked = await ipc.invoke('dsa:save', backupDsa);
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.reason, 'recovery-pending');
+
+      await ipc.invoke('dsa:accept-recovery');
+      const savedOk = await ipc.invoke('dsa:save', {
+        ...backupDsa,
+        config: { weeklyGoal: 7, customTopics: ['Trie'], reviewIntervals: [1, 3, 7, 21] },
+      });
+      assert.equal(savedOk.ok, true);
+
+      const syncOk = ipc.sendSync('dsa:save-sync', backupDsa);
+      assert.equal(syncOk, true);
+    }
+
     console.log(
-      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning).'
+      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning, dsa.json).'
     );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });

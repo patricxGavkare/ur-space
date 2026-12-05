@@ -1,4 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
+import type { DsaLoadResponse, DsaStore } from './dsa';
 import type { JournalLoadResponse, JournalStore } from './journal';
 import type { SleepLoadResponse, SleepStore } from './sleep';
 
@@ -183,6 +184,10 @@ export interface ElectronBridge {
   sleepSave?: (data: SleepStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
   sleepSaveSync?: (data: SleepStore, options?: { force?: boolean }) => boolean;
   sleepAcceptRecovery?: () => Promise<boolean>;
+  dsaLoad?: () => Promise<DsaLoadResponse>;
+  dsaSave?: (data: DsaStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
+  dsaSaveSync?: (data: DsaStore, options?: { force?: boolean }) => boolean;
+  dsaAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;

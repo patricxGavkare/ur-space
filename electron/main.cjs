@@ -168,7 +168,20 @@ function isValidSleepStoreObject(parsed) {
   );
 }
 
-// 4. File-based Workspace, Journal & Sleep Stores
+function isValidDsaStoreObject(parsed) {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      parsed.config &&
+      typeof parsed.config === 'object' &&
+      typeof parsed.config.weeklyGoal === 'number' &&
+      parsed.entries &&
+      typeof parsed.entries === 'object' &&
+      !Array.isArray(parsed.entries)
+  );
+}
+
+// 4. File-based Workspace, Journal, Sleep & DSA Stores
 const storeHandles = [
   registerJsonFileStore({
     ipcMain,
@@ -192,6 +205,14 @@ const storeHandles = [
     channelPrefix: 'sleep',
     filePrefix: 'sleep',
     isValid: isValidSleepStoreObject,
+    logger,
+  }),
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'dsa',
+    filePrefix: 'dsa',
+    isValid: isValidDsaStoreObject,
     logger,
   }),
 ];

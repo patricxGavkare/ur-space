@@ -67,6 +67,12 @@ import {
   loadSleepStoreAsync,
   saveSleepStoreDetailedAsync,
 } from './services/sleepStorage';
+import {
+  acceptDsaRecoveryAsync,
+  flushDsaSaveSync,
+  loadDsaStoreAsync,
+  saveDsaStoreDetailedAsync,
+} from './services/dsaStorage';
 import { exportAllDataJson, parseAndValidateFullBackup } from './services/fullBackup';
 import { generateWorkspacePlan } from './services/gemini';
 import {
@@ -325,6 +331,7 @@ function CanvasApp({
       }
       flushJournalSaveSync();
       flushSleepSaveSync();
+      flushDsaSaveSync();
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1107,14 +1114,16 @@ function CanvasApp({
         nodesRef.current,
         edgesRef.current
       );
-      const [journalRes, sleepRes] = await Promise.all([
+      const [journalRes, sleepRes, dsaRes] = await Promise.all([
         loadJournalStoreAsync(),
         loadSleepStoreAsync(),
+        loadDsaStoreAsync(),
       ]);
       const journalStore = 'store' in journalRes ? journalRes.store : null;
       const sleepStore = 'store' in sleepRes ? sleepRes.store : null;
+      const dsaStore = 'store' in dsaRes ? dsaRes.store : null;
 
-      const json = exportAllDataJson(synced, journalStore, sleepStore);
+      const json = exportAllDataJson(synced, journalStore, sleepStore, dsaStore);
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1122,7 +1131,7 @@ function CanvasApp({
       link.download = `ur-space-all-data-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      showToast('Exported ALL data (workspaces, journal, sleep, habits)');
+      showToast('Exported ALL data (workspaces, journal, sleep, dsa, habits)');
     })();
   }, [showToast]);
 
@@ -1166,6 +1175,15 @@ function CanvasApp({
               }
             }
 
+            if (validated.dsa) {
+              await loadDsaStoreAsync();
+              await acceptDsaRecoveryAsync(validated.dsa);
+              const dSave = await saveDsaStoreDetailedAsync(validated.dsa, { force: true });
+              if (!dSave.ok) {
+                throw new Error('Failed to write restored DSA store to disk.');
+              }
+            }
+
             // 4. Update React canvas state and preserve active workspace viewport
             recoveredInfoRef.current = null;
             diskConflictRef.current = false;
@@ -1206,6 +1224,7 @@ function CanvasApp({
               `${s.preservedViewports} saved viewport(s)`,
               validated.journal ? `${s.journalEntryCount} journal entry/entries` : 'journal unchanged',
               validated.sleep ? `${s.sleepEntryCount} sleep log(s)` : 'sleep unchanged',
+              validated.dsa ? `${s.dsaEntryCount} DSA problem(s)` : 'DSA unchanged',
               `${s.habitTrackerCount} habit tracker(s) (${s.totalHabits} habit(s))`,
             ].join(' · ');
 

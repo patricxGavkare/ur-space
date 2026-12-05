@@ -1,4 +1,5 @@
 import type { HabitItem, Workspace, WorkspaceStore } from '../types/canvas';
+import type { DsaStore } from '../types/dsa';
 import type { JournalStore } from '../types/journal';
 import type { SleepStore } from '../types/sleep';
 
@@ -18,6 +19,7 @@ export interface FullBackupPayload {
   workspaces: WorkspaceStore;
   journal: JournalStore | null;
   sleep: SleepStore | null;
+  dsa?: DsaStore | null;
   habitData: ExportedHabitTrackerEntry[];
 }
 
@@ -27,6 +29,7 @@ export interface FullBackupRestoreSummary {
   preservedViewports: number;
   journalEntryCount: number;
   sleepEntryCount: number;
+  dsaEntryCount: number;
   habitTrackerCount: number;
   totalHabits: number;
 }
@@ -35,6 +38,7 @@ export interface ValidatedFullBackup {
   workspaces: WorkspaceStore;
   journal: JournalStore | null;
   sleep: SleepStore | null;
+  dsa: DsaStore | null;
   summary: FullBackupRestoreSummary;
 }
 
@@ -76,7 +80,8 @@ export function extractHabitDataFromWorkspaces(store: WorkspaceStore): ExportedH
 export function exportAllDataJson(
   workspaceStore: WorkspaceStore,
   journalStore: JournalStore | null,
-  sleepStore: SleepStore | null
+  sleepStore: SleepStore | null,
+  dsaStore: DsaStore | null = null
 ): string {
   const payload: FullBackupPayload = {
     app: 'UR_SPACE',
@@ -85,6 +90,7 @@ export function exportAllDataJson(
     workspaces: workspaceStore,
     journal: journalStore,
     sleep: sleepStore,
+    dsa: dsaStore,
     habitData: extractHabitDataFromWorkspaces(workspaceStore),
   };
   return JSON.stringify(payload, null, 2);
@@ -156,6 +162,16 @@ function validateSleepStore(raw: unknown): SleepStore {
   return raw as unknown as SleepStore;
 }
 
+function validateDsaStore(raw: unknown): DsaStore {
+  if (!isRecord(raw) || !isRecord(raw.config) || !isRecord(raw.entries)) {
+    throw new Error('Invalid backup: dsa section is malformed.');
+  }
+  if (typeof raw.config.weeklyGoal !== 'number' || raw.config.weeklyGoal <= 0) {
+    throw new Error('Invalid backup: dsa config.weeklyGoal is invalid.');
+  }
+  return raw as unknown as DsaStore;
+}
+
 export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBackup {
   let parsed: unknown;
   try {
@@ -182,6 +198,11 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
     sleep = validateSleepStore(parsed.sleep);
   }
 
+  let dsa: DsaStore | null = null;
+  if (parsed.dsa !== undefined && parsed.dsa !== null) {
+    dsa = validateDsaStore(parsed.dsa);
+  }
+
   if (parsed.habitData !== undefined && parsed.habitData !== null) {
     if (!Array.isArray(parsed.habitData)) {
       throw new Error('Invalid backup: habitData must be an array.');
@@ -197,17 +218,22 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
   const totalNodes = workspaces.workspaces.reduce((acc, w) => acc + w.nodes.length, 0);
   const preservedViewports = workspaces.workspaces.filter((w) => Boolean(w.viewport)).length;
   const totalHabits = extractedHabits.reduce((acc, t) => acc + t.habits.length, 0);
+  const dsaEntryCount = dsa
+    ? Object.values(dsa.entries).reduce((acc, list) => acc + (Array.isArray(list) ? list.length : 0), 0)
+    : 0;
 
   return {
     workspaces,
     journal,
     sleep,
+    dsa,
     summary: {
       workspaceCount: workspaces.workspaces.length,
       nodeCount: totalNodes,
       preservedViewports,
       journalEntryCount: journal ? Object.keys(journal.entries).length : 0,
       sleepEntryCount: sleep ? Object.keys(sleep.entries).length : 0,
+      dsaEntryCount,
       habitTrackerCount: extractedHabits.length,
       totalHabits,
     },
