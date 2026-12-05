@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, nativeImage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, dialog, safeStorage, nativeImage, session } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -32,11 +32,16 @@ function getUserDataPaths() {
 
 function createWindow() {
   const iconPath = path.join(__dirname, 'icon.ico');
+  const { workAreaSize } = screen.getPrimaryDisplay();
+  const initialWidth = Math.min(1400, Math.max(1024, workAreaSize.width - 40));
+  const initialHeight = Math.min(820, Math.max(700, workAreaSize.height - 40));
+
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+    width: initialWidth,
+    height: initialHeight,
     minWidth: 1024,
     minHeight: 700,
+    show: false,
     backgroundColor: '#020617',
     title: 'UR_SPACE - Infinite Visual Desktop',
     ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
@@ -47,6 +52,13 @@ function createWindow() {
       sandbox: false,
     },
     autoHideMenuBar: true,
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.maximize();
+    mainWindow.show();
+    mainWindow.focus();
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
