@@ -175,8 +175,79 @@ const x = "<script>";
     assert.ok(html.includes('<ul><li>'));
     assert.ok(html.includes('<pre><code>const x = &quot;&lt;script&gt;&quot;;</code></pre>'));
 
+    // 9. Phase 2 Item 1: Due for revision spaced repetition & Pick for me
+    const makeEntry = (overrides) => ({
+      id: overrides.id ?? 'x',
+      date: overrides.date ?? '2026-12-01',
+      lcNumber: overrides.lcNumber,
+      title: overrides.title ?? 'Sample Problem',
+      topics: overrides.topics ?? ['Array'],
+      attemptType: overrides.attemptType ?? 'first',
+      result: overrides.result,
+      minutes: overrides.minutes,
+      confidence: overrides.confidence,
+      mistakeTags: overrides.mistakeTags ?? [],
+      aiReport: '',
+      aiScore: overrides.aiScore,
+      improveNext: '',
+      improveItems: [],
+      appliedPrevious: overrides.appliedPrevious,
+      createdAt: overrides.createdAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
+      updatedAt: overrides.updatedAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
+    });
+
+    const dueStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        // Stage 2 problem logged 2026-12-01 -> interval[2] = 7d -> nextDue 2026-12-08 (not due on 2026-12-05)
+        '2026-11-28': [
+          makeEntry({ id: 'a1', date: '2026-11-28', lcNumber: 1, title: 'Two Sum', confidence: 4, result: 'alone' }),
+        ],
+        '2026-12-01': [
+          makeEntry({ id: 'a2', date: '2026-12-01', lcNumber: 1, title: 'Two Sum', attemptType: 'revision', confidence: 5, result: 'alone' }),
+          // Low confidence (stage resets to 0 -> +1d = 2026-12-02 -> 3d overdue on 2026-12-05)
+          makeEntry({ id: 'b2', date: '2026-12-01', lcNumber: 15, title: '3Sum', attemptType: 'revision', confidence: 2, result: 'alone' }),
+        ],
+        '2026-11-25': [
+          // Prior good attempt before Dec 1 low confidence
+          makeEntry({ id: 'b1', date: '2026-11-25', lcNumber: 15, title: '3Sum', confidence: 4, result: 'alone' }),
+        ],
+        '2026-12-02': [
+          // Unnumbered problem matched by title: 'solution' resets stage to 0 -> +1d = 2026-12-03 -> 2d overdue, conf 4
+          makeEntry({ id: 'c1', date: '2026-12-02', title: 'Binary Search Template', confidence: 4, result: 'solution' }),
+        ],
+        '2026-12-04': [
+          // Qualifying 1st attempt (+3d -> 2026-12-07? Wait: stage=1 -> intervals[1]=3 -> 2026-12-07 not due; test stage 0 -> +1d = 2026-12-05 due today)
+          makeEntry({ id: 'd1', date: '2026-12-04', lcNumber: 53, title: 'Maximum Subarray', confidence: 1, result: 'failed' }),
+        ],
+        '2026-12-10': [
+          // Future entry ignored
+          makeEntry({ id: 'f1', date: '2026-12-10', lcNumber: 99, title: 'Recover BST', confidence: 1, result: 'failed' }),
+        ],
+      },
+    };
+
+    const dueList = mod.computeDueForRevision(dueStore, '2026-12-05');
+    // Sorted by overdue days DESC, then lowest confidence ASC:
+    // 3Sum (3d overdue, conf 2), Binary Search Template (2d overdue, conf 4), Maximum Subarray (0d due today, conf 1)
+    assert.deepEqual(
+      dueList.map((d) => [d.title, d.daysOverdue, d.lastConfidence, d.stage]),
+      [
+        ['3Sum', 3, 2, 0],
+        ['Binary Search Template', 2, 4, 0],
+        ['Maximum Subarray', 0, 1, 0],
+      ]
+    );
+    assert.equal(dueList[0].isOverdue, true);
+    assert.equal(dueList[2].isOverdue, false);
+
+    // Pick for me: lowest confidence first (Maximum Subarray conf 1), then most overdue
+    const weakest = mod.pickWeakestDueProblem(dueList);
+    assert.equal(weakest?.title, 'Maximum Subarray');
+    assert.equal(mod.pickWeakestDueProblem([]), null);
+
     console.log(
-      'DSA analytics parser, carry-over & markdown checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, carry-over match & fallback, escaped markdown preview, no NaN).'
+      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition Due for revision, Pick for me).'
     );
   } finally {
     await server.close();

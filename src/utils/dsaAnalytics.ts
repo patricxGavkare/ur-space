@@ -1,9 +1,15 @@
 import {
   createDsaEntryId,
+  DEFAULT_DSA_CONFIG,
   type DsaConfidence,
   type DsaImproveItem,
   type DsaProblemEntry,
+  type DsaStore,
 } from '../types/dsa';
+import {
+  parseDateKey,
+  shiftDateKey,
+} from './journalAnalytics';
 
 export interface ParsedDsaAiReport {
   aiScore: number | null;
@@ -353,4 +359,157 @@ export function renderEscapedMarkdownHtml(markdown: string): string {
       return `<p>${renderInlines(block.inlines)}</p>`;
     })
     .join('\n');
+}
+
+export interface DsaDueProblemItem {
+  problemKey: string;
+  lcNumber?: number;
+  title: string;
+  url?: string;
+  difficulty?: DsaProblemEntry['difficulty'];
+  topics: string[];
+  latestDate: string;
+  nextDue: string;
+  daysOverdue: number;
+  isOverdue: boolean;
+  stage: number;
+  lastConfidence: number | null;
+}
+
+export function diffDateKeysDays(laterKey: string, earlierKey: string): number {
+  const later = parseDateKey(laterKey);
+  const earlier = parseDateKey(earlierKey);
+  if (!later || !earlier) return 0;
+  const utcLater = Date.UTC(later.getFullYear(), later.getMonth(), later.getDate());
+  const utcEarlier = Date.UTC(earlier.getFullYear(), earlier.getMonth(), earlier.getDate());
+  return Math.round((utcLater - utcEarlier) / 86_400_000);
+}
+
+/**
+ * Stable problem identity key:
+ * - lcNumber when present (e.g. `lc:1`)
+ * - otherwise lowercased trimmed normalized title (e.g. `title:two sum`)
+ */
+export function getDsaProblemKey(entry: Pick<DsaProblemEntry, 'id' | 'lcNumber' | 'title'>): string {
+  if (typeof entry.lcNumber === 'number' && Number.isFinite(entry.lcNumber) && entry.lcNumber > 0) {
+    return `lc:${Math.round(entry.lcNumber)}`;
+  }
+  const norm = normalizeProblemTitle(entry.title);
+  if (norm) {
+    return `title:${norm}`;
+  }
+  return `id:${entry.id}`;
+}
+
+function isQualifyingStageEntry(entry: DsaProblemEntry): boolean {
+  return (
+    entry.confidence !== undefined &&
+    entry.confidence >= 3 &&
+    (entry.result === 'alone' || entry.result === 'hint')
+  );
+}
+
+function compareEntriesChronologicalAsc(a: DsaProblemEntry, b: DsaProblemEntry): number {
+  const dateCmp = a.date.localeCompare(b.date);
+  if (dateCmp !== 0) return dateCmp;
+  const createdCmp = a.createdAt.localeCompare(b.createdAt);
+  if (createdCmp !== 0) return createdCmp;
+  const updatedCmp = a.updatedAt.localeCompare(b.updatedAt);
+  if (updatedCmp !== 0) return updatedCmp;
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Computes problems due (`nextDue <= todayKey`) or overdue (`nextDue < todayKey`),
+ * ignoring entries dated in the future (`entry.date > todayKey`).
+ * Sorted by overdue days descending, then lowest confidence ascending.
+ */
+export function computeDueForRevision(store: DsaStore, todayKey: string): DsaDueProblemItem[] {
+  const intervals =
+    store.config.reviewIntervals.length > 0
+      ? store.config.reviewIntervals
+      : DEFAULT_DSA_CONFIG.reviewIntervals;
+
+  const grouped = new Map<string, DsaProblemEntry[]>();
+
+  for (const [dateKey, list] of Object.entries(store.entries)) {
+    if (!parseDateKey(dateKey) || dateKey > todayKey) continue;
+    for (const entry of list) {
+      if (!parseDateKey(entry.date) || entry.date > todayKey) continue;
+      const key = getDsaProblemKey(entry);
+      const bucket = grouped.get(key);
+      if (bucket) bucket.push(entry);
+      else grouped.set(key, [entry]);
+    }
+  }
+
+  const dueItems: DsaDueProblemItem[] = [];
+
+  for (const [problemKey, entries] of grouped.entries()) {
+    entries.sort(compareEntriesChronologicalAsc);
+    const latest = entries[entries.length - 1];
+
+    // Stage = consecutive qualifying most-recent entries
+    let stage = 0;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (isQualifyingStageEntry(entries[i])) {
+        stage += 1;
+      } else {
+        break;
+      }
+    }
+
+    const intervalIdx = Math.min(stage, intervals.length - 1);
+    const intervalDays = Math.max(1, Math.round(intervals[intervalIdx] ?? 1));
+    const nextDue = shiftDateKey(latest.date, intervalDays);
+
+    if (nextDue > todayKey) continue;
+
+    const daysOverdue = Math.max(0, diffDateKeysDays(todayKey, nextDue));
+
+    // Resolve best available display metadata across history of this problem
+    const displayEntry =
+      [...entries].reverse().find((e) => e.title.trim().length > 0) ?? latest;
+
+    dueItems.push({
+      problemKey,
+      lcNumber: latest.lcNumber ?? displayEntry.lcNumber,
+      title: displayEntry.title.trim() || 'Untitled problem',
+      url: latest.url || displayEntry.url,
+      difficulty: latest.difficulty ?? displayEntry.difficulty,
+      topics: latest.topics.length > 0 ? [...latest.topics] : [...displayEntry.topics],
+      latestDate: latest.date,
+      nextDue,
+      daysOverdue,
+      isOverdue: nextDue < todayKey,
+      stage,
+      lastConfidence: latest.confidence ?? null,
+    });
+  }
+
+  dueItems.sort((a, b) => {
+    if (b.daysOverdue !== a.daysOverdue) return b.daysOverdue - a.daysOverdue;
+    const aConf = a.lastConfidence ?? 0;
+    const bConf = b.lastConfidence ?? 0;
+    if (aConf !== bConf) return aConf - bConf;
+    return a.title.localeCompare(b.title);
+  });
+
+  return dueItems;
+}
+
+/**
+ * Picks the weakest due problem: lowest confidence first (treating unrated as 0),
+ * then most overdue days descending.
+ */
+export function pickWeakestDueProblem(dueItems: DsaDueProblemItem[]): DsaDueProblemItem | null {
+  if (dueItems.length === 0) return null;
+  const sorted = [...dueItems].sort((a, b) => {
+    const aConf = a.lastConfidence ?? 0;
+    const bConf = b.lastConfidence ?? 0;
+    if (aConf !== bConf) return aConf - bConf;
+    if (b.daysOverdue !== a.daysOverdue) return b.daysOverdue - a.daysOverdue;
+    return a.title.localeCompare(b.title);
+  });
+  return sorted[0];
 }
