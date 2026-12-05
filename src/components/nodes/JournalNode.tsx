@@ -73,6 +73,19 @@ const HEATMAP_CELL_CLASSES: Record<HeatmapLevel, string> = {
 
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
+const WASTE_TIME_QUICK_CHIPS = ['Scrolling', 'Gaming', 'Movies', 'Oversleeping'] as const;
+
+function appendQuickChipText(current: string, chip: string, maxChars: number): string {
+  const trimmed = current.trim();
+  if (trimmed.length === 0) {
+    return chip.slice(0, maxChars);
+  }
+  const base = current.replace(/\s+$/, '');
+  const sep = base.endsWith(',') ? ' ' : ', ';
+  const next = `${base}${sep}${chip}`;
+  return next.length <= maxChars ? next : current;
+}
+
 // Editable short writing hints per journal question (by id / order)
 const JOURNAL_QUESTION_HINTS: Array<{ id: string; hint: string }> = [
   { id: 'q-accomplish', hint: 'Name the concrete things you finished.' },
@@ -368,6 +381,33 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         };
       });
     }, 500);
+  };
+
+  const handleAppendQuickChip = (
+    questionId: string,
+    chip: string,
+    maxChars: number,
+    refMap: Record<string, HTMLTextAreaElement | null>
+  ) => {
+    if (isLocked) return;
+    const current = activeDraft.answers[questionId] ?? '';
+    const next = appendQuickChipText(current, chip, maxChars);
+    if (next !== current) {
+      handleAnswerChange(questionId, next, maxChars);
+    } else if (current.length < maxChars) {
+      refMap[questionId]?.focus();
+    }
+  };
+
+  const handleFocusOwnChip = (
+    questionId: string,
+    refMap: Record<string, HTMLTextAreaElement | null>
+  ) => {
+    const el = refMap[questionId];
+    if (!el) return;
+    el.focus();
+    const len = el.value.length;
+    el.setSelectionRange(len, len);
   };
 
   const handleToggleHabit = (habitId: string) => {
@@ -993,6 +1033,29 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             : 'focus:border-indigo-400 dark:focus:border-indigo-400'
                         }`}
                       />
+                      {(q.id === 'q-wasted' || idx === 1) && !isLocked && (
+                        <div className="nodrag flex items-center flex-wrap gap-1.5 pt-0.5">
+                          {WASTE_TIME_QUICK_CHIPS.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() =>
+                                handleAppendQuickChip(q.id, chip, q.maxChars, textareaRefs.current)
+                              }
+                              className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition"
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => handleFocusOwnChip(q.id, textareaRefs.current)}
+                            className="px-2 py-0.5 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 transition"
+                          >
+                            + Own
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
