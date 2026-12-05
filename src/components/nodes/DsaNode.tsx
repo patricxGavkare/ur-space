@@ -44,6 +44,7 @@ import {
   getTodayDateKey,
   shiftDateKey,
 } from '../../utils/journalAnalytics';
+import { parseDsaAiReport } from '../../utils/dsaAnalytics';
 
 const DIFFICULTIES: DsaDifficulty[] = ['Easy', 'Medium', 'Hard'];
 
@@ -1116,60 +1117,160 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </div>
                     </div>
 
-                    {/* 12. Big "AI analysis report" textarea + Copy AI prompt button */}
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
+                    {/* 12. Big "AI analysis report" textarea + Copy AI prompt + Re-read + AI Score */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           htmlFor={`dsa-report-${id}`}
                           className="text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                         >
                           AI analysis report
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const promptText = buildDsaAiPrompt(selectedEntry);
-                            void (async () => {
-                              try {
-                                await navigator.clipboard.writeText(promptText);
-                                nodeData.onToast?.('Copied AI prompt to clipboard');
-                              } catch {
-                                const ta = document.createElement('textarea');
-                                ta.value = promptText;
-                                ta.style.position = 'fixed';
-                                ta.style.opacity = '0';
-                                document.body.appendChild(ta);
-                                ta.select();
-                                document.execCommand('copy');
-                                document.body.removeChild(ta);
-                                nodeData.onToast?.('Copied AI prompt to clipboard');
+                        <div className="flex items-center gap-1.5">
+                          <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                            <span>Score</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={0.5}
+                              value={selectedEntry.aiScore ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  updateSelectedEntry({ aiScore: undefined });
+                                  return;
+                                }
+                                const n = Number(raw);
+                                if (Number.isFinite(n)) {
+                                  updateSelectedEntry({
+                                    aiScore: Math.max(0, Math.min(10, Math.round(n * 10) / 10)),
+                                  });
+                                }
+                              }}
+                              placeholder="—"
+                              className="nodrag w-14 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono text-center outline-none focus:border-amber-500"
+                            />
+                            <span className="text-slate-400">/10</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const parsed = parseDsaAiReport(selectedEntry.aiReport);
+                              if (!parsed.found) {
+                                nodeData.onToast?.('No SCORE or IMPROVE_NEXT section found in report.');
+                                return;
                               }
-                            })();
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
-                        >
-                          <ClipboardCopy className="w-3 h-3" />
-                          Copy AI prompt
-                        </button>
+                              const patch: Partial<DsaProblemEntry> = {};
+                              if (parsed.aiScore !== null) patch.aiScore = parsed.aiScore;
+                              if (parsed.improveItems.length > 0) {
+                                patch.improveItems = parsed.improveItems;
+                                patch.improveNext = parsed.improveNext;
+                              }
+                              updateSelectedEntry(patch);
+                              nodeData.onToast?.('Updated score & action items from report.');
+                            }}
+                            disabled={!selectedEntry.aiReport.trim()}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
+                            title="Re-extract SCORE and IMPROVE_NEXT bullets from the AI report"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Re-read from report
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const promptText = buildDsaAiPrompt(selectedEntry);
+                              void (async () => {
+                                try {
+                                  await navigator.clipboard.writeText(promptText);
+                                  nodeData.onToast?.('Copied AI prompt to clipboard');
+                                } catch {
+                                  const ta = document.createElement('textarea');
+                                  ta.value = promptText;
+                                  ta.style.position = 'fixed';
+                                  ta.style.opacity = '0';
+                                  document.body.appendChild(ta);
+                                  ta.select();
+                                  document.execCommand('copy');
+                                  document.body.removeChild(ta);
+                                  nodeData.onToast?.('Copied AI prompt to clipboard');
+                                }
+                              })();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
+                          >
+                            <ClipboardCopy className="w-3 h-3" />
+                            Copy AI prompt
+                          </button>
+                        </div>
                       </div>
                       <textarea
                         id={`dsa-report-${id}`}
                         rows={7}
                         value={selectedEntry.aiReport}
-                        onChange={(e) => updateSelectedEntry({ aiReport: e.target.value })}
+                        onChange={(e) => {
+                          const nextReport = e.target.value;
+                          const parsed = parseDsaAiReport(nextReport);
+                          const patch: Partial<DsaProblemEntry> = { aiReport: nextReport };
+                          if (selectedEntry.aiScore === undefined && parsed.aiScore !== null) {
+                            patch.aiScore = parsed.aiScore;
+                          }
+                          if (
+                            selectedEntry.improveNext.trim() === '' &&
+                            selectedEntry.improveItems.length === 0 &&
+                            parsed.improveItems.length > 0
+                          ) {
+                            patch.improveItems = parsed.improveItems;
+                            patch.improveNext = parsed.improveNext;
+                          }
+                          updateSelectedEntry(patch);
+                        }}
                         placeholder="Paste the AI interview critique here..."
                         className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
                       />
                     </div>
 
-                    {/* 13. Big "What to improve next" textarea */}
-                    <div>
+                    {/* 13. Big "What to improve next" textarea + Checklist items */}
+                    <div className="space-y-2">
                       <label
                         htmlFor={`dsa-improve-${id}`}
-                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
                       >
                         What to improve next
                       </label>
+                      {selectedEntry.improveItems.length > 0 && (
+                        <div className="space-y-1 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2">
+                          {selectedEntry.improveItems.map((item) => (
+                            <label
+                              key={item.id}
+                              className="flex items-start gap-2 text-xs cursor-pointer select-none"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={item.done}
+                                onChange={() =>
+                                  updateSelectedEntry({
+                                    improveItems: selectedEntry.improveItems.map((it) =>
+                                      it.id === item.id ? { ...it, done: !it.done } : it
+                                    ),
+                                  })
+                                }
+                                className="mt-0.5 accent-emerald-600 rounded"
+                              />
+                              <span
+                                className={
+                                  item.done
+                                    ? 'line-through text-slate-400 dark:text-slate-500'
+                                    : 'text-slate-700 dark:text-slate-200'
+                                }
+                              >
+                                {item.text}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                       <textarea
                         id={`dsa-improve-${id}`}
                         rows={4}

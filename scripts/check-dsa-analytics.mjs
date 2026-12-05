@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+async function main() {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+  });
+
+  try {
+    const mod = await server.ssrLoadModule('/src/utils/dsaAnalytics.ts');
+
+    // 1. Plain format with X/10 score and bullet list
+    const plainReport = `SCORE: 7/10
+APPROACH: Hash map single pass, optimal O(n) time and O(n) space.
+COMPLEXITY: Claimed O(n)/O(n), actual O(n)/O(n).
+MISSED:
+- Empty array edge case
+CLARITY: Good structure, slight pause before complexity.
+IMPROVE_NEXT:
+- State input constraints up front
+- Dry-run negative numbers aloud
+- Keep pauses under 2 seconds
+DRILL: LeetCode #167 Two Sum II`;
+
+    const p1 = mod.parseDsaAiReport(plainReport);
+    assert.equal(p1.found, true);
+    assert.equal(p1.aiScore, 7);
+    assert.ok(!Number.isNaN(p1.aiScore));
+    assert.equal(p1.improveItems.length, 3);
+    assert.deepEqual(
+      p1.improveItems.map((i) => i.text),
+      [
+        'State input constraints up front',
+        'Dry-run negative numbers aloud',
+        'Keep pauses under 2 seconds',
+      ]
+    );
+    assert.equal(p1.improveItems.every((i) => i.done === false), true);
+    assert.ok(p1.improveNext.includes('- State input constraints up front'));
+
+    // 2. Markdown bold, headings, lowercase, numbered list, and decimal score
+    const mdReport = `### **score:** **8.5/10**
+**approach:** Two pointers sorted array
+**IMPROVE_NEXT:**
+1. Clarify duplicates handling
+2. Practice binary search invariant
+* **DRILL:** #15 3Sum`;
+
+    const p2 = mod.parseDsaAiReport(mdReport);
+    assert.equal(p2.found, true);
+    assert.equal(p2.aiScore, 8.5);
+    assert.deepEqual(
+      p2.improveItems.map((i) => i.text),
+      ['Clarify duplicates handling', 'Practice binary search invariant']
+    );
+
+    // 3. Missing IMPROVE_NEXT section -> score only, empty improveItems
+    const scoreOnly = `**SCORE:** 6\nAPPROACH: Brute force O(n^2)`;
+    const p3 = mod.parseDsaAiReport(scoreOnly);
+    assert.equal(p3.found, true);
+    assert.equal(p3.aiScore, 6);
+    assert.deepEqual(p3.improveItems, []);
+    assert.equal(p3.improveNext, '');
+
+    // 4. Missing SCORE section -> improveItems only, null score (never NaN)
+    const improveOnly = `IMPROVE NEXT:\n- Trace recursion stack depth\n- Name base case first`;
+    const p4 = mod.parseDsaAiReport(improveOnly);
+    assert.equal(p4.found, true);
+    assert.equal(p4.aiScore, null);
+    assert.equal(p4.improveItems.length, 2);
+
+    // 5. Empty text & unrecognized text -> found=false, no NaN
+    for (const badInput of ['', '   \n\t ', 'Great job explaining today! No formatted fields.']) {
+      const pEmpty = mod.parseDsaAiReport(badInput);
+      assert.equal(pEmpty.found, false);
+      assert.equal(pEmpty.aiScore, null);
+      assert.deepEqual(pEmpty.improveItems, []);
+      assert.equal(pEmpty.improveNext, '');
+    }
+
+    // 6. Invalid / out-of-range score strings never produce NaN
+    const badScore = mod.parseDsaAiReport('SCORE: abc/10\nIMPROVE_NEXT:\n- Check bounds');
+    assert.equal(badScore.aiScore, null);
+    assert.ok(!Number.isNaN(badScore.aiScore));
+    assert.equal(badScore.improveItems.length, 1);
+
+    console.log(
+      'DSA analytics parser checks PASSED (plain & markdown ** formats, X/10, missing sections, empty/invalid input, no NaN).'
+    );
+  } finally {
+    await server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
