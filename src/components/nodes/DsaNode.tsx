@@ -50,6 +50,7 @@ import {
   shiftDateKey,
 } from '../../utils/journalAnalytics';
 import {
+  computeDsaStatsSummary,
   computeDsaStreakAndGoal,
   computeDsaWeakTopics,
   computeDueForRevision,
@@ -445,6 +446,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const dueItems = dsaStore ? computeDueForRevision(dsaStore, todayKey) : [];
   const streakGoal = dsaStore ? computeDsaStreakAndGoal(dsaStore, todayKey) : null;
   const weakTopics = dsaStore ? computeDsaWeakTopics(dsaStore) : null;
+  const statsSummary = dsaStore ? computeDsaStatsSummary(dsaStore) : null;
 
   const toggleSettingsPopover = () => {
     if (!dsaStore) return;
@@ -765,7 +767,143 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             Loading DSA journal...
           </div>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
+          <>
+            {/* Compact Stats Strip */}
+            {statsSummary && (() => {
+              const { Easy, Medium, Hard } = statsSummary.difficultySplit;
+              const diffTotal = Easy + Medium + Hard;
+              const easyPct = diffTotal > 0 ? (Easy / diffTotal) * 100 : 0;
+              const medPct = diffTotal > 0 ? (Medium / diffTotal) * 100 : 0;
+              const hardPct = diffTotal > 0 ? (Hard / diffTotal) * 100 : 0;
+
+              const series = statsSummary.aiScoreSeries;
+              const svgW = 84;
+              const svgH = 20;
+              const sparkPoints =
+                series.length === 1
+                  ? `4,${(svgH - 3 - ((series[0].score / 10) * (svgH - 6))).toFixed(1)} ${svgW - 4},${(
+                      svgH -
+                      3 -
+                      ((series[0].score / 10) * (svgH - 6))
+                    ).toFixed(1)}`
+                  : series
+                      .map((p, idx) => {
+                        const x = 4 + (idx / Math.max(1, series.length - 1)) * (svgW - 8);
+                        const y = svgH - 3 - (Math.max(0, Math.min(10, p.score)) / 10) * (svgH - 6);
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ');
+
+              return (
+                <div className="nodrag shrink-0 mb-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 grid grid-cols-7 gap-2 items-center">
+                  <div className="px-1">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Total</div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {statsSummary.totalProblems}
+                    </div>
+                  </div>
+                  <div className="px-1 border-l border-slate-200/80 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Unique</div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {statsSummary.uniqueProblems}
+                    </div>
+                  </div>
+                  <div className="px-1 border-l border-slate-200/80 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Revisions</div>
+                    <div className="text-xs font-bold text-sky-600 dark:text-sky-400">
+                      {statsSummary.revisionsDone}
+                    </div>
+                  </div>
+                  <div className="px-1 border-l border-slate-200/80 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Avg min</div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {statsSummary.avgMinutes !== null ? `${statsSummary.avgMinutes}m` : '—'}
+                    </div>
+                  </div>
+
+                  {/* Difficulty Split */}
+                  <div className="px-1.5 border-l border-slate-200/80 dark:border-slate-800 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                      <span>E/M/H</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {Easy}/{Medium}/{Hard}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
+                      {diffTotal > 0 && (
+                        <>
+                          {Easy > 0 && (
+                            <div
+                              className="h-full bg-emerald-500"
+                              style={{ width: `${easyPct}%` }}
+                              title={`Easy: ${Easy}`}
+                            />
+                          )}
+                          {Medium > 0 && (
+                            <div
+                              className="h-full bg-amber-500"
+                              style={{ width: `${medPct}%` }}
+                              title={`Medium: ${Medium}`}
+                            />
+                          )}
+                          {Hard > 0 && (
+                            <div
+                              className="h-full bg-rose-500"
+                              style={{ width: `${hardPct}%` }}
+                              title={`Hard: ${Hard}`}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Avg AI Score Trend (Last 10) */}
+                  <div className="px-1.5 border-l border-slate-200/80 dark:border-slate-800">
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                      <span>AI avg</span>
+                      <span className="font-semibold text-amber-600 dark:text-amber-400">
+                        {statsSummary.avgAiScoreLast10 !== null
+                          ? `${statsSummary.avgAiScoreLast10}/10`
+                          : '—'}
+                      </span>
+                    </div>
+                    {series.length > 0 ? (
+                      <svg
+                        viewBox={`0 0 ${svgW} ${svgH}`}
+                        className="w-full h-5 overflow-visible"
+                        aria-label="AI score trend over last 10 scored entries"
+                      >
+                        <polyline
+                          fill="none"
+                          stroke="#f59e0b"
+                          strokeWidth="1.75"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={sparkPoints}
+                        />
+                      </svg>
+                    ) : (
+                      <div className="h-5 flex items-center text-[10px] text-slate-400 dark:text-slate-500">
+                        No AI scores
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Advice Applied Rate */}
+                  <div className="px-1 border-l border-slate-200/80 dark:border-slate-800">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Applied</div>
+                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      {statsSummary.adviceAppliedRatePct !== null
+                        ? `${statsSummary.adviceAppliedRatePct}%`
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
             {/* Left Column (8 cols): Problem chips + Selected Problem Editor */}
             <section className="col-span-8 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
               {/* Day Problem Chips */}
@@ -1961,6 +2099,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </section>
             </div>
           </div>
+          </>
         )}
       </div>
 

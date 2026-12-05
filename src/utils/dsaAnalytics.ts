@@ -758,3 +758,118 @@ export function computeDsaWeakTopics(store: DsaStore): DsaWeakTopicsReport {
     neverPractisedPreset,
   };
 }
+
+export interface DsaAiScorePoint {
+  entryId: string;
+  date: string;
+  score: number;
+}
+
+export interface DsaStatsSummary {
+  totalProblems: number;
+  uniqueProblems: number;
+  revisionsDone: number;
+  avgMinutes: number | null;
+  timedCount: number;
+  difficultySplit: {
+    Easy: number;
+    Medium: number;
+    Hard: number;
+    Unspecified: number;
+  };
+  aiScoreSeries: DsaAiScorePoint[];
+  avgAiScoreLast10: number | null;
+  adviceAppliedRatePct: number | null;
+  adviceAnsweredCount: number;
+}
+
+/**
+ * Computes global summary stats across all logged DSA entries:
+ * total, unique problems, revisions, avg minutes, E/M/H split,
+ * last 10 AI scores trend + avg, and advice-applied rate (Yes=1, Partly=0.5, No=0).
+ */
+export function computeDsaStatsSummary(store: DsaStore): DsaStatsSummary {
+  const allEntries: DsaProblemEntry[] = [];
+  for (const [dateKey, list] of Object.entries(store.entries)) {
+    if (!parseDateKey(dateKey)) continue;
+    for (const entry of list) {
+      allEntries.push(entry);
+    }
+  }
+  allEntries.sort(compareEntriesChronologicalAsc);
+
+  const uniqueKeys = new Set<string>();
+  let revisionsDone = 0;
+  let minutesSum = 0;
+  let timedCount = 0;
+  const difficultySplit = {
+    Easy: 0,
+    Medium: 0,
+    Hard: 0,
+    Unspecified: 0,
+  };
+  const allScored: DsaAiScorePoint[] = [];
+  let adviceSum = 0;
+  let adviceAnsweredCount = 0;
+
+  for (const entry of allEntries) {
+    uniqueKeys.add(getDsaProblemKey(entry));
+    if (entry.attemptType === 'revision') revisionsDone += 1;
+
+    if (typeof entry.minutes === 'number' && Number.isFinite(entry.minutes) && entry.minutes >= 0) {
+      minutesSum += entry.minutes;
+      timedCount += 1;
+    }
+
+    if (entry.difficulty === 'Easy') difficultySplit.Easy += 1;
+    else if (entry.difficulty === 'Medium') difficultySplit.Medium += 1;
+    else if (entry.difficulty === 'Hard') difficultySplit.Hard += 1;
+    else difficultySplit.Unspecified += 1;
+
+    if (
+      typeof entry.aiScore === 'number' &&
+      Number.isFinite(entry.aiScore) &&
+      entry.aiScore >= 0 &&
+      entry.aiScore <= 10
+    ) {
+      allScored.push({
+        entryId: entry.id,
+        date: entry.date,
+        score: entry.aiScore,
+      });
+    }
+
+    if (entry.appliedPrevious === 'yes') {
+      adviceSum += 1;
+      adviceAnsweredCount += 1;
+    } else if (entry.appliedPrevious === 'partly') {
+      adviceSum += 0.5;
+      adviceAnsweredCount += 1;
+    } else if (entry.appliedPrevious === 'no') {
+      adviceAnsweredCount += 1;
+    }
+  }
+
+  const aiScoreSeries = allScored.slice(-10);
+  const avgAiScoreLast10 =
+    aiScoreSeries.length > 0
+      ? Number((aiScoreSeries.reduce((s, p) => s + p.score, 0) / aiScoreSeries.length).toFixed(1))
+      : null;
+
+  const avgMinutes = timedCount > 0 ? Math.round(minutesSum / timedCount) : null;
+  const adviceAppliedRatePct =
+    adviceAnsweredCount > 0 ? Math.round((adviceSum / adviceAnsweredCount) * 100) : null;
+
+  return {
+    totalProblems: allEntries.length,
+    uniqueProblems: uniqueKeys.size,
+    revisionsDone,
+    avgMinutes,
+    timedCount,
+    difficultySplit,
+    aiScoreSeries,
+    avgAiScoreLast10,
+    adviceAppliedRatePct,
+    adviceAnsweredCount,
+  };
+}

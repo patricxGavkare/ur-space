@@ -181,6 +181,8 @@ const x = "<script>";
       date: overrides.date ?? '2026-12-01',
       lcNumber: overrides.lcNumber,
       title: overrides.title ?? 'Sample Problem',
+      url: overrides.url,
+      difficulty: overrides.difficulty,
       topics: overrides.topics ?? ['Array'],
       attemptType: overrides.attemptType ?? 'first',
       result: overrides.result,
@@ -310,8 +312,41 @@ const x = "<script>";
     assert.ok(!topicReport.neverPractisedPreset.includes('Tree'));
     assert.ok(topicReport.neverPractisedPreset.includes('Sliding Window'));
 
+    // 12. Phase 2 Item 4: Stats summary strip (counts, unique, revisions, avg min, E/M/H, last 10 AI scores, advice applied rate)
+    const statsEntries = [];
+    for (let i = 1; i <= 12; i++) {
+      const day = String(i).padStart(2, '0');
+      statsEntries.push(
+        makeEntry({
+          id: `st${i}`,
+          date: `2026-11-${day}`,
+          lcNumber: i <= 10 ? i : 1, // 10 unique problems across 12 total entries
+          title: `Problem ${i}`,
+          difficulty: i % 3 === 0 ? 'Hard' : i % 2 === 0 ? 'Medium' : 'Easy',
+          attemptType: i > 10 ? 'revision' : 'first',
+          minutes: 30,
+          aiScore: i <= 2 ? 2 : 8, // first 2 are 2, last 10 are 8 -> last 10 avg MUST be 8.0
+          appliedPrevious: i === 1 ? 'yes' : i === 2 ? 'partly' : i === 3 ? 'no' : undefined,
+        })
+      );
+    }
+    const statsStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: Object.fromEntries(statsEntries.map((e) => [e.date, [e]])),
+    };
+    const stats = mod.computeDsaStatsSummary(statsStore);
+    assert.equal(stats.totalProblems, 12);
+    assert.equal(stats.uniqueProblems, 10);
+    assert.equal(stats.revisionsDone, 2);
+    assert.equal(stats.avgMinutes, 30);
+    assert.deepEqual(stats.difficultySplit, { Easy: 4, Medium: 4, Hard: 4, Unspecified: 0 });
+    assert.equal(stats.aiScoreSeries.length, 10);
+    assert.equal(stats.avgAiScoreLast10, 8);
+    // (1 + 0.5 + 0) / 3 = 0.5 -> 50%
+    assert.equal(stats.adviceAppliedRatePct, 50);
+
     console.log(
-      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics).'
+      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics, stats summary).'
     );
   } finally {
     await server.close();
