@@ -8,8 +8,10 @@ import {
   type DsaStore,
 } from '../types/dsa';
 import {
+  formatShortDate,
   parseDateKey,
   shiftDateKey,
+  type HistoryRange,
 } from './journalAnalytics';
 
 export interface ParsedDsaAiReport {
@@ -871,5 +873,147 @@ export function computeDsaStatsSummary(store: DsaStore): DsaStatsSummary {
     avgAiScoreLast10,
     adviceAppliedRatePct,
     adviceAnsweredCount,
+  };
+}
+
+export interface DsaActivityDayPoint {
+  dateKey: string;
+  shortLabel: string;
+  count: number;
+  firstCount: number;
+  revisionCount: number;
+  minutes: number;
+}
+
+export interface DsaHistoryReport {
+  range: HistoryRange;
+  startDate: string;
+  endDate: string;
+  entriesNewestFirst: DsaProblemEntry[];
+  totalEntries: number;
+  uniqueProblems: number;
+  revisionsCount: number;
+  totalMinutes: number;
+  avgConfidence: number | null;
+  avgAiScore: number | null;
+  chart14Days: DsaActivityDayPoint[];
+}
+
+function entryMatchesSearchQuery(entry: DsaProblemEntry, queryLower: string): boolean {
+  if (!queryLower) return true;
+  const lcStr = entry.lcNumber !== undefined ? String(entry.lcNumber) : '';
+  const lcHash = lcStr ? `#${lcStr}` : '';
+  const haystack = [
+    lcStr,
+    lcHash,
+    entry.title,
+    entry.topics.join(' '),
+    entry.mistakeTags.join(' '),
+    entry.aiReport,
+    entry.improveNext,
+    entry.improveItems.map((i) => i.text).join(' '),
+    entry.notes ?? '',
+  ]
+    .join('\n')
+    .toLowerCase();
+  return haystack.includes(queryLower);
+}
+
+/**
+ * Builds the DSA history report for the History modal:
+ * range-filtered and search-filtered entries newest-first, summary metrics,
+ * and a 14-day activity chart anchored at `todayKey`.
+ */
+export function computeDsaHistoryReport(
+  store: DsaStore,
+  range: HistoryRange,
+  todayKey: string,
+  searchQuery = ''
+): DsaHistoryReport {
+  const validDates = Object.keys(store.entries)
+    .filter((k) => Boolean(parseDateKey(k)) && (store.entries[k]?.length ?? 0) > 0)
+    .sort((a, b) => a.localeCompare(b));
+
+  let startDate = todayKey;
+  if (range === '7d') startDate = shiftDateKey(todayKey, -6);
+  else if (range === '30d') startDate = shiftDateKey(todayKey, -29);
+  else if (range === '90d') startDate = shiftDateKey(todayKey, -89);
+  else startDate = validDates[0] ?? todayKey;
+
+  const endDate = todayKey;
+  const queryLower = searchQuery.trim().toLowerCase();
+
+  const filtered: DsaProblemEntry[] = [];
+  for (const dateKey of validDates) {
+    if (dateKey < startDate || dateKey > endDate) continue;
+    for (const entry of store.entries[dateKey] ?? []) {
+      if (entryMatchesSearchQuery(entry, queryLower)) {
+        filtered.push(entry);
+      }
+    }
+  }
+
+  filtered.sort((a, b) => -compareEntriesChronologicalAsc(a, b));
+
+  const uniqueKeys = new Set<string>();
+  let revisionsCount = 0;
+  let totalMinutes = 0;
+  let confSum = 0;
+  let confCount = 0;
+  let aiSum = 0;
+  let aiCount = 0;
+
+  for (const e of filtered) {
+    uniqueKeys.add(getDsaProblemKey(e));
+    if (e.attemptType === 'revision') revisionsCount += 1;
+    if (typeof e.minutes === 'number' && Number.isFinite(e.minutes) && e.minutes >= 0) {
+      totalMinutes += e.minutes;
+    }
+    if (typeof e.confidence === 'number' && Number.isFinite(e.confidence)) {
+      confSum += e.confidence;
+      confCount += 1;
+    }
+    if (typeof e.aiScore === 'number' && Number.isFinite(e.aiScore)) {
+      aiSum += e.aiScore;
+      aiCount += 1;
+    }
+  }
+
+  const chart14Days: DsaActivityDayPoint[] = [];
+  for (let offset = 13; offset >= 0; offset--) {
+    const dk = shiftDateKey(todayKey, -offset);
+    const list = store.entries[dk] ?? [];
+    let firstCount = 0;
+    let revisionCount = 0;
+    let minutes = 0;
+    for (const e of list) {
+      if (e.attemptType === 'revision') revisionCount += 1;
+      else firstCount += 1;
+      if (typeof e.minutes === 'number' && Number.isFinite(e.minutes) && e.minutes >= 0) {
+        minutes += e.minutes;
+      }
+    }
+    chart14Days.push({
+      dateKey: dk,
+      shortLabel: formatShortDate(dk),
+      count: list.length,
+      firstCount,
+      revisionCount,
+      minutes,
+    });
+  }
+
+  return {
+    range,
+    startDate,
+    endDate,
+    entriesNewestFirst: filtered,
+    totalEntries: filtered.length,
+    uniqueProblems: uniqueKeys.size,
+    revisionsCount,
+    totalMinutes,
+    avgConfidence: confCount > 0 ? Number((confSum / confCount).toFixed(1)) : null,
+    avgAiScore: aiCount > 0 ? Number((aiSum / aiCount).toFixed(1)) : null,
+    chart14Days,
   };
 }

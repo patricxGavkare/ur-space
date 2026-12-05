@@ -345,8 +345,65 @@ const x = "<script>";
     // (1 + 0.5 + 0) / 3 = 0.5 -> 50%
     assert.equal(stats.adviceAppliedRatePct, 50);
 
+    // 13. Phase 2 Item 5: History report (range filter, search across title/#num/topic/report, newest-first, 14d activity chart)
+    const historyStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        '2026-10-01': [
+          makeEntry({
+            id: 'h0',
+            date: '2026-10-01',
+            lcNumber: 42,
+            title: 'Trapping Rain Water',
+            topics: ['Two Pointers'],
+            confidence: 3,
+            minutes: 40,
+            aiScore: 7,
+          }),
+        ],
+        '2026-11-28': [
+          makeEntry({
+            id: 'h1',
+            date: '2026-11-28',
+            lcNumber: 121,
+            title: 'Best Time to Buy Stock',
+            topics: ['Greedy'],
+            confidence: 4,
+            minutes: 20,
+            aiScore: 8,
+          }),
+        ],
+        '2026-12-05': [
+          makeEntry({
+            id: 'h2',
+            date: '2026-12-05',
+            lcNumber: 200,
+            title: 'Number of Islands',
+            topics: ['Graph'],
+            attemptType: 'revision',
+            confidence: 5,
+            minutes: 25,
+            aiScore: 9,
+          }),
+        ],
+      },
+    };
+    const report30d = mod.computeDsaHistoryReport(historyStore, '30d', '2026-12-05', '');
+    assert.deepEqual(
+      report30d.entriesNewestFirst.map((e) => e.id),
+      ['h2', 'h1']
+    );
+    assert.equal(report30d.revisionsCount, 1);
+    assert.equal(report30d.totalMinutes, 45);
+    assert.equal(report30d.chart14Days.length, 14);
+    assert.equal(report30d.chart14Days[13].dateKey, '2026-12-05');
+    assert.equal(report30d.chart14Days[13].revisionCount, 1);
+
+    const searchByNumber = mod.computeDsaHistoryReport(historyStore, 'all', '2026-12-05', '#42');
+    assert.deepEqual(searchByNumber.entriesNewestFirst.map((e) => e.id), ['h0']);
+
     console.log(
-      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics, stats summary).'
+      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics, stats summary, history report).'
     );
   } finally {
     await server.close();

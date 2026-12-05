@@ -13,6 +13,7 @@ import {
   FileAudio,
   Flame,
   FolderSearch,
+  History,
   Pencil,
   Plus,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
 } from '../../services/dsaStorage';
 import { getElectronBridge } from '../../services/storage';
 import type { DsaNodeData, NodeCallbacks } from '../../types/canvas';
+import { DsaHistoryModal } from '../DsaHistoryModal';
 import {
   createEmptyDsaProblemEntry,
   DSA_PRESET_MISTAKE_TAGS,
@@ -158,6 +160,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [intervalsInput, setIntervalsInput] = useState('1, 3, 7, 21');
   const [settingsTopicInput, setSettingsTopicInput] = useState('');
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -649,8 +652,18 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
 
-        {/* Delete Card (Layout only) */}
-        <div className="nodrag flex items-center gap-2 shrink-0">
+        {/* History + Delete Card (Layout only) */}
+        <div className="nodrag flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            disabled={!dsaStore}
+            className="p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg transition disabled:opacity-40"
+            title="DSA history, search & 14-day chart"
+            aria-label="Open DSA history"
+          >
+            <History className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}
@@ -2110,6 +2123,18 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           selected ? '!opacity-100' : ''
         }`}
       />
+
+      {historyOpen && dsaStore && (
+        <DsaHistoryModal
+          store={dsaStore}
+          onClose={() => setHistoryOpen(false)}
+          onOpenDateInCard={(dateKey, entryId) => {
+            setSelectedDate(dateKey);
+            setSelectedEntryId(entryId ?? null);
+            setConfirmDeleteEntryId(null);
+          }}
+        />
+      )}
     </div>
   );
 };
