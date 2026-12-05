@@ -818,19 +818,45 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
             {/* Left Column (5 cols): Today's Journal Prompts */}
             <section className="col-span-5 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
-              <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
-                <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
-                  <BookOpen className="w-4 h-4 text-indigo-500" />
-                  Today&apos;s Journal
-                </h4>
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
-                  {
-                    journalStore.config.questions.filter(
-                      (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
-                    ).length
-                  }
-                  /{journalStore.config.questions.length} answered
-                </span>
+              <div className="pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-indigo-500" />
+                    Today&apos;s Journal
+                  </h4>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                    {
+                      configuredQuestions.filter(
+                        (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
+                      ).length
+                    }{' '}
+                    of {configuredQuestions.length} answered
+                  </span>
+                </div>
+                <div
+                  className="nodrag flex items-center gap-1.5"
+                  aria-label="Journal completion progress"
+                >
+                  {configuredQuestions.map((q, idx) => {
+                    const filled = (activeDraft.answers[q.id] ?? '').trim().length > 0;
+                    const isActive = q.id === activeQuestionId;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setExpandedQuestion(q.id)}
+                        title={`Question ${idx + 1}: ${q.title}`}
+                        className={`h-1.5 flex-1 rounded-full transition-all ${
+                          filled
+                            ? 'bg-emerald-500 dark:bg-emerald-400'
+                            : isActive
+                              ? 'bg-indigo-400/50 dark:bg-indigo-500/45'
+                              : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
