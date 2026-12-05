@@ -174,9 +174,11 @@ export interface SelectedFileInfo extends Record<string, unknown> {
 
 export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
+  openExternalUrl?: (url: string) => Promise<{ success: boolean; error?: string }>;
   showItemInFolder?: (filePath: string) => Promise<void>;
   selectFile?: () => Promise<SelectedFileInfo | null>;
   selectFiles?: () => Promise<SelectedFileInfo[]>;
+  selectAudioFile?: () => Promise<string | null>;
   getPathForFile?: (file: File) => string;
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;

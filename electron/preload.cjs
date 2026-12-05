@@ -2,9 +2,11 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {
   openPath: (filePath) => ipcRenderer.invoke('open-file-path', filePath),
+  openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
   showItemInFolder: (filePath) => ipcRenderer.invoke('show-item-in-folder', filePath),
   selectFile: () => ipcRenderer.invoke('select-file'),
   selectFiles: () => ipcRenderer.invoke('select-files'),
+  selectAudioFile: () => ipcRenderer.invoke('select-audio-file'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   storeLoad: () => ipcRenderer.invoke('store:load'),
   storeSave: (data, options) => ipcRenderer.invoke('store:save', data, options),

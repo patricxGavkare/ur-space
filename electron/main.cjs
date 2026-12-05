@@ -76,6 +76,23 @@ ipcMain.handle('open-file-path', async (_event, filePath) => {
   }
 });
 
+// 1b. Open external http/https URL safely
+ipcMain.handle('open-external-url', async (_event, rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return { success: false, error: 'No URL provided' };
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { success: false, error: 'Only http:// and https:// URLs are allowed.' };
+    }
+    await shell.openExternal(parsed.toString());
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Invalid URL format.' };
+  }
+});
+
 // 2. Reveal file in Windows Explorer
 ipcMain.handle('show-item-in-folder', async (_event, filePath) => {
   if (!filePath) return;
@@ -134,6 +151,23 @@ ipcMain.handle('select-files', async () => {
   }
 
   return result.filePaths.map(buildPickedFileEntry);
+});
+
+ipcMain.handle('select-audio-file', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select explanation audio recording',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'webm', 'opus'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+
+  return result.filePaths[0];
 });
 
 function isValidWorkspaceStoreObject(parsed) {

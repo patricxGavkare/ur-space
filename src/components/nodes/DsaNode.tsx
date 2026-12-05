@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
@@ -7,7 +7,10 @@ import {
   ChevronRight,
   Clock,
   Code2,
+  ExternalLink,
+  FileAudio,
   Flame,
+  FolderSearch,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -21,10 +24,18 @@ import {
   saveDsaStoreDetailedAsync,
   scheduleDsaSave,
 } from '../../services/dsaStorage';
+import { getElectronBridge } from '../../services/storage';
 import type { DsaNodeData, NodeCallbacks } from '../../types/canvas';
 import {
   createEmptyDsaProblemEntry,
+  DSA_PRESET_MISTAKE_TAGS,
+  DSA_PRESET_TOPICS,
+  type DsaAiTool,
+  type DsaAppliedPrevious,
+  type DsaConfidence,
+  type DsaDifficulty,
   type DsaProblemEntry,
+  type DsaResult,
   type DsaStore,
 } from '../../types/dsa';
 import {
@@ -32,6 +43,37 @@ import {
   getTodayDateKey,
   shiftDateKey,
 } from '../../utils/journalAnalytics';
+
+const DIFFICULTIES: DsaDifficulty[] = ['Easy', 'Medium', 'Hard'];
+
+const RESULT_OPTIONS: Array<{ value: DsaResult; label: string }> = [
+  { value: 'alone', label: 'Solved alone' },
+  { value: 'hint', label: 'Used hint' },
+  { value: 'solution', label: 'Saw solution' },
+  { value: 'failed', label: 'Failed' },
+];
+
+const AI_TOOL_OPTIONS: Array<{ value: DsaAiTool; label: string }> = [
+  { value: 'chatgpt', label: 'ChatGPT' },
+  { value: 'gemini', label: 'Gemini' },
+  { value: 'claude', label: 'Claude' },
+  { value: 'other', label: 'Other' },
+];
+
+const APPLIED_OPTIONS: Array<{ value: DsaAppliedPrevious; label: string }> = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'partly', label: 'Partly' },
+  { value: 'no', label: 'No' },
+];
+
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as DsaNodeData & NodeCallbacks;
@@ -47,6 +89,11 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>(
     'idle'
   );
+
+  const [customTopicInput, setCustomTopicInput] = useState('');
+  const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
+  const [missingAudioPath, setMissingAudioPath] = useState<string | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +148,24 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return dayEntries[0];
   }, [dayEntries, selectedEntryId]);
 
+  const activeAudioPath = selectedEntry?.audioFilePath?.trim() ?? '';
+  const audioMissing = Boolean(activeAudioPath) && missingAudioPath === activeAudioPath;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeAudioPath) return;
+    const bridge = getElectronBridge();
+    if (!bridge?.fileExists) return;
+    void bridge.fileExists(activeAudioPath).then((exists) => {
+      if (!cancelled) {
+        setMissingAudioPath(exists ? null : activeAudioPath);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAudioPath]);
+
   const commitStoreUpdate = (updater: (prev: DsaStore) => DsaStore) => {
     setDsaStore((prev) => {
       if (!prev) return prev;
@@ -117,6 +182,24 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     });
   };
 
+  const updateSelectedEntry = (patch: Partial<DsaProblemEntry>) => {
+    if (!selectedEntry) return;
+    const targetId = selectedEntry.id;
+    const now = new Date().toISOString();
+    commitStoreUpdate((prev) => {
+      const list = prev.entries[selectedDate] ?? [];
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [selectedDate]: list.map((item) =>
+            item.id === targetId ? { ...item, ...patch, updatedAt: now } : item
+          ),
+        },
+      };
+    });
+  };
+
   const handleAddProblem = () => {
     if (!dsaStore) return;
     const newEntry = createEmptyDsaProblemEntry(selectedDate);
@@ -128,8 +211,130 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       },
     }));
     setSelectedEntryId(newEntry.id);
+    setConfirmDeleteEntryId(null);
     nodeData.onActivity?.(`Added DSA problem on ${selectedDate}`, id);
   };
+
+  const handleReviseAgain = () => {
+    if (!dsaStore || !selectedEntry) return;
+    const revEntry = createEmptyDsaProblemEntry(selectedDate, {
+      lcNumber: selectedEntry.lcNumber,
+      title: selectedEntry.title,
+      url: selectedEntry.url,
+      difficulty: selectedEntry.difficulty,
+      topics: [...selectedEntry.topics],
+      attemptType: 'revision',
+    });
+    commitStoreUpdate((prev) => ({
+      ...prev,
+      entries: {
+        ...prev.entries,
+        [selectedDate]: [...(prev.entries[selectedDate] ?? []), revEntry],
+      },
+    }));
+    setSelectedEntryId(revEntry.id);
+    setConfirmDeleteEntryId(null);
+    nodeData.onToast?.('Created revision entry for this problem.');
+    nodeData.onActivity?.(`Added DSA revision on ${selectedDate}`, id);
+  };
+
+  const handleConfirmDeleteEntry = (entryId: string) => {
+    commitStoreUpdate((prev) => {
+      const remaining = (prev.entries[selectedDate] ?? []).filter((e) => e.id !== entryId);
+      const nextEntries = { ...prev.entries };
+      if (remaining.length > 0) {
+        nextEntries[selectedDate] = remaining;
+      } else {
+        delete nextEntries[selectedDate];
+      }
+      return { ...prev, entries: nextEntries };
+    });
+    setConfirmDeleteEntryId(null);
+    setSelectedEntryId(null);
+    nodeData.onToast?.('Deleted DSA problem entry.');
+  };
+
+  const handleAddCustomTopic = () => {
+    const trimmed = customTopicInput.trim();
+    if (!trimmed || !selectedEntry || !dsaStore) return;
+    const allKnown = [...DSA_PRESET_TOPICS, ...dsaStore.config.customTopics];
+    const existingCanonical = allKnown.find((t) => t.toLowerCase() === trimmed.toLowerCase());
+    const topicName = existingCanonical || trimmed;
+
+    const nextTopics = selectedEntry.topics.includes(topicName)
+      ? selectedEntry.topics
+      : [...selectedEntry.topics, topicName];
+    const nextCustomTopics = existingCanonical
+      ? dsaStore.config.customTopics
+      : [...dsaStore.config.customTopics, topicName];
+
+    const targetId = selectedEntry.id;
+    const now = new Date().toISOString();
+    commitStoreUpdate((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        customTopics: nextCustomTopics,
+      },
+      entries: {
+        ...prev.entries,
+        [selectedDate]: (prev.entries[selectedDate] ?? []).map((item) =>
+          item.id === targetId ? { ...item, topics: nextTopics, updatedAt: now } : item
+        ),
+      },
+    }));
+    setCustomTopicInput('');
+  };
+
+  const handleOpenExternalUrl = async () => {
+    const raw = selectedEntry?.url?.trim() ?? '';
+    if (!raw || !isValidHttpUrl(raw)) {
+      nodeData.onToast?.('Enter a valid http:// or https:// URL first.');
+      return;
+    }
+    const bridge = getElectronBridge();
+    if (bridge?.openExternalUrl) {
+      const res = await bridge.openExternalUrl(raw);
+      if (!res.success) {
+        nodeData.onToast?.(res.error || 'Could not open URL.');
+      }
+      return;
+    }
+    window.open(raw, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleBrowseAudio = async () => {
+    const bridge = getElectronBridge();
+    if (bridge?.selectAudioFile) {
+      const picked = await bridge.selectAudioFile();
+      if (picked) {
+        updateSelectedEntry({ audioFilePath: picked });
+      }
+      return;
+    }
+    audioInputRef.current?.click();
+  };
+
+  const handleOpenAudio = async () => {
+    const pathStr = selectedEntry?.audioFilePath?.trim() ?? '';
+    if (!pathStr) return;
+    const bridge = getElectronBridge();
+    if (!bridge?.openPath) {
+      nodeData.onToast?.('Opening local audio files is available in the Desktop app.');
+      return;
+    }
+    const res = await bridge.openPath(pathStr);
+    if (!res.success) {
+      setMissingAudioPath(pathStr);
+      nodeData.onToast?.(res.error || 'Could not open audio file.');
+    }
+  };
+
+  const allTopicOptions = useMemo(() => {
+    const custom = dsaStore?.config.customTopics ?? [];
+    const merged = [...DSA_PRESET_TOPICS, ...custom];
+    return Array.from(new Set(merged));
+  }, [dsaStore]);
 
   const totalSavedProblems = useMemo(() => {
     if (!dsaStore) return 0;
@@ -141,7 +346,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     const totalMinutes = dayEntries.reduce((sum, e) => sum + (e.minutes ?? 0), 0);
     const confValues = dayEntries
       .map((e) => e.confidence)
-      .filter((c): c is NonNullable<DsaProblemEntry['confidence']> => c !== undefined);
+      .filter((c): c is DsaConfidence => c !== undefined);
     const avgConfidence =
       confValues.length > 0
         ? (confValues.reduce((s, c) => s + c, 0) / confValues.length).toFixed(1)
@@ -155,6 +360,26 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     const prefix = entry.lcNumber !== undefined ? `#${entry.lcNumber} ` : '';
     const name = entry.title.trim() || 'Untitled problem';
     return `${prefix}${name}`;
+  };
+
+  const toggleTopic = (topic: string) => {
+    if (!selectedEntry) return;
+    const has = selectedEntry.topics.includes(topic);
+    updateSelectedEntry({
+      topics: has
+        ? selectedEntry.topics.filter((t) => t !== topic)
+        : [...selectedEntry.topics, topic],
+    });
+  };
+
+  const toggleMistakeTag = (tag: string) => {
+    if (!selectedEntry) return;
+    const has = selectedEntry.mistakeTags.includes(tag);
+    updateSelectedEntry({
+      mistakeTags: has
+        ? selectedEntry.mistakeTags.filter((t) => t !== tag)
+        : [...selectedEntry.mistakeTags, tag],
+    });
   };
 
   return (
@@ -213,6 +438,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             onClick={() => {
               setSelectedDate(shiftDateKey(selectedDate, -1));
               setSelectedEntryId(null);
+              setConfirmDeleteEntryId(null);
             }}
             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
             title="Previous day"
@@ -233,6 +459,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             onClick={() => {
               setSelectedDate(shiftDateKey(selectedDate, 1));
               setSelectedEntryId(null);
+              setConfirmDeleteEntryId(null);
             }}
             className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
             title="Next day"
@@ -248,6 +475,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             onClick={() => {
               setSelectedDate(todayKey);
               setSelectedEntryId(null);
+              setConfirmDeleteEntryId(null);
             }}
             disabled={isToday}
             className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
@@ -389,7 +617,10 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <button
                       key={entry.id}
                       type="button"
-                      onClick={() => setSelectedEntryId(entry.id)}
+                      onClick={() => {
+                        setSelectedEntryId(entry.id);
+                        setConfirmDeleteEntryId(null);
+                      }}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition max-w-[200px] truncate ${
                         isActive
                           ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
@@ -434,14 +665,506 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3.5">
+                    {/* Entry Action Bar: Revise again & Delete (with confirm) */}
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
                         {chipLabel(selectedEntry)}
                       </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {selectedEntry.attemptType === 'revision' ? 'Revision' : 'First solve'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleReviseAgain}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-semibold transition"
+                          title="Create a new revision entry for this problem today"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Revise again
+                        </button>
+                        {confirmDeleteEntryId === selectedEntry.id ? (
+                          <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 rounded-lg px-2 py-0.5">
+                            <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-200">
+                              Delete entry?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmDeleteEntry(selectedEntry.id)}
+                              className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-semibold transition"
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEntryId(null)}
+                              className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEntryId(selectedEntry.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11px] font-semibold transition"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 1. LeetCode number + title + optional URL with Open */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-12 gap-2">
+                        <label className="col-span-3 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          LC #
+                          <input
+                            type="number"
+                            min={1}
+                            value={selectedEntry.lcNumber ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const num = raw === '' ? undefined : Math.max(1, Math.round(Number(raw)));
+                              updateSelectedEntry({
+                                lcNumber: Number.isFinite(num) ? num : undefined,
+                              });
+                            }}
+                            placeholder="1"
+                            className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
+                          />
+                        </label>
+                        <label className="col-span-9 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          Problem Title
+                          <input
+                            type="text"
+                            value={selectedEntry.title}
+                            onChange={(e) => updateSelectedEntry({ title: e.target.value })}
+                            placeholder="Two Sum"
+                            className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex items-end gap-2">
+                        <label className="flex-1 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          Problem URL (optional)
+                          <input
+                            type="url"
+                            value={selectedEntry.url ?? ''}
+                            onChange={(e) => updateSelectedEntry({ url: e.target.value })}
+                            placeholder="https://leetcode.com/problems/two-sum/"
+                            className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenExternalUrl()}
+                          disabled={!selectedEntry.url || !isValidHttpUrl(selectedEntry.url)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
+                          title="Open problem URL in browser (http/https only)"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Open
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2. Difficulty chips */}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Difficulty
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DIFFICULTIES.map((diff) => {
+                          const active = selectedEntry.difficulty === diff;
+                          const colorCls =
+                            diff === 'Easy'
+                              ? active
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                              : diff === 'Medium'
+                                ? active
+                                  ? 'bg-amber-600 border-amber-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 text-amber-700 dark:text-amber-300 bg-amber-500/10'
+                                : active
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-300 bg-rose-500/10';
+                          return (
+                            <button
+                              key={diff}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  difficulty: active ? undefined : diff,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${colorCls}`}
+                            >
+                              {diff}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 3. Topic chips (multi-select + custom topic) */}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Topics
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {allTopicOptions.map((topic) => {
+                          const active = selectedEntry.topics.includes(topic);
+                          return (
+                            <button
+                              key={topic}
+                              type="button"
+                              onClick={() => toggleTopic(topic)}
+                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium transition ${
+                                active
+                                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                              }`}
+                            >
+                              {topic}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={customTopicInput}
+                          onChange={(e) => setCustomTopicInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomTopic();
+                            }
+                          }}
+                          placeholder="Add custom topic (e.g. Trie, Union Find)..."
+                          className="nodrag flex-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-[11px] outline-none focus:border-indigo-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomTopic}
+                          disabled={!customTopicInput.trim()}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4. Attempt type toggle + 5. Result chips */}
+                    <div className="grid grid-cols-12 gap-3">
+                      <div className="col-span-5">
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                          Attempt Type
+                        </p>
+                        <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-950/60">
+                          {[
+                            { value: 'first' as const, label: 'First solve' },
+                            { value: 'revision' as const, label: 'Revision' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => updateSelectedEntry({ attemptType: opt.value })}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                                selectedEntry.attemptType === opt.value
+                                  ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-xs'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="col-span-7">
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                          Result
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {RESULT_OPTIONS.map((opt) => {
+                            const active = selectedEntry.result === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedEntry({
+                                    result: active ? undefined : opt.value,
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                                  active
+                                    ? 'bg-amber-600 border-amber-600 text-white'
+                                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 6. Minutes + 7. Confidence 1-5 */}
+                    <div className="grid grid-cols-12 gap-3 items-end">
+                      <label className="col-span-4 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Minutes
+                        <input
+                          type="number"
+                          min={0}
+                          value={selectedEntry.minutes ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const num = raw === '' ? undefined : Math.max(0, Math.round(Number(raw)));
+                            updateSelectedEntry({
+                              minutes: Number.isFinite(num) ? num : undefined,
+                            });
+                          }}
+                          placeholder="25"
+                          className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
+                        />
+                      </label>
+                      <div className="col-span-8">
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                          Confidence (1–5)
+                        </p>
+                        <div className="flex gap-1.5">
+                          {([1, 2, 3, 4, 5] as DsaConfidence[]).map((level) => {
+                            const active = selectedEntry.confidence === level;
+                            return (
+                              <button
+                                key={level}
+                                type="button"
+                                onClick={() =>
+                                  updateSelectedEntry({
+                                    confidence: active ? undefined : level,
+                                  })
+                                }
+                                className={`w-8 h-8 rounded-lg border text-xs font-bold transition ${
+                                  active
+                                    ? 'bg-amber-600 border-amber-600 text-white'
+                                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                                }`}
+                              >
+                                {level}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 8. Claimed Time / Space Complexity */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Claimed Time Complexity
+                        <input
+                          type="text"
+                          value={selectedEntry.claimedTime ?? ''}
+                          onChange={(e) => updateSelectedEntry({ claimedTime: e.target.value })}
+                          placeholder="O(n)"
+                          className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Claimed Space Complexity
+                        <input
+                          type="text"
+                          value={selectedEntry.claimedSpace ?? ''}
+                          onChange={(e) => updateSelectedEntry({ claimedSpace: e.target.value })}
+                          placeholder="O(n)"
+                          className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                        />
+                      </label>
+                    </div>
+
+                    {/* 9. Mistake tag chips */}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Mistake Tags
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DSA_PRESET_MISTAKE_TAGS.map((tag) => {
+                          const active = selectedEntry.mistakeTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleMistakeTag(tag)}
+                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium transition ${
+                                active
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-rose-400'
+                              }`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 10. Audio file path with Browse + Open + missing badge */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                          <FileAudio className="w-3.5 h-3.5 text-amber-500" />
+                          Audio Recording Path
+                        </span>
+                        {activeAudioPath && audioMissing && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold uppercase tracking-wide">
+                            missing
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={selectedEntry.audioFilePath ?? ''}
+                          onChange={(e) => updateSelectedEntry({ audioFilePath: e.target.value })}
+                          placeholder="C:\Recordings\two-sum.m4a"
+                          className="nodrag flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleBrowseAudio()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold transition shrink-0"
+                        >
+                          <FolderSearch className="w-3.5 h-3.5" />
+                          Browse
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenAudio()}
+                          disabled={!activeAudioPath}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Open
+                        </button>
+                        <input
+                          ref={audioInputRef}
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              const bridgedPath = getElectronBridge()?.getPathForFile?.(f);
+                              updateSelectedEntry({ audioFilePath: bridgedPath || f.name });
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* 11. AI tool chips */}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        AI Tool Used
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {AI_TOOL_OPTIONS.map((tool) => {
+                          const active = selectedEntry.aiTool === tool.value;
+                          return (
+                            <button
+                              key={tool.value}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  aiTool: active ? undefined : tool.value,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                                active
+                                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                              }`}
+                            >
+                              {tool.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 12. Big "AI analysis report" textarea */}
+                    <div>
+                      <label
+                        htmlFor={`dsa-report-${id}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                      >
+                        AI analysis report
+                      </label>
+                      <textarea
+                        id={`dsa-report-${id}`}
+                        rows={7}
+                        value={selectedEntry.aiReport}
+                        onChange={(e) => updateSelectedEntry({ aiReport: e.target.value })}
+                        placeholder="Paste the AI interview critique here..."
+                        className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    {/* 13. Big "What to improve next" textarea */}
+                    <div>
+                      <label
+                        htmlFor={`dsa-improve-${id}`}
+                        className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                      >
+                        What to improve next
+                      </label>
+                      <textarea
+                        id={`dsa-improve-${id}`}
+                        rows={4}
+                        value={selectedEntry.improveNext}
+                        onChange={(e) => updateSelectedEntry({ improveNext: e.target.value })}
+                        placeholder="Key action items to apply before your next solve or revision..."
+                        className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    {/* 14. "Applied last time's advice?" Yes/Partly/No */}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Applied last time&apos;s advice?
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {APPLIED_OPTIONS.map((opt) => {
+                          const active = selectedEntry.appliedPrevious === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  appliedPrevious: active ? undefined : opt.value,
+                                })
+                              }
+                              className={`px-3 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                                active
+                                  ? opt.value === 'yes'
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : opt.value === 'partly'
+                                      ? 'bg-amber-600 border-amber-600 text-white'
+                                      : 'bg-rose-600 border-rose-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}
