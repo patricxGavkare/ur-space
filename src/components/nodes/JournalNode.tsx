@@ -14,6 +14,7 @@ import {
   Flame,
   History,
   Lock,
+  Maximize2,
   Plus,
   RefreshCw,
   Save,
@@ -178,8 +179,10 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
   const [expandedQuestionByDate, setExpandedQuestionByDate] = useState<Record<string, string>>({});
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const focusTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const autoDetectTimerRef = useRef<number | null>(null);
   const onToastRef = useRef(nodeData.onToast);
 
@@ -200,18 +203,26 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!habitToDelete && !isSubmitConfirmOpen) return;
+    if (!habitToDelete && !isSubmitConfirmOpen && !isFocusModeOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setHabitToDelete(null);
-        setIsSubmitConfirmOpen(false);
+        if (habitToDelete || isSubmitConfirmOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setHabitToDelete(null);
+          setIsSubmitConfirmOpen(false);
+          return;
+        }
+        if (isFocusModeOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsFocusModeOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [habitToDelete, isSubmitConfirmOpen]);
+  }, [habitToDelete, isSubmitConfirmOpen, isFocusModeOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -424,7 +435,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleQuestionTextareaKeyDown = (
     e: React.KeyboardEvent<HTMLTextAreaElement>,
     questionIndex: number,
-    refMap: Record<string, HTMLTextAreaElement | null>
+    refMap: Record<string, HTMLTextAreaElement | null>,
+    blurOnEscape = true
   ) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -436,6 +448,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
 
     if (e.key === 'Escape') {
+      if (!blurOnEscape) return;
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.blur();
@@ -931,14 +944,25 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <BookOpen className="w-4 h-4 text-indigo-500" />
                     Today&apos;s Journal
                   </h4>
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
-                    {
-                      configuredQuestions.filter(
-                        (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
-                      ).length
-                    }{' '}
-                    of {configuredQuestions.length} answered
-                  </span>
+                  <div className="nodrag flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                      {
+                        configuredQuestions.filter(
+                          (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
+                        ).length
+                      }{' '}
+                      of {configuredQuestions.length} answered
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsFocusModeOpen(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-[11px] font-semibold text-slate-600 dark:text-slate-200 transition"
+                      title="Open large full-screen Focus Mode"
+                    >
+                      <Maximize2 className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
+                      Focus
+                    </button>
+                  </div>
                 </div>
                 <div
                   className="nodrag flex items-center gap-1.5"
@@ -1752,6 +1776,249 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>,
           document.body
         )}
+      {isFocusModeOpen &&
+        journalStore &&
+        (() => {
+          const activeIndex = Math.max(
+            0,
+            configuredQuestions.findIndex((q) => q.id === activeQuestionId)
+          );
+          const focusQ = configuredQuestions[activeIndex];
+          if (!focusQ) return null;
+
+          const focusVal = activeDraft.answers[focusQ.id] ?? '';
+          const focusAnswered = focusVal.trim().length > 0;
+          const focusCount = focusVal.length;
+          const focusCounterColor = getCharCounterClass(focusCount, focusQ.maxChars);
+          const answeredCount = configuredQuestions.filter(
+            (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
+          ).length;
+
+          const goFocusQuestion = (nextIdx: number) => {
+            if (nextIdx < 0 || nextIdx >= configuredQuestions.length) return;
+            const targetQ = configuredQuestions[nextIdx];
+            setExpandedQuestion(targetQ.id);
+            window.requestAnimationFrame(() => {
+              const el = focusTextareaRefs.current[targetQ.id];
+              if (el) {
+                el.focus();
+                const len = el.value.length;
+                el.setSelectionRange(len, len);
+              }
+            });
+          };
+
+          return createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Journal Focus Mode"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setIsFocusModeOpen(false);
+                }
+              }}
+              className="fixed inset-0 z-[105] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-[760px] rounded-2xl bg-white dark:bg-slate-900/95 border border-indigo-400/70 dark:border-indigo-400/60 ring-1 ring-indigo-500/30 shadow-[0_0_40px_-8px_rgba(99,102,241,0.45)] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100"
+              >
+                {/* Focus Header */}
+                <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold tracking-[-0.02em] text-sm">
+                            Focus Mode · {formatReadableDate(selectedDate)}
+                          </h3>
+                          {isLocked ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                              <Lock className="w-3 h-3" />
+                              Locked
+                            </span>
+                          ) : (
+                            hasUnsavedChanges && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                Unsaved
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                          {answeredCount} of {configuredQuestions.length} answered
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setIsSubmitConfirmOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          Save Today&apos;s Journal
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsFocusModeOpen(false)}
+                        className="p-1.5 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
+                        title="Exit Focus Mode (Esc)"
+                        aria-label="Close Focus Mode"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 5-segment Progress Bar */}
+                  <div className="flex items-center gap-2" aria-label="Focus completion progress">
+                    {configuredQuestions.map((q, idx) => {
+                      const filled = (activeDraft.answers[q.id] ?? '').trim().length > 0;
+                      const isActive = q.id === focusQ.id;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => goFocusQuestion(idx)}
+                          title={`Question ${idx + 1}: ${q.title}`}
+                          className={`h-2 flex-1 rounded-full transition-all ${
+                            filled
+                              ? 'bg-emerald-500 dark:bg-emerald-400'
+                              : isActive
+                                ? 'bg-indigo-400/70 dark:bg-indigo-400/60'
+                                : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Focus Body */}
+                <div className="p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span
+                        className={`w-6 h-6 mt-0.5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
+                          focusAnswered
+                            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                            : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                        }`}
+                      >
+                        {focusAnswered ? <Check className="w-3.5 h-3.5" /> : activeIndex + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <label
+                          htmlFor={`journal-focus-${id}-${focusQ.id}`}
+                          className="block text-base font-semibold text-slate-900 dark:text-slate-100"
+                        >
+                          {focusQ.title}
+                        </label>
+                        <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
+                          {getJournalQuestionHint(focusQ.id, activeIndex, focusQ.maxChars)}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold font-mono shrink-0 ${focusCounterColor}`}
+                    >
+                      {focusCount}/{focusQ.maxChars}
+                    </span>
+                  </div>
+
+                  <textarea
+                    ref={(el) => {
+                      focusTextareaRefs.current[focusQ.id] = el;
+                    }}
+                    id={`journal-focus-${id}-${focusQ.id}`}
+                    maxLength={focusQ.maxChars}
+                    readOnly={isLocked}
+                    value={focusVal}
+                    onChange={(e) => handleAnswerChange(focusQ.id, e.target.value, focusQ.maxChars)}
+                    onKeyDown={(e) =>
+                      handleQuestionTextareaKeyDown(e, activeIndex, focusTextareaRefs.current, false)
+                    }
+                    placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
+                    style={{ fontSize: '16px', lineHeight: 1.6 }}
+                    className={`w-full min-h-[280px] max-h-[50vh] resize-y bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-4 py-3 text-[16px] leading-[1.6] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400/70 outline-none transition ${
+                      isLocked
+                        ? 'opacity-85 cursor-default'
+                        : 'focus:border-indigo-400 dark:focus:border-indigo-400'
+                    }`}
+                  />
+
+                  {(focusQ.id === 'q-wasted' || activeIndex === 1) && !isLocked && (
+                    <div className="flex items-center flex-wrap gap-2">
+                      {WASTE_TIME_QUICK_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            handleAppendQuickChip(
+                              focusQ.id,
+                              chip,
+                              focusQ.maxChars,
+                              focusTextareaRefs.current
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-xs font-medium text-slate-600 dark:text-slate-200 transition"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleFocusOwnChip(focusQ.id, focusTextareaRefs.current)
+                        }
+                        className="px-2.5 py-1 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-xs font-semibold text-indigo-600 dark:text-indigo-300 transition"
+                      >
+                        + Own
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Focus Footer Controls */}
+                <div className="px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => goFocusQuestion(activeIndex - 1)}
+                    disabled={activeIndex <= 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Previous
+                  </button>
+
+                  <span className="text-[11px] text-slate-400 dark:text-slate-400 hidden sm:inline">
+                    Question {activeIndex + 1} of {configuredQuestions.length} · Tab next · Shift+Tab back · Ctrl+Enter save · Esc close
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => goFocusQuestion(activeIndex + 1)}
+                    disabled={activeIndex >= configuredQuestions.length - 1}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };
