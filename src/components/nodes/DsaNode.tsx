@@ -51,6 +51,7 @@ import {
 } from '../../utils/journalAnalytics';
 import {
   computeDsaStreakAndGoal,
+  computeDsaWeakTopics,
   computeDueForRevision,
   findCarryOverImproveContext,
   parseDsaAiReport,
@@ -443,6 +444,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const dueItems = dsaStore ? computeDueForRevision(dsaStore, todayKey) : [];
   const streakGoal = dsaStore ? computeDsaStreakAndGoal(dsaStore, todayKey) : null;
+  const weakTopics = dsaStore ? computeDsaWeakTopics(dsaStore) : null;
 
   const toggleSettingsPopover = () => {
     if (!dsaStore) return;
@@ -1692,19 +1694,80 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 )}
               </section>
 
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+              {/* Weak topics */}
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
                     <Target className="w-3.5 h-3.5 text-rose-500" />
                     Weak topics
                   </h4>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-                    Phase 2
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                    Min 2 entries
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Topic accuracy, mistake frequency, and drill focus coming in Phase 2.
-                </p>
+
+                {weakTopics && weakTopics.weakestTop5.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Log at least 2 entries in a topic to surface weak areas.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {weakTopics?.weakestTop5.map((t) => (
+                      <div key={t.topic} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {t.topic}
+                            </span>
+                            <span className="px-1.5 py-0.2 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[9px] font-semibold uppercase tracking-wide shrink-0">
+                              practise
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                            {t.count}x · {t.avgConfidence !== null ? `${t.avgConfidence.toFixed(1)}/5` : 'No conf'} · {t.failSolutionRatePct}% fail/sol
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              t.weaknessScore >= 60
+                                ? 'bg-rose-500'
+                                : t.weaknessScore >= 35
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${Math.max(8, t.weaknessScore)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {weakTopics && (
+                  <div className="pt-1 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="font-medium">Never practised (presets)</span>
+                      <span>{weakTopics.neverPractisedPreset.length}</span>
+                    </div>
+                    {weakTopics.neverPractisedPreset.length === 0 ? (
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                        Every preset topic attempted!
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto pr-0.5">
+                        {weakTopics.neverPractisedPreset.map((topic) => (
+                          <span
+                            key={topic}
+                            className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[10px] text-slate-500 dark:text-slate-400"
+                          >
+                            {topic}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </section>
 
               {/* Streak & goal */}

@@ -278,8 +278,40 @@ const x = "<script>";
     assert.equal(mod.parseReviewIntervalsInput('0, 3'), null);
     assert.equal(mod.parseReviewIntervalsInput('abc'), null);
 
+    // 11. Phase 2 Item 3: Weak topics (min 2 entries, fail/solution rate, avgConfidence, never practised presets)
+    const topicStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        '2026-12-01': [
+          makeEntry({ id: 't1', topics: ['DP'], confidence: 2, result: 'failed' }),
+          makeEntry({ id: 't2', topics: ['DP'], confidence: 1, result: 'solution' }),
+          makeEntry({ id: 't3', topics: ['Graph'], confidence: 2, result: 'hint' }),
+          makeEntry({ id: 't4', topics: ['Graph'], confidence: 3, result: 'solution' }),
+        ],
+        '2026-12-02': [
+          makeEntry({ id: 't5', topics: ['Array'], confidence: 5, result: 'alone' }),
+          makeEntry({ id: 't6', topics: ['Array'], confidence: 4, result: 'alone' }),
+          // Only 1 entry for Tree -> should appear in allTopics, NOT in weakestTop5
+          makeEntry({ id: 't7', topics: ['Tree'], confidence: 1, result: 'failed' }),
+        ],
+      },
+    };
+    const topicReport = mod.computeDsaWeakTopics(topicStore);
+    assert.deepEqual(
+      topicReport.weakestTop5.map((t) => [t.topic, t.count, t.failSolutionRatePct]),
+      [
+        ['DP', 2, 100],
+        ['Graph', 2, 50],
+        ['Array', 2, 0],
+      ]
+    );
+    assert.equal(topicReport.weakestTop5[0].avgConfidence, 1.5);
+    assert.ok(!topicReport.neverPractisedPreset.includes('DP'));
+    assert.ok(!topicReport.neverPractisedPreset.includes('Tree'));
+    assert.ok(topicReport.neverPractisedPreset.includes('Sliding Window'));
+
     console.log(
-      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal).'
+      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics).'
     );
   } finally {
     await server.close();

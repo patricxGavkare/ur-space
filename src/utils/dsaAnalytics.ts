@@ -1,6 +1,7 @@
 import {
   createDsaEntryId,
   DEFAULT_DSA_CONFIG,
+  DSA_PRESET_TOPICS,
   type DsaConfidence,
   type DsaImproveItem,
   type DsaProblemEntry,
@@ -621,4 +622,139 @@ export function parseReviewIntervalsInput(raw: string): number[] | null {
     parsed.push(val);
   }
   return parsed;
+}
+
+export interface DsaTopicStat {
+  topic: string;
+  count: number;
+  avgConfidence: number | null;
+  ratedConfidenceCount: number;
+  failSolutionCount: number;
+  resultCount: number;
+  failSolutionRatePct: number;
+  weaknessScore: number;
+}
+
+export interface DsaWeakTopicsReport {
+  allTopics: DsaTopicStat[];
+  weakestTop5: DsaTopicStat[];
+  neverPractisedPreset: string[];
+}
+
+/**
+ * Aggregates topic performance across all logged entries:
+ * - entries count, average confidence, failed/solution rate
+ * - 5 weakest topics (min 2 entries) ranked by weaknessScore
+ * - preset topics with 0 logged entries
+ */
+export function computeDsaWeakTopics(store: DsaStore): DsaWeakTopicsReport {
+  const accumulators = new Map<
+    string,
+    {
+      topic: string;
+      count: number;
+      confSum: number;
+      ratedConfidenceCount: number;
+      failSolutionCount: number;
+      resultCount: number;
+    }
+  >();
+
+  const canonicalByLower = new Map<string, string>();
+  for (const preset of DSA_PRESET_TOPICS) {
+    canonicalByLower.set(preset.toLowerCase(), preset);
+  }
+  for (const custom of store.config.customTopics) {
+    const trimmed = custom.trim();
+    if (trimmed && !canonicalByLower.has(trimmed.toLowerCase())) {
+      canonicalByLower.set(trimmed.toLowerCase(), trimmed);
+    }
+  }
+
+  for (const list of Object.values(store.entries)) {
+    for (const entry of list) {
+      const seenInEntry = new Set<string>();
+      for (const rawTopic of entry.topics) {
+        const trimmed = rawTopic.trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        if (seenInEntry.has(lower)) continue;
+        seenInEntry.add(lower);
+
+        const canonicalName = canonicalByLower.get(lower) ?? trimmed;
+        let bucket = accumulators.get(lower);
+        if (!bucket) {
+          bucket = {
+            topic: canonicalName,
+            count: 0,
+            confSum: 0,
+            ratedConfidenceCount: 0,
+            failSolutionCount: 0,
+            resultCount: 0,
+          };
+          accumulators.set(lower, bucket);
+        }
+
+        bucket.count += 1;
+        if (entry.confidence !== undefined && Number.isFinite(entry.confidence)) {
+          bucket.confSum += entry.confidence;
+          bucket.ratedConfidenceCount += 1;
+        }
+        if (entry.result !== undefined) {
+          bucket.resultCount += 1;
+          if (entry.result === 'failed' || entry.result === 'solution') {
+            bucket.failSolutionCount += 1;
+          }
+        }
+      }
+    }
+  }
+
+  const allTopics: DsaTopicStat[] = Array.from(accumulators.values()).map((b) => {
+    const avgConfidence =
+      b.ratedConfidenceCount > 0
+        ? Number((b.confSum / b.ratedConfidenceCount).toFixed(2))
+        : null;
+    const failSolutionRatePct =
+      b.resultCount > 0 ? Math.round((b.failSolutionCount / b.resultCount) * 100) : 0;
+    const confWeakness = avgConfidence !== null ? ((5 - avgConfidence) / 4) * 100 : 50;
+    const weaknessScore = Math.max(
+      0,
+      Math.min(100, Math.round(0.55 * failSolutionRatePct + 0.45 * confWeakness))
+    );
+
+    return {
+      topic: b.topic,
+      count: b.count,
+      avgConfidence,
+      ratedConfidenceCount: b.ratedConfidenceCount,
+      failSolutionCount: b.failSolutionCount,
+      resultCount: b.resultCount,
+      failSolutionRatePct,
+      weaknessScore,
+    };
+  });
+
+  allTopics.sort((a, b) => {
+    if (b.weaknessScore !== a.weaknessScore) return b.weaknessScore - a.weaknessScore;
+    if (b.failSolutionRatePct !== a.failSolutionRatePct) {
+      return b.failSolutionRatePct - a.failSolutionRatePct;
+    }
+    const aConf = a.avgConfidence ?? 5;
+    const bConf = b.avgConfidence ?? 5;
+    if (aConf !== bConf) return aConf - bConf;
+    if (b.count !== a.count) return b.count - a.count;
+    return a.topic.localeCompare(b.topic);
+  });
+
+  const weakestTop5 = allTopics.filter((t) => t.count >= 2).slice(0, 5);
+  const neverPractisedPreset = DSA_PRESET_TOPICS.filter(
+    (preset) => !accumulators.has(preset.toLowerCase())
+  );
+
+  return {
+    allTopics,
+    weakestTop5,
+    neverPractisedPreset,
+  };
 }
