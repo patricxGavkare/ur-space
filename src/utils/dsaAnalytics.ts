@@ -474,12 +474,16 @@ export function computeDueForRevision(store: DsaStore, todayKey: string): DsaDue
     const displayEntry =
       [...entries].reverse().find((e) => e.title.trim().length > 0) ?? latest;
 
-    dueItems.push({
+    const resolvedLcNumber = latest.lcNumber ?? displayEntry.lcNumber;
+    const resolvedUrl = latest.url || displayEntry.url;
+    const resolvedDifficulty = latest.difficulty ?? displayEntry.difficulty;
+
+    const item: DsaDueProblemItem = {
       problemKey,
-      lcNumber: latest.lcNumber ?? displayEntry.lcNumber,
+      ...(resolvedLcNumber !== undefined ? { lcNumber: resolvedLcNumber } : {}),
       title: displayEntry.title.trim() || 'Untitled problem',
-      url: latest.url || displayEntry.url,
-      difficulty: latest.difficulty ?? displayEntry.difficulty,
+      ...(resolvedUrl ? { url: resolvedUrl } : {}),
+      ...(resolvedDifficulty !== undefined ? { difficulty: resolvedDifficulty } : {}),
       topics: latest.topics.length > 0 ? [...latest.topics] : [...displayEntry.topics],
       latestDate: latest.date,
       nextDue,
@@ -487,7 +491,9 @@ export function computeDueForRevision(store: DsaStore, todayKey: string): DsaDue
       isOverdue: nextDue < todayKey,
       stage,
       lastConfidence: latest.confidence ?? null,
-    });
+    };
+
+    dueItems.push(item);
   }
 
   dueItems.sort((a, b) => {

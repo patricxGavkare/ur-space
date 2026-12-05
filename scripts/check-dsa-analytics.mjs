@@ -176,27 +176,30 @@ const x = "<script>";
     assert.ok(html.includes('<pre><code>const x = &quot;&lt;script&gt;&quot;;</code></pre>'));
 
     // 9. Phase 2 Item 1: Due for revision spaced repetition & Pick for me
-    const makeEntry = (overrides) => ({
-      id: overrides.id ?? 'x',
-      date: overrides.date ?? '2026-12-01',
-      lcNumber: overrides.lcNumber,
-      title: overrides.title ?? 'Sample Problem',
-      url: overrides.url,
-      difficulty: overrides.difficulty,
-      topics: overrides.topics ?? ['Array'],
-      attemptType: overrides.attemptType ?? 'first',
-      result: overrides.result,
-      minutes: overrides.minutes,
-      confidence: overrides.confidence,
-      mistakeTags: overrides.mistakeTags ?? [],
-      aiReport: '',
-      aiScore: overrides.aiScore,
-      improveNext: '',
-      improveItems: [],
-      appliedPrevious: overrides.appliedPrevious,
-      createdAt: overrides.createdAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
-      updatedAt: overrides.updatedAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
-    });
+    const makeEntry = (overrides) => {
+      const entry = {
+        id: overrides.id ?? 'x',
+        date: overrides.date ?? '2026-12-01',
+        title: overrides.title ?? 'Sample Problem',
+        topics: overrides.topics ?? ['Array'],
+        attemptType: overrides.attemptType ?? 'first',
+        mistakeTags: overrides.mistakeTags ?? [],
+        aiReport: overrides.aiReport ?? '',
+        improveNext: overrides.improveNext ?? '',
+        improveItems: overrides.improveItems ?? [],
+        createdAt: overrides.createdAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
+        updatedAt: overrides.updatedAt ?? `${overrides.date ?? '2026-12-01'}T10:00:00Z`,
+      };
+      if (overrides.lcNumber !== undefined) entry.lcNumber = overrides.lcNumber;
+      if (overrides.url !== undefined) entry.url = overrides.url;
+      if (overrides.difficulty !== undefined) entry.difficulty = overrides.difficulty;
+      if (overrides.result !== undefined) entry.result = overrides.result;
+      if (overrides.minutes !== undefined) entry.minutes = overrides.minutes;
+      if (overrides.confidence !== undefined) entry.confidence = overrides.confidence;
+      if (overrides.aiScore !== undefined) entry.aiScore = overrides.aiScore;
+      if (overrides.appliedPrevious !== undefined) entry.appliedPrevious = overrides.appliedPrevious;
+      return entry;
+    };
 
     const dueStore = {
       config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
@@ -402,8 +405,141 @@ const x = "<script>";
     const searchByNumber = mod.computeDsaHistoryReport(historyStore, 'all', '2026-12-05', '#42');
     assert.deepEqual(searchByNumber.entriesNewestFirst.map((e) => e.id), ['h0']);
 
+    // 14. Phase 2 Item 6: Edge cases & invariants
+    const assertNoNaNOrUndefined = (val, path = 'root') => {
+      if (val === undefined) {
+        assert.fail(`Unexpected undefined at ${path}`);
+      }
+      if (typeof val === 'number') {
+        assert.ok(!Number.isNaN(val), `Unexpected NaN at ${path}`);
+        return;
+      }
+      if (Array.isArray(val)) {
+        val.forEach((item, idx) => assertNoNaNOrUndefined(item, `${path}[${idx}]`));
+        return;
+      }
+      if (val && typeof val === 'object') {
+        for (const [k, v] of Object.entries(val)) {
+          assertNoNaNOrUndefined(v, `${path}.${k}`);
+        }
+      }
+    };
+
+    // (a) Same problem twice in one day: chronological tie-break via createdAt decides stage & due date
+    const sameDayStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        '2026-12-03': [
+          makeEntry({
+            id: 'sd1',
+            date: '2026-12-03',
+            lcNumber: 70,
+            title: 'Climbing Stairs',
+            confidence: 4,
+            result: 'alone',
+            createdAt: '2026-12-03T09:00:00Z',
+            updatedAt: '2026-12-03T09:00:00Z',
+          }),
+          makeEntry({
+            id: 'sd2',
+            date: '2026-12-03',
+            lcNumber: 70,
+            title: 'Climbing Stairs',
+            attemptType: 'revision',
+            confidence: 2,
+            result: 'failed',
+            createdAt: '2026-12-03T18:00:00Z',
+            updatedAt: '2026-12-03T18:00:00Z',
+          }),
+        ],
+      },
+    };
+    const sameDayDue = mod.computeDueForRevision(sameDayStore, '2026-12-05');
+    // Latest on Dec 3 failed -> stage=0 -> +1d = 2026-12-04 -> 1d overdue on Dec 5, lastConfidence=2
+    assert.equal(sameDayDue.length, 1);
+    assert.equal(sameDayDue[0].stage, 0);
+    assert.equal(sameDayDue[0].nextDue, '2026-12-04');
+    assert.equal(sameDayDue[0].daysOverdue, 1);
+    assert.equal(sameDayDue[0].lastConfidence, 2);
+
+    // (b) Deleting the failed evening entry recalculates due date immediately (Dec 3 conf=4 alone -> stage=1 -> +3d = Dec 6 -> NOT due Dec 5)
+    const afterDeleteStore = {
+      ...sameDayStore,
+      entries: {
+        '2026-12-03': [sameDayStore.entries['2026-12-03'][0]],
+      },
+    };
+    assert.equal(mod.computeDueForRevision(afterDeleteStore, '2026-12-05').length, 0);
+
+    // (c) Entries without lcNumber grouped by case-insensitive normalized title across days
+    const noNumberStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        '2026-12-01': [
+          makeEntry({
+            id: 'nn1',
+            date: '2026-12-01',
+            title: '  Merge   Intervals ',
+            confidence: 3,
+            result: 'hint',
+          }),
+        ],
+        '2026-12-04': [
+          makeEntry({
+            id: 'nn2',
+            date: '2026-12-04',
+            title: 'merge intervals',
+            attemptType: 'revision',
+            confidence: 2,
+            result: 'solution',
+          }),
+        ],
+        // Future entry after todayKey='2026-12-05' must be ignored for due dates and streaks
+        '2026-12-20': [
+          makeEntry({
+            id: 'fut1',
+            date: '2026-12-20',
+            title: 'Future Problem',
+            confidence: 1,
+            result: 'failed',
+          }),
+        ],
+      },
+    };
+    const noNumStats = mod.computeDsaStatsSummary(noNumberStore);
+    // nn1 + nn2 collapse into 1 unique problem, fut1 is 2nd unique -> 2 total unique
+    assert.equal(noNumStats.uniqueProblems, 2);
+    const noNumDue = mod.computeDueForRevision(noNumberStore, '2026-12-05');
+    assert.equal(noNumDue.length, 1);
+    assert.equal(noNumDue[0].problemKey, 'title:merge intervals');
+    assert.equal(noNumDue[0].nextDue, '2026-12-05');
+    assert.equal(noNumDue[0].daysOverdue, 0);
+    const noNumStreak = mod.computeDsaStreakAndGoal(noNumberStore, '2026-12-05');
+    assert.equal(noNumStreak.currentStreak, 1);
+    assert.equal(noNumStreak.loggedDaysTotal, 2); // future 2026-12-20 ignored
+
+    // (d) Timezone-safe date arithmetic across month/year boundaries
+    assert.equal(mod.diffDateKeysDays('2027-01-01', '2026-12-31'), 1);
+    assert.equal(mod.diffDateKeysDays('2026-03-10', '2026-03-07'), 3);
+
+    // (e) Zero NaN / undefined anywhere on empty store AND populated store
+    const emptyStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {},
+    };
+    for (const targetStore of [emptyStore, dueStore, noNumberStore]) {
+      assertNoNaNOrUndefined(mod.computeDueForRevision(targetStore, '2026-12-05'), 'due');
+      assertNoNaNOrUndefined(mod.computeDsaStreakAndGoal(targetStore, '2026-12-05'), 'streakGoal');
+      assertNoNaNOrUndefined(mod.computeDsaWeakTopics(targetStore), 'weakTopics');
+      assertNoNaNOrUndefined(mod.computeDsaStatsSummary(targetStore), 'statsSummary');
+      assertNoNaNOrUndefined(
+        mod.computeDsaHistoryReport(targetStore, '30d', '2026-12-05', ''),
+        'historyReport'
+      );
+    }
+
     console.log(
-      'DSA analytics checks PASSED (parser, carry-over, escaped markdown, spaced repetition, streak & goal, weak topics, stats summary, history report).'
+      'DSA analytics checks PASSED (all Phase 1 & Phase 2 analytics, edge cases, and zero NaN/undefined invariants).'
     );
   } finally {
     await server.close();
