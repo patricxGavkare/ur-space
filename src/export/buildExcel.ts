@@ -393,6 +393,92 @@ function buildSleepScoreLineChartPng(statement: Statement): Uint8Array | null {
   });
 }
 
+function buildDsaTrendChartPng(statement: Statement): Uint8Array | null {
+  const series = statement.dsa.dailySeries;
+  if (series.length === 0) return null;
+  const maxProblems = Math.max(1, ...series.map((d) => d.problems));
+
+  return renderOffscreenChartPng(640, 260, (ctx, w, h) => {
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('DSA Problems per Day (Bars) & Avg Confidence 1–5 (Line)', 16, 24);
+
+    const padL = 40;
+    const padR = 40;
+    const padT = 40;
+    const padB = 34;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const slotW = plotW / Math.max(1, series.length);
+    const barW = Math.max(3, Math.min(20, slotW * 0.6));
+
+    ctx.font = '10px sans-serif';
+    for (let tick = 1; tick <= 5; tick++) {
+      const y = padT + plotH - ((tick - 1) / 4) * plotH;
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = '#64748B';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${tick}`, w - padR + 6, y + 3);
+    }
+
+    ctx.fillStyle = '#64748B';
+    ctx.textAlign = 'right';
+    ctx.fillText('0', padL - 6, padT + plotH + 3);
+    ctx.fillText(String(maxProblems), padL - 6, padT + 6);
+
+    for (let i = 0; i < series.length; i++) {
+      const pt = series[i];
+      const cx = padL + i * slotW + slotW / 2;
+      if (pt.problems > 0) {
+        const barH = (pt.problems / maxProblems) * (plotH * 0.85);
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(cx - barW / 2, padT + plotH - barH, barW, barH);
+      }
+      if (series.length <= 16 || i % Math.ceil(series.length / 10) === 0) {
+        ctx.fillStyle = '#64748B';
+        ctx.textAlign = 'center';
+        ctx.fillText(pt.date.slice(5), cx, h - 14);
+      }
+    }
+
+    ctx.strokeStyle = '#4F46E5';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    let penDown = false;
+    for (let i = 0; i < series.length; i++) {
+      const conf = series[i].avgConfidence;
+      const cx = padL + i * slotW + slotW / 2;
+      if (conf !== null) {
+        const y = padT + plotH - ((Math.max(1, Math.min(5, conf)) - 1) / 4) * plotH;
+        if (!penDown) {
+          ctx.moveTo(cx, y);
+          penDown = true;
+        } else {
+          ctx.lineTo(cx, y);
+        }
+      } else {
+        penDown = false;
+      }
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < series.length; i++) {
+      const conf = series[i].avgConfidence;
+      if (conf === null) continue;
+      const cx = padL + i * slotW + slotW / 2;
+      const y = padT + plotH - ((Math.max(1, Math.min(5, conf)) - 1) / 4) * plotH;
+      ctx.fillStyle = '#4F46E5';
+      ctx.beginPath();
+      ctx.arc(cx, y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
 function buildPillarsHeatmapChartPng(statement: Statement): Uint8Array | null {
   const days = statement.dailyRows;
   return renderOffscreenChartPng(640, 220, (ctx, w) => {
@@ -533,9 +619,31 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
     },
   ];
 
+  if (statement.include.dsa) {
+    const d = statement.totals.dsa;
+    tiles.push(
+      {
+        label: 'DSA Solved & Unique',
+        value: `${d.problems} problems (${d.uniqueProblems} unique)`,
+        note: `${d.revisions} revisions · ${d.revisionsDueCount} due`,
+      },
+      {
+        label: 'DSA Confidence & Time',
+        value: `${d.avgConfidence !== null ? `${d.avgConfidence}/5 conf` : '— conf'} · ${formatDurationMinutes(d.totalMinutes)}`,
+        note: `Avg ${d.avgMinutes !== null ? `${d.avgMinutes}m` : '—'} · Streak ${d.currentStreak}d (best ${d.longestStreak}d)`,
+      },
+      {
+        label: 'DSA AI & Goal',
+        value: `${d.avgAiScore !== null ? `${d.avgAiScore}/10 AI` : '— AI'} · ${d.adviceAppliedRatePct !== null ? `${d.adviceAppliedRatePct}% applied` : '—'}`,
+        note: `Goal hit rate ${d.weeklyGoalHitRatePct !== null ? `${d.weeklyGoalHitRatePct}%` : '—'}`,
+      }
+    );
+  }
+
   tiles.forEach((tile, idx) => {
+    const rowGroup = Math.floor(idx / 3);
     const col = (idx % 3) * 2 + 1;
-    const baseRow = idx < 3 ? 4 : 7;
+    const baseRow = 4 + rowGroup * 3;
     ws.mergeCells(baseRow, col, baseRow, col + 1);
     ws.mergeCells(baseRow + 1, col, baseRow + 1, col + 1);
 
@@ -551,18 +659,20 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
     valCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.white } };
     valCell.border = { bottom: THIN_BORDER.bottom, left: THIN_BORDER.left, right: THIN_BORDER.right };
   });
-  ws.getRow(4).height = 18;
-  ws.getRow(5).height = 24;
-  ws.getRow(7).height = 18;
-  ws.getRow(8).height = 24;
+  const tileGroupCount = Math.ceil(tiles.length / 3);
+  for (let g = 0; g < tileGroupCount; g++) {
+    ws.getRow(4 + g * 3).height = 18;
+    ws.getRow(5 + g * 3).height = 24;
+  }
 
-  // Highlights section (row 10..15)
-  ws.getCell('A10').value = 'Period Highlights';
-  ws.getCell('A10').font = { bold: true, size: 12, color: { argb: COLORS.ink } };
+  // Highlights section
+  const highlightsRow = 4 + tileGroupCount * 3;
+  ws.getCell(highlightsRow, 1).value = 'Period Highlights';
+  ws.getCell(highlightsRow, 1).font = { bold: true, size: 12, color: { argb: COLORS.ink } };
 
-  const highlightHeader = ws.getRow(11);
+  const highlightHeader = ws.getRow(highlightsRow + 1);
   highlightHeader.values = ['Highlight', 'Detail', 'Metric'];
-  ws.mergeCells('C11:F11');
+  ws.mergeCells(highlightsRow + 1, 3, highlightsRow + 1, 6);
   styleHeaderRow(highlightHeader, 6);
 
   const highlightRows: Array<[string, string, string]> = [
@@ -595,7 +705,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
   ];
 
   highlightRows.forEach(([name, detail, metric], idx) => {
-    const rIdx = 12 + idx;
+    const rIdx = highlightsRow + 2 + idx;
     ws.mergeCells(rIdx, 3, rIdx, 6);
     const row = ws.getRow(rIdx);
     row.getCell(1).value = name;
@@ -605,13 +715,14 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
     styleDataBandRow(row, 6, idx % 2 === 1);
   });
 
-  // Comparison table (row 17+)
-  ws.getCell('A17').value = `Period Comparison (vs Previous ${statement.period.totalDays} Days: ${statement.comparison.previousFrom} to ${statement.comparison.previousTo})`;
-  ws.getCell('A17').font = { bold: true, size: 12, color: { argb: COLORS.ink } };
+  // Comparison table
+  const compTitleRow = highlightsRow + 2 + highlightRows.length + 1;
+  ws.getCell(compTitleRow, 1).value = `Period Comparison (vs Previous ${statement.period.totalDays} Days: ${statement.comparison.previousFrom} to ${statement.comparison.previousTo})`;
+  ws.getCell(compTitleRow, 1).font = { bold: true, size: 12, color: { argb: COLORS.ink } };
 
-  const compHeader = ws.getRow(18);
+  const compHeader = ws.getRow(compTitleRow + 1);
   compHeader.values = ['Metric', 'Current', 'Previous', 'Delta (Arrows)', 'Notes'];
-  ws.mergeCells('E18:F18');
+  ws.mergeCells(compTitleRow + 1, 5, compTitleRow + 1, 6);
   styleHeaderRow(compHeader, 6);
 
   const compEntries: Array<{
@@ -691,9 +802,36 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       note: 'Tracked habits done / due',
     });
   }
+  if (statement.include.dsa) {
+    const d = statement.comparison.dsa;
+    compEntries.push(
+      {
+        label: 'DSA Problems Solved',
+        cur: d.problems.current !== null ? `${d.problems.current}` : '—',
+        prev: d.problems.previous !== null ? `${d.problems.previous}` : '—',
+        arrow: formatComparisonArrow(d.problems.delta, ''),
+        note: 'Non-blank entries',
+      },
+      {
+        label: 'DSA Avg Confidence',
+        cur: d.avgConfidence.current !== null ? `${d.avgConfidence.current}/5` : '—',
+        prev: d.avgConfidence.previous !== null ? `${d.avgConfidence.previous}/5` : '—',
+        arrow: formatComparisonArrow(d.avgConfidence.delta, ''),
+        note: '1–5 self rating',
+      },
+      {
+        label: 'DSA Avg AI Score',
+        cur: d.avgAiScore.current !== null ? `${d.avgAiScore.current}/10` : '—',
+        prev: d.avgAiScore.previous !== null ? `${d.avgAiScore.previous}/10` : '—',
+        arrow: formatComparisonArrow(d.avgAiScore.delta, ''),
+        note: 'Rated attempts',
+      }
+    );
+  }
 
+  const compDataStartRow = compTitleRow + 2;
   compEntries.forEach((item, idx) => {
-    const rIdx = 19 + idx;
+    const rIdx = compDataStartRow + idx;
     ws.mergeCells(rIdx, 5, rIdx, 6);
     const row = ws.getRow(rIdx);
     row.getCell(1).value = item.label;
@@ -706,10 +844,11 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
   });
 
   // Embed offscreen chart PNGs (row below comparison table)
-  const chartStartRow = 19 + compEntries.length + 2;
-  const chart1 = buildSleepHoursVsGoalChartPng(statement);
-  const chart2 = buildSleepScoreLineChartPng(statement);
-  const chart3 = buildPillarsHeatmapChartPng(statement);
+  const chartStartRow = compDataStartRow + compEntries.length + 2;
+  const chart1 = statement.include.sleep ? buildSleepHoursVsGoalChartPng(statement) : null;
+  const chart2 = statement.include.sleep ? buildSleepScoreLineChartPng(statement) : null;
+  const chart3 = statement.include.journal ? buildPillarsHeatmapChartPng(statement) : null;
+  const chart4 = statement.include.dsa ? buildDsaTrendChartPng(statement) : null;
 
   let nextRow = chartStartRow;
   const embedChart = (png: Uint8Array | null, colStart0: number, heightPx: number) => {
@@ -730,7 +869,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
     });
   };
 
-  if (chart1 || chart2 || chart3) {
+  if (chart1 || chart2 || chart3 || chart4) {
     ws.getCell(nextRow, 1).value = 'Visual Trends';
     ws.getCell(nextRow, 1).font = { bold: true, size: 12, color: { argb: COLORS.ink } };
     nextRow += 1;
@@ -744,8 +883,15 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       embedChart(chart2, 0, 210);
       nextRow += 12;
     }
-    if (chart3) {
-      embedChart(chart3, 0, 180);
+    if (chart3 || chart4) {
+      if (chart3) {
+        embedChart(chart3, 0, 180);
+        if (chart4) {
+          embedChart(chart4, 3.2, 210);
+        }
+      } else if (chart4) {
+        embedChart(chart4, 0, 210);
+      }
     }
   }
 
@@ -1269,6 +1415,330 @@ function buildCorrelationsSheet(wb: ExcelJS.Workbook, statement: Statement): voi
   applyPrintSetup(ws, '1:3');
 }
 
+const DSA_RESULT_LABELS: Record<string, string> = {
+  alone: 'Solved alone',
+  hint: 'Used hint',
+  solution: 'Saw solution',
+  failed: 'Failed',
+};
+
+function buildDsaLogSheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  const ws = wb.addWorksheet('DSA Log');
+  const headers = [
+    'Date',
+    'LC #',
+    'Title',
+    'Difficulty',
+    'Topics',
+    'Attempt Type',
+    'Result',
+    'Minutes',
+    'Confidence',
+    'Claimed Time',
+    'Claimed Space',
+    'Mistake Tags',
+    'AI Tool',
+    'AI Score',
+    'Applied Advice',
+    'Improve Done',
+    'Improve Total',
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.dsa.entries.length; i++) {
+    const e = statement.dsa.entries[i];
+    const row = ws.getRow(rowIdx);
+
+    row.getCell(1).value = toExcelDate(e.date);
+    row.getCell(1).numFmt = 'dd mmm yyyy';
+
+    if (e.lcNumber !== null) {
+      row.getCell(2).value = e.lcNumber;
+      row.getCell(2).numFmt = '0';
+    }
+    row.getCell(3).value = e.title || 'Untitled problem';
+    row.getCell(3).alignment = { wrapText: true, vertical: 'top' };
+
+    row.getCell(4).value = e.difficulty ?? '—';
+    row.getCell(5).value = e.topics.join(', ');
+    row.getCell(5).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(6).value = e.attemptType === 'revision' ? 'Revision' : 'First';
+    row.getCell(7).value = e.result ? (DSA_RESULT_LABELS[e.result] ?? e.result) : '—';
+
+    if (e.minutes !== null) {
+      row.getCell(8).value = e.minutes;
+      row.getCell(8).numFmt = '0';
+    }
+    if (e.confidence !== null) {
+      row.getCell(9).value = e.confidence;
+      row.getCell(9).numFmt = '0';
+    }
+    row.getCell(10).value = e.claimedTime || '';
+    row.getCell(11).value = e.claimedSpace || '';
+    row.getCell(12).value = e.mistakeTags.join(', ');
+    row.getCell(12).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(13).value = e.aiTool ?? '';
+    if (e.aiScore !== null) {
+      row.getCell(14).value = e.aiScore;
+      row.getCell(14).numFmt = '0.0';
+    }
+    row.getCell(15).value = e.appliedPrevious ?? '';
+    row.getCell(16).value = e.improveDoneCount;
+    row.getCell(16).numFmt = '0';
+    row.getCell(17).value = e.improveTotalCount;
+    row.getCell(17).numFmt = '0';
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= firstDataRow) {
+    applySubtotalTotalsAndAverages({
+      ws,
+      firstDataRow,
+      lastDataRow,
+      colCount: headers.length,
+      sumCols: [8, 16, 17],
+      avgCols: [8, 9, 14],
+      integerCols: [8, 16, 17],
+      decimalCols: [8, 9, 14],
+    });
+
+    ws.addConditionalFormatting({
+      ref: `I${firstDataRow}:I${lastDataRow}`,
+      rules: [
+        {
+          type: 'colorScale',
+          priority: 1,
+          cfvo: [
+            { type: 'num', value: 1 },
+            { type: 'num', value: 3 },
+            { type: 'num', value: 5 },
+          ],
+          color: [
+            { argb: 'FFFCA5A5' },
+            { argb: 'FFFDE68A' },
+            { argb: 'FF86EFAC' },
+          ],
+        },
+      ],
+    });
+  }
+
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: [14, 8, 28, 11, 26, 13, 14, 10, 12, 14, 14, 24, 10, 10, 14, 13, 13],
+  });
+}
+
+function buildDsaTopicsSheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  const ws = wb.addWorksheet('DSA Topics');
+  const headers = [
+    'Topic',
+    'Entries',
+    'Rated Entries',
+    'Avg Confidence',
+    'Fail / Solution Count',
+    'Fail / Solution Rate %',
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.totals.dsa.allTopics.length; i++) {
+    const t = statement.totals.dsa.allTopics[i];
+    const row = ws.getRow(rowIdx);
+    row.getCell(1).value = t.topic;
+    row.getCell(2).value = t.count;
+    row.getCell(2).numFmt = '0';
+    row.getCell(3).value = t.ratedConfidenceCount;
+    row.getCell(3).numFmt = '0';
+    if (t.avgConfidence !== null) {
+      row.getCell(4).value = t.avgConfidence;
+      row.getCell(4).numFmt = '0.00';
+    }
+    row.getCell(5).value = t.failSolutionCount;
+    row.getCell(5).numFmt = '0';
+    row.getCell(6).value = t.failSolutionRatePct;
+    row.getCell(6).numFmt = '0"%"';
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= firstDataRow) {
+    applySubtotalTotalsAndAverages({
+      ws,
+      firstDataRow,
+      lastDataRow,
+      colCount: headers.length,
+      sumCols: [2, 3, 5],
+      avgCols: [2, 4, 6],
+      integerCols: [2, 3, 5],
+      decimalCols: [2, 4, 6],
+    });
+  }
+
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: [24, 11, 13, 15, 20, 21],
+  });
+}
+
+function buildDsaWeeklySheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  const ws = wb.addWorksheet('DSA Weekly');
+  const headers = [
+    'Week',
+    'From',
+    'To',
+    'Problems',
+    'Revisions',
+    'Minutes',
+    'Avg Confidence',
+    'Weekly Goal',
+    'Goal Met',
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.dsa.weekly.length; i++) {
+    const w = statement.dsa.weekly[i];
+    const row = ws.getRow(rowIdx);
+    row.getCell(1).value = w.label;
+    row.getCell(2).value = toExcelDate(w.from);
+    row.getCell(2).numFmt = 'dd mmm yyyy';
+    row.getCell(3).value = toExcelDate(w.to);
+    row.getCell(3).numFmt = 'dd mmm yyyy';
+    row.getCell(4).value = w.problems;
+    row.getCell(4).numFmt = '0';
+    row.getCell(5).value = w.revisions;
+    row.getCell(5).numFmt = '0';
+    row.getCell(6).value = w.minutes;
+    row.getCell(6).numFmt = '0';
+    if (w.avgConfidence !== null) {
+      row.getCell(7).value = w.avgConfidence;
+      row.getCell(7).numFmt = '0.00';
+    }
+    row.getCell(8).value = w.weeklyGoal;
+    row.getCell(8).numFmt = '0';
+    row.getCell(9).value = w.metGoal ? 'Yes' : 'No';
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= firstDataRow) {
+    applySubtotalTotalsAndAverages({
+      ws,
+      firstDataRow,
+      lastDataRow,
+      colCount: headers.length,
+      sumCols: [4, 5, 6],
+      avgCols: [4, 5, 6, 7],
+      integerCols: [4, 5, 6],
+      decimalCols: [4, 5, 6, 7],
+    });
+  }
+
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: [24, 14, 14, 11, 11, 11, 15, 13, 11],
+  });
+}
+
+function buildDsaReportsSheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  if (statement.shareSafe) return;
+  const ws = wb.addWorksheet('DSA Reports');
+  const headers = [
+    'Date',
+    'Problem',
+    'AI Tool',
+    'AI Score',
+    'Improve Items',
+    'AI Report',
+    'Notes',
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.dsa.entries.length; i++) {
+    const e = statement.dsa.entries[i];
+    const row = ws.getRow(rowIdx);
+    const problemLabel =
+      e.lcNumber !== null
+        ? `#${e.lcNumber} ${e.title || 'Untitled problem'}`
+        : e.title || 'Untitled problem';
+    const improveText =
+      e.improveItems.length > 0
+        ? e.improveItems.map((item) => `${item.done ? '[x]' : '[ ]'} ${item.text}`).join('\n')
+        : e.improveNext;
+
+    row.getCell(1).value = toExcelDate(e.date);
+    row.getCell(1).numFmt = 'dd mmm yyyy';
+    row.getCell(2).value = problemLabel;
+    row.getCell(2).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(3).value = e.aiTool ?? '';
+    if (e.aiScore !== null) {
+      row.getCell(4).value = e.aiScore;
+      row.getCell(4).numFmt = '0.0';
+    }
+    row.getCell(5).value = improveText;
+    row.getCell(5).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(6).value = e.aiReport;
+    row.getCell(6).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(7).value = e.notes;
+    row.getCell(7).alignment = { wrapText: true, vertical: 'top' };
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: [14, 28, 10, 10, 38, 60, 34],
+  });
+}
+
 function buildAboutSheet(wb: ExcelJS.Workbook, statement: Statement): void {
   const ws = wb.addWorksheet('About');
 
@@ -1361,6 +1831,14 @@ export async function buildExcelWorkbook(statement: Statement): Promise<Uint8Arr
   buildSleepLedgerSheet(wb, statement);
   buildJournalLedgerSheet(wb, statement);
   buildHabitsSheet(wb, statement);
+  if (statement.include.dsa) {
+    buildDsaLogSheet(wb, statement);
+    buildDsaTopicsSheet(wb, statement);
+    buildDsaWeeklySheet(wb, statement);
+    if (!statement.shareSafe) {
+      buildDsaReportsSheet(wb, statement);
+    }
+  }
   buildRollupSheet(wb, 'Weekly', statement.weekly);
   buildRollupSheet(wb, 'Monthly', statement.monthly);
   buildCorrelationsSheet(wb, statement);
