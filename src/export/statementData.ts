@@ -637,6 +637,18 @@ function sanitizeHabitItemForShareSafe(habit: HabitItem): HabitItem {
   return cloned;
 }
 
+function sanitizeDsaEntryForShareSafe(entry: DsaProblemEntry): DsaProblemEntry {
+  return {
+    ...entry,
+    url: '',
+    audioFilePath: '',
+    aiReport: '',
+    improveNext: '',
+    improveItems: [],
+    notes: '',
+  };
+}
+
 export function isDsaProblemEntryNonBlank(entry: DsaProblemEntry | null | undefined): boolean {
   if (!entry) return false;
   if (typeof entry.lcNumber === 'number' && Number.isFinite(entry.lcNumber)) return true;
@@ -1471,7 +1483,7 @@ function computePeriodData(args: {
           lcNumber:
             typeof e.lcNumber === 'number' && Number.isFinite(e.lcNumber) ? e.lcNumber : null,
           title: e.title.trim(),
-          url: (e.url ?? '').trim(),
+          url: shareSafe ? '' : (e.url ?? '').trim(),
           difficulty: e.difficulty ?? null,
           topics: [...(e.topics ?? [])].map((t) => t.trim()).filter(Boolean),
           attemptType: e.attemptType,
@@ -1485,7 +1497,7 @@ function computePeriodData(args: {
           claimedTime: (e.claimedTime ?? '').trim(),
           claimedSpace: (e.claimedSpace ?? '').trim(),
           mistakeTags: [...(e.mistakeTags ?? [])].map((t) => t.trim()).filter(Boolean),
-          audioFilePath: (e.audioFilePath ?? '').trim(),
+          audioFilePath: shareSafe ? '' : (e.audioFilePath ?? '').trim(),
           aiTool: e.aiTool ?? null,
           aiScore:
             typeof e.aiScore === 'number' &&
@@ -1497,10 +1509,10 @@ function computePeriodData(args: {
           appliedPrevious: e.appliedPrevious ?? null,
           improveDoneCount,
           improveTotalCount,
-          improveNext: (e.improveNext ?? '').trim(),
-          improveItems,
-          aiReport: (e.aiReport ?? '').trim(),
-          notes: (e.notes ?? '').trim(),
+          improveNext: shareSafe ? '' : (e.improveNext ?? '').trim(),
+          improveItems: shareSafe ? [] : improveItems,
+          aiReport: shareSafe ? '' : (e.aiReport ?? '').trim(),
+          notes: shareSafe ? '' : (e.notes ?? '').trim(),
         };
         dsaEntries.push(mapped);
 
@@ -1741,7 +1753,9 @@ function buildCanonicalIncludedData(args: {
       if (key >= from && key <= to) {
         const list = (dsaStore.entries[key] ?? []).filter((e) => isDsaProblemEntryNonBlank(e));
         if (list.length > 0) {
-          entriesInPeriod[key] = list;
+          entriesInPeriod[key] = list.map((e) =>
+            shareSafe ? sanitizeDsaEntryForShareSafe(e) : e
+          );
         }
       }
     }
