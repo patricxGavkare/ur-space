@@ -34,6 +34,7 @@ async function main() {
     const pdfMod = await server.ssrLoadModule('/src/export/buildPdfHtml.ts');
     const journalTypes = await server.ssrLoadModule('/src/types/journal.ts');
     const sleepTypes = await server.ssrLoadModule('/src/types/sleep.ts');
+    const dsaTypes = await server.ssrLoadModule('/src/types/dsa.ts');
     const ExcelJS = (await import('exceljs')).default;
 
     const SECRET_SLEEP = 'SECRET_SLEEP_TRIGGER_XYZ';
@@ -495,6 +496,373 @@ async function main() {
 
     console.log(
       'Report checks PASSED (range/month boundaries, midnight wrap, empty/blank exclusion, cumulative debt, SHA-256 stability/sensitivity, shareSafe redaction, CSV quoting & BOM, n<14 vs n>=14 correlations, 1d/30d/365d PDF HTML, ExcelJS, and zero banned wording).'
+    );
+
+    // 9. DSA report checks (range filtering, blank ignoring, summary math, shareSafe redaction, CSV/MD/PDF/XLSX, 1-entry & empty range)
+    const SECRET_DSA_AI_REPORT = 'SECRET_DSA_AI_REPORT_XYZ';
+    const SECRET_DSA_IMPROVE_NEXT = 'SECRET_DSA_IMPROVE_NEXT_XYZ';
+    const SECRET_DSA_IMPROVE_ITEM = 'SECRET_DSA_IMPROVE_ITEM_XYZ';
+    const SECRET_DSA_NOTE = 'SECRET_DSA_PRIVATE_NOTE_XYZ';
+    const SECRET_DSA_AUDIO = 'C:\\Users\\Private\\secret_dsa_audio_xyz.wav';
+    const SECRET_DSA_URL = 'https://leetcode.com/problems/secret-dsa-url-xyz/';
+    const DSA_OUT_OF_RANGE = 'DSA_OUT_OF_RANGE_MARKER_XYZ';
+
+    const dsaStore = {
+      config: { ...dsaTypes.DEFAULT_DSA_CONFIG, weeklyGoal: 2, reviewIntervals: [1, 3, 7] },
+      entries: {
+        // Previous period (Nov 25, inside prev [Nov 24..Nov 28]) for comparison delta check
+        '2026-11-25': [
+          {
+            id: 'dsa-prev-1',
+            date: '2026-11-25',
+            lcNumber: 53,
+            title: 'Maximum Subarray',
+            difficulty: 'Medium',
+            topics: ['Array', 'DP'],
+            attemptType: 'first',
+            result: 'hint',
+            minutes: 40,
+            confidence: 2,
+            claimedTime: 'O(n)',
+            claimedSpace: 'O(1)',
+            mistakeTags: ['Wrong pattern'],
+            aiTool: 'gemini',
+            aiReport: DSA_OUT_OF_RANGE,
+            aiScore: 6.5,
+            improveNext: '',
+            improveItems: [],
+            appliedPrevious: 'no',
+            notes: DSA_OUT_OF_RANGE,
+            createdAt: '2026-11-25T10:00:00Z',
+            updatedAt: '2026-11-25T10:40:00Z',
+          },
+        ],
+        // In-range day 1 (Nov 29)
+        '2026-11-29': [
+          {
+            id: 'dsa-in-1',
+            date: '2026-11-29',
+            lcNumber: 1,
+            title: 'Two Sum, "Classic"',
+            url: SECRET_DSA_URL,
+            difficulty: 'Easy',
+            topics: ['Array', 'Hash Map'],
+            attemptType: 'first',
+            result: 'alone',
+            minutes: 20,
+            confidence: 4,
+            claimedTime: 'O(n)',
+            claimedSpace: 'O(n)',
+            mistakeTags: ['Edge cases missed'],
+            audioFilePath: SECRET_DSA_AUDIO,
+            aiTool: 'gemini',
+            aiReport: `Coach feedback:\n${SECRET_DSA_AI_REPORT}`,
+            aiScore: 8.5,
+            improveNext: SECRET_DSA_IMPROVE_NEXT,
+            improveItems: [
+              { id: 'imp-1', text: SECRET_DSA_IMPROVE_ITEM, done: true },
+              { id: 'imp-2', text: 'Check integer overflow notes', done: false },
+            ],
+            appliedPrevious: 'yes',
+            notes: SECRET_DSA_NOTE,
+            createdAt: '2026-11-29T09:00:00Z',
+            updatedAt: '2026-11-29T09:20:00Z',
+          },
+          // Second attempt same day on Array/DP (failed) -> makes Array weak/2+ entries
+          {
+            id: 'dsa-in-2',
+            date: '2026-11-29',
+            lcNumber: 42,
+            title: 'Trapping Rain Water',
+            difficulty: 'Hard',
+            topics: ['Array', 'Two Pointers'],
+            attemptType: 'first',
+            result: 'failed',
+            minutes: 50,
+            confidence: 2,
+            claimedTime: 'O(n)',
+            claimedSpace: 'O(1)',
+            mistakeTags: ['Off-by-one'],
+            aiReport: '',
+            aiScore: 5.5,
+            improveNext: '',
+            improveItems: [{ id: 'imp-3', text: 'Dry run two pointers', done: false }],
+            appliedPrevious: 'partly',
+            createdAt: '2026-11-29T11:00:00Z',
+            updatedAt: '2026-11-29T11:50:00Z',
+          },
+        ],
+        // Blank entry inside range (Dec 1) -> MUST BE IGNORED
+        '2026-12-01': [dsaTypes.createEmptyDsaProblemEntry('2026-12-01')],
+        // Revision entry inside range (Dec 2) -> Two Pointers 2+ entries too
+        '2026-12-02': [
+          {
+            id: 'dsa-in-3',
+            date: '2026-12-02',
+            lcNumber: 42,
+            title: 'Trapping Rain Water',
+            difficulty: 'Hard',
+            topics: ['Two Pointers'],
+            attemptType: 'revision',
+            result: 'solution',
+            minutes: 35,
+            confidence: 3,
+            mistakeTags: [],
+            aiReport: '',
+            improveNext: '',
+            improveItems: [],
+            createdAt: '2026-12-02T14:00:00Z',
+            updatedAt: '2026-12-02T14:35:00Z',
+          },
+        ],
+        // After `to` (Dec 4) -> MUST NOT appear in [2026-11-29..2026-12-03]
+        '2026-12-04': [
+          {
+            id: 'dsa-future-1',
+            date: '2026-12-04',
+            lcNumber: 999,
+            title: DSA_OUT_OF_RANGE,
+            difficulty: 'Easy',
+            topics: ['Math'],
+            attemptType: 'first',
+            result: 'alone',
+            minutes: 10,
+            confidence: 5,
+            aiReport: DSA_OUT_OF_RANGE,
+            improveNext: '',
+            improveItems: [],
+            createdAt: '2026-12-04T10:00:00Z',
+            updatedAt: '2026-12-04T10:10:00Z',
+          },
+        ],
+      },
+    };
+
+    const stDsaFull = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      dsaStore,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: false, journal: false, habits: false, dsa: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+      holderName: 'Test User',
+      generatedAt: '2026-12-03T12:00:00.000Z',
+    });
+    assertNoNaN(stDsaFull, 'stDsaFull');
+
+    // Range & blank filtering assertions
+    assert.equal(stDsaFull.dsa.entries.length, 3);
+    assert.equal(stDsaFull.totals.dsa.problems, 3);
+    assert.equal(stDsaFull.totals.dsa.uniqueProblems, 2); // lcNumber 1 & 42
+    assert.equal(stDsaFull.totals.dsa.revisions, 1);
+    assert.equal(stDsaFull.totals.dsa.firstAttempts, 2);
+    assert.equal(stDsaFull.totals.dsa.loggedDays, 2); // Nov 29 & Dec 2 (Dec 1 blank ignored)
+    assert.equal(stDsaFull.totals.dsa.emptyDays, 3);
+    assert.equal(stDsaFull.totals.dsa.totalMinutes, 105);
+    assert.equal(stDsaFull.totals.dsa.avgMinutes, 35);
+    assert.equal(stDsaFull.totals.dsa.avgConfidence, 3); // (4+2+3)/3 = 3
+    assert.deepEqual(stDsaFull.totals.dsa.difficultySplit, {
+      Easy: 1,
+      Medium: 0,
+      Hard: 2,
+      Unspecified: 0,
+    });
+    assert.deepEqual(stDsaFull.totals.dsa.resultSplit, {
+      alone: 1,
+      hint: 0,
+      solution: 1,
+      failed: 1,
+      unspecified: 0,
+    });
+    assert.equal(stDsaFull.totals.dsa.avgAiScore, 7); // (8.5 + 5.5)/2 = 7.0
+    assert.equal(stDsaFull.totals.dsa.adviceAppliedRatePct, 75); // (1 + 0.5)/2 = 75%
+    assert.equal(stDsaFull.totals.dsa.longestStreak, 1);
+    assert.equal(stDsaFull.totals.dsa.weakTopics.length, 2); // Array (2 entries), Two Pointers (2 entries)
+    assert.ok(stDsaFull.totals.dsa.revisionsDueCount >= 1); // Two Sum & Rain Water due by Dec 3
+    assert.equal(stDsaFull.comparison.dsa.problems.previous, 1);
+    assert.equal(stDsaFull.comparison.dsa.problems.delta, 2);
+
+    const csvDsaFull = filesMod.buildStatementCsvFiles(stDsaFull);
+    assert.deepEqual(
+      csvDsaFull.map((f) => f.name),
+      ['dsa.csv']
+    );
+    const dsaCsvFullText = csvDsaFull[0].content;
+    assert.ok(dsaCsvFullText.startsWith('\uFEFF'), 'dsa.csv must start with UTF-8 BOM');
+    assert.ok(dsaCsvFullText.includes('"Two Sum, ""Classic"""'), 'dsa.csv must quote title with comma/quotes');
+    assert.ok(dsaCsvFullText.includes(SECRET_DSA_AI_REPORT));
+    assert.ok(dsaCsvFullText.includes(SECRET_DSA_URL));
+    assert.ok(!dsaCsvFullText.includes(DSA_OUT_OF_RANGE));
+
+    const mdDsaFull = filesMod.buildStatementMarkdown(stDsaFull);
+    assert.ok(mdDsaFull.includes('## DSA Practice'));
+    assert.ok(mdDsaFull.includes('### AI Reports Appendix'));
+    assert.ok(mdDsaFull.includes(SECRET_DSA_AI_REPORT));
+    assert.ok(!mdDsaFull.includes(DSA_OUT_OF_RANGE));
+
+    const pdfDsaFull = pdfMod.buildPdfHtml(stDsaFull);
+    assert.ok(!pdfDsaFull.includes('NaN'));
+    assert.ok(pdfDsaFull.includes('<h2>DSA Log</h2>'));
+    assert.ok(pdfDsaFull.includes('<h2>AI Reports Appendix</h2>'));
+    assert.ok(pdfDsaFull.includes(SECRET_DSA_AI_REPORT));
+    assert.ok(!pdfDsaFull.includes(DSA_OUT_OF_RANGE));
+
+    const xlsxDsaFullBytes = await excelMod.buildExcelWorkbook(stDsaFull);
+    const wbDsaFull = new ExcelJS.Workbook();
+    await wbDsaFull.xlsx.load(xlsxDsaFullBytes);
+    assert.deepEqual(
+      wbDsaFull.worksheets.map((w) => w.name),
+      [
+        'Summary',
+        'Sleep Log',
+        'Journal Log',
+        'Habits',
+        'DSA Log',
+        'DSA Topics',
+        'DSA Weekly',
+        'DSA Reports',
+        'Weekly',
+        'Monthly',
+        'About',
+      ]
+    );
+    const dsaLogWs = wbDsaFull.getWorksheet('DSA Log');
+    assert.ok(dsaLogWs.getCell('A2').value instanceof Date);
+    assert.equal(dsaLogWs.getCell('A2').numFmt, 'dd mmm yyyy');
+    assert.ok(wbDsaFull.getWorksheet('DSA Reports').getCell('F2').value.toString().includes(SECRET_DSA_AI_REPORT));
+
+    // Share-safe DSA export assertions across JSON, CSV, Markdown, PDF, and XLSX
+    const stDsaShare = await stmtMod.buildStatement({
+      sleepStore,
+      journalStore,
+      habitData,
+      dsaStore,
+      from: '2026-11-29',
+      to: '2026-12-03',
+      include: { sleep: false, journal: false, habits: false, dsa: true },
+      includeEmptyDays: true,
+      shareSafe: true,
+      holderName: 'Test User',
+      generatedAt: '2026-12-03T12:00:00.000Z',
+    });
+    assertNoNaN(stDsaShare, 'stDsaShare');
+    assert.notEqual(stDsaShare.statementId, stDsaFull.statementId);
+    // Keeps public LeetCode info & numbers
+    assert.equal(stDsaShare.dsa.entries[0].lcNumber, 1);
+    assert.equal(stDsaShare.dsa.entries[0].title, 'Two Sum, "Classic"');
+    assert.equal(stDsaShare.dsa.entries[0].improveDoneCount, 1);
+    assert.equal(stDsaShare.dsa.entries[0].improveTotalCount, 2);
+
+    const csvDsaShare = filesMod.buildStatementCsvFiles(stDsaShare);
+    const mdDsaShare = filesMod.buildStatementMarkdown(stDsaShare);
+    const pdfDsaShare = pdfMod.buildPdfHtml(stDsaShare);
+    const xlsxDsaShareBytes = await excelMod.buildExcelWorkbook(stDsaShare);
+    const wbDsaShare = new ExcelJS.Workbook();
+    await wbDsaShare.xlsx.load(xlsxDsaShareBytes);
+    assert.ok(!wbDsaShare.worksheets.some((w) => w.name === 'DSA Reports'));
+
+    const dsaShareMarkers = [
+      SECRET_DSA_AI_REPORT,
+      SECRET_DSA_IMPROVE_NEXT,
+      SECRET_DSA_IMPROVE_ITEM,
+      SECRET_DSA_NOTE,
+      SECRET_DSA_AUDIO,
+      SECRET_DSA_URL,
+      DSA_OUT_OF_RANGE,
+    ];
+    const jsonShareStr = JSON.stringify(stDsaShare);
+    const dsaCsvShareText = csvDsaShare[0].content;
+    for (const marker of dsaShareMarkers) {
+      assert.ok(!jsonShareStr.includes(marker), `Share-safe Statement JSON leaked ${marker}`);
+      assert.ok(!dsaCsvShareText.includes(marker), `Share-safe dsa.csv leaked ${marker}`);
+      assert.ok(!mdDsaShare.includes(marker), `Share-safe Markdown leaked ${marker}`);
+      assert.ok(!pdfDsaShare.includes(marker), `Share-safe PDF leaked ${marker}`);
+    }
+    assert.ok(!mdDsaShare.includes('AI Reports Appendix'));
+    assert.ok(!pdfDsaShare.includes('AI Reports Appendix'));
+
+    // 1-entry DSA edge case
+    const stDsaOne = await stmtMod.buildStatement({
+      dsaStore: {
+        config: { ...dsaTypes.DEFAULT_DSA_CONFIG },
+        entries: { '2026-12-02': dsaStore.entries['2026-12-02'] },
+      },
+      from: '2026-12-02',
+      to: '2026-12-02',
+      include: { sleep: false, journal: false, habits: false, dsa: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assertNoNaN(stDsaOne, 'stDsaOne');
+    assert.equal(stDsaOne.dsa.entries.length, 1);
+    assert.ok(!pdfMod.buildPdfHtml(stDsaOne).includes('NaN'));
+    const wbDsaOne = new ExcelJS.Workbook();
+    await wbDsaOne.xlsx.load(await excelMod.buildExcelWorkbook(stDsaOne));
+    assert.ok(wbDsaOne.worksheets.some((w) => w.name === 'DSA Log'));
+
+    // Empty-range DSA edge case (only blank entry present)
+    const stDsaEmpty = await stmtMod.buildStatement({
+      dsaStore: {
+        config: { ...dsaTypes.DEFAULT_DSA_CONFIG },
+        entries: { '2026-12-01': dsaStore.entries['2026-12-01'] },
+      },
+      from: '2026-12-01',
+      to: '2026-12-01',
+      include: { sleep: false, journal: false, habits: false, dsa: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assertNoNaN(stDsaEmpty, 'stDsaEmpty');
+    assert.equal(stDsaEmpty.totals.dsa.problems, 0);
+    assert.equal(stDsaEmpty.totals.dsa.avgMinutes, null);
+    assert.equal(stDsaEmpty.totals.dsa.avgConfidence, null);
+    assert.equal(stDsaEmpty.totals.dsa.avgAiScore, null);
+    const pdfDsaEmpty = pdfMod.buildPdfHtml(stDsaEmpty);
+    assert.ok(!pdfDsaEmpty.includes('NaN'));
+    const mdDsaEmpty = filesMod.buildStatementMarkdown(stDsaEmpty);
+    const csvDsaEmpty = filesMod.buildStatementCsvFiles(stDsaEmpty);
+    const wbDsaEmpty = new ExcelJS.Workbook();
+    await wbDsaEmpty.xlsx.load(await excelMod.buildExcelWorkbook(stDsaEmpty));
+    assert.ok(wbDsaEmpty.worksheets.some((w) => w.name === 'DSA Log'));
+
+    // Enforce zero banned wording across ALL new DSA outputs too
+    assertNoBannedWording(stripPdfStylesAndTags(pdfDsaFull), 'PDF HTML DSA (full)');
+    assertNoBannedWording(stripPdfStylesAndTags(pdfDsaShare), 'PDF HTML DSA (shareSafe)');
+    assertNoBannedWording(stripPdfStylesAndTags(pdfDsaEmpty), 'PDF HTML DSA (empty)');
+    assertNoBannedWording(mdDsaFull, 'Markdown DSA (full)');
+    assertNoBannedWording(mdDsaShare, 'Markdown DSA (shareSafe)');
+    assertNoBannedWording(mdDsaEmpty, 'Markdown DSA (empty)');
+    for (const f of [...csvDsaFull, ...csvDsaShare, ...csvDsaEmpty]) {
+      assertNoBannedWording(f.content.split(/\r?\n/)[0] ?? '', `CSV header DSA (${f.name})`);
+    }
+    for (const wbCheck of [
+      { wb: wbDsaFull, tag: 'wbDsaFull' },
+      { wb: wbDsaShare, tag: 'wbDsaShare' },
+      { wb: wbDsaEmpty, tag: 'wbDsaEmpty' },
+    ]) {
+      wbCheck.wb.eachSheet((ws) => {
+        assertNoBannedWording(ws.name, `${wbCheck.tag} sheet name "${ws.name}"`);
+        assertNoBannedWording(String(ws.headerFooter?.oddFooter ?? ''), `${wbCheck.tag} footer (${ws.name})`);
+        assertNoBannedWording(String(ws.headerFooter?.evenFooter ?? ''), `${wbCheck.tag} evenFooter (${ws.name})`);
+        ws.eachRow((row) => {
+          row.eachCell((cell) => {
+            const rawVal = cell.value;
+            const text =
+              rawVal && typeof rawVal === 'object' && 'richText' in rawVal
+                ? rawVal.richText.map((r) => r.text).join('')
+                : String(rawVal ?? '');
+            // Skip checking user-supplied marker strings if any; none contain banned words anyway
+            assertNoBannedWording(text, `${wbCheck.tag} ${ws.name}!${cell.address}`);
+          });
+        });
+      });
+    }
+
+    console.log(
+      'DSA report checks PASSED (range filtering, blank ignoring, summary math/no NaN, shareSafe markers, dsa.csv/Markdown/PDF/XLSX, 1-entry & empty-range edge cases, and zero banned wording).'
     );
   } finally {
     await server.close();
