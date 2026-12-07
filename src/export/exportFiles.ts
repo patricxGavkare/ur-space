@@ -142,8 +142,8 @@ export function buildStatementCsvFiles(
       'goal_hm',
       'deficit_surplus_minutes',
       'deficit_surplus_hm',
-      'running_debt_minutes',
-      'running_debt_hm',
+      'cumulative_sleep_debt_minutes',
+      'cumulative_sleep_debt_hm',
       'avg_energy',
       'score_v2',
       'late_caffeine',
@@ -301,10 +301,10 @@ export function buildStatementCsvFiles(
 
 export function buildStatementMarkdown(statement: Statement): string {
   const lines: string[] = [];
-  lines.push(`# UR_SPACE Account Statement`);
+  lines.push(`# UR_SPACE Personal Report`);
   lines.push('');
-  lines.push(`- **Account Holder:** ${statement.holderName}`);
-  lines.push(`- **Statement ID:** \`${statement.statementId}\``);
+  lines.push(`- **Name:** ${statement.holderName}`);
+  lines.push(`- **Report ID:** \`${statement.statementId}\``);
   lines.push(
     `- **Period:** ${statement.period.label} (${statement.period.totalDays} days · ${statement.period.loggedDays} logged · ${statement.period.emptyDays} empty)`
   );
@@ -317,9 +317,9 @@ export function buildStatementMarkdown(statement: Statement): string {
   }
   lines.push('');
 
-  lines.push(`## Opening & Closing Balances`);
+  lines.push(`## Start & End of Period`);
   lines.push('');
-  lines.push(`| Balance | Opening (${statement.period.from}) | Closing (${statement.period.to}) |`);
+  lines.push(`| Metric | Start of period (${statement.period.from}) | End of period (${statement.period.to}) |`);
   lines.push(`| --- | --- | --- |`);
   if (statement.include.sleep) {
     lines.push(
@@ -384,10 +384,10 @@ export function buildStatementMarkdown(statement: Statement): string {
     lines.push('');
   }
 
-  lines.push(`## Daily Statement Ledger`);
+  lines.push(`## Daily Log`);
   lines.push('');
   const cols = ['Date', 'Status'];
-  if (statement.include.sleep) cols.push('Sleep', 'Score', 'Energy', 'Running Debt');
+  if (statement.include.sleep) cols.push('Sleep', 'Score', 'Energy', 'Sleep Debt (cumulative)');
   if (statement.include.journal) cols.push('Pillars', 'Habits');
   if (statement.include.habits) cols.push('Tracker Done');
   lines.push(`| ${cols.join(' | ')} |`);
@@ -617,7 +617,7 @@ export function buildStatementMarkdown(statement: Statement): string {
   }
 
   lines.push(`---`);
-  lines.push(`*General guidance, not medical advice. Statement ID: ${statement.statementId}*`);
+  lines.push(`*General guidance, not medical advice. Report ID: ${statement.statementId}*`);
   return lines.join('\n');
 }
 
@@ -663,7 +663,7 @@ async function saveSingleFile(args: {
 }): Promise<{ saved: boolean; path: string | null; cancelled: boolean }> {
   const { statement, ext, formatLabel, bytes, mimeType } = args;
   const { from, to } = statement.period;
-  const defaultName = `UR_SPACE_Statement_${from}_to_${to}.${ext}`;
+  const defaultName = `UR_SPACE_Report_${from}_to_${to}.${ext}`;
   const bridge = getElectronBridge();
 
   if (bridge?.exportSaveFile) {
@@ -830,7 +830,7 @@ export async function runStatementExports(
       });
     } else {
       triggerBrowserDownload(
-        `UR_SPACE_Statement_${statement.period.from}_to_${statement.period.to}.html`,
+        `UR_SPACE_Report_${statement.period.from}_to_${statement.period.to}.html`,
         html,
         'text/html;charset=utf-8'
       );
@@ -860,11 +860,11 @@ export async function runStatementExports(
 
   if (savedPaths.length > 0) {
     emitExportToast(
-      `Saved ${savedPaths.length} statement export${savedPaths.length > 1 ? 's' : ''}`,
+      `Saved ${savedPaths.length} report export${savedPaths.length > 1 ? 's' : ''}`,
       savedPaths[savedPaths.length - 1]
     );
   } else if (browserDownloadedCount > 0) {
-    emitExportToast('Statement downloaded');
+    emitExportToast('Report downloaded');
   }
 
   return { savedPaths, browserDownloadedCount, cancelledCount };

@@ -354,8 +354,8 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
   const safeExt = String(ext || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
   const fallbackName =
     from && to
-      ? `UR_SPACE_Statement_${from}_to_${to}.${safeExt}`
-      : `UR_SPACE_Statement.${safeExt}`;
+      ? `UR_SPACE_Report_${from}_to_${to}.${safeExt}`
+      : `UR_SPACE_Report.${safeExt}`;
   const suggestedName = typeof defaultName === 'string' && defaultName.trim() ? defaultName.trim() : fallbackName;
 
   const filterMap = {
@@ -366,7 +366,7 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
   };
 
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save UR_SPACE Statement',
+    title: 'Save UR_SPACE Report',
     defaultPath: suggestedName,
     filters: filterMap[safeExt] || [{ name: 'All Files', extensions: ['*'] }],
   });
@@ -391,7 +391,7 @@ ipcMain.handle('export:save-folder', async (_event, payload) => {
   }
 
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Choose Folder for CSV Statement Files',
+    title: 'Choose Folder for CSV Report Files',
     properties: ['openDirectory', 'createDirectory'],
   });
 
@@ -423,7 +423,7 @@ ipcMain.handle('export:pdf', async (_event, payload) => {
   const statementId =
     typeof payload === 'object' && payload?.statementId
       ? String(payload.statementId).replace(/[^a-zA-Z0-9_-]/g, '')
-      : 'statement';
+      : 'report';
 
   if (typeof html !== 'string' || !html.trim()) {
     throw new Error('Empty HTML content for PDF export.');
@@ -461,7 +461,7 @@ ipcMain.handle('export:pdf', async (_event, payload) => {
       landscape: false,
       displayHeaderFooter: true,
       headerTemplate: '<span></span>',
-      footerTemplate: `<div style="width:100%;font-size:8px;font-family:sans-serif;color:#64748b;padding:0 20px;display:flex;justify-content:space-between;align-items:center;"><span>UR_SPACE · Statement ${statementId}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
+      footerTemplate: `<div style="width:100%;font-size:8px;font-family:sans-serif;color:#64748b;padding:0 20px;display:flex;justify-content:space-between;align-items:center;"><span>UR_SPACE · Report ${statementId}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
       margins: { top: 0.45, bottom: 0.55, left: 0.35, right: 0.35 },
     });
     return new Uint8Array(pdfBuffer);

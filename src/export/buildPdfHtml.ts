@@ -303,7 +303,7 @@ export function buildPdfHtml(statement: Statement): string {
         delta: fmtDeltaArrow(c.avgEnergy.delta, ''),
       },
       {
-        label: 'Closing Sleep Debt',
+        label: 'Sleep Debt at End',
         cur: c.closingDebtMinutes.current !== null ? formatDurationMinutes(c.closingDebtMinutes.current) : '—',
         prev: c.closingDebtMinutes.previous !== null ? formatDurationMinutes(c.closingDebtMinutes.previous) : '—',
         delta: fmtDeltaArrow(
@@ -372,7 +372,7 @@ export function buildPdfHtml(statement: Statement): string {
     ? `<td>${s.totals.sleep.loggedDays} nights</td>
        <td class="num">${s.totals.sleep.avgAsleepMinutes !== null ? `Avg ${esc(fmtHM(s.totals.sleep.avgAsleepMinutes))}` : '—'}</td>
        <td class="num ${s.totals.sleep.totalDeficitMinutes < 0 ? 'neg' : 'pos'}">${esc(formatSignedDurationMinutes(s.totals.sleep.totalDeficitMinutes))}</td>
-       <td class="num">Close ${esc(fmtHM(s.closing.sleepDebtMinutes))}</td>
+       <td class="num">End ${esc(fmtHM(s.closing.sleepDebtMinutes))}</td>
        <td class="num">${s.totals.sleep.avgScore ?? '—'}</td>
        <td class="num">${s.totals.sleep.avgEnergy ?? '—'}</td>`
     : '';
@@ -426,7 +426,7 @@ export function buildPdfHtml(statement: Statement): string {
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:;" />
-  <title>UR_SPACE Statement · ${esc(s.period.from)} to ${esc(s.period.to)}</title>
+  <title>UR_SPACE Report · ${esc(s.period.from)} to ${esc(s.period.to)}</title>
   <style>
     @font-face {
       font-family: 'Inter';
@@ -696,32 +696,35 @@ export function buildPdfHtml(statement: Statement): string {
         <circle cx="18" cy="11" r="2.2" fill="#059669" />
       </svg>
       <div>
-        <h1 class="brand-title">UR_SPACE · Personal Statement</h1>
+        <h1 class="brand-title">UR_SPACE · Personal Report</h1>
         <p class="brand-sub"><strong>${esc(s.holderName)}</strong> · ${esc(s.period.label)} (${s.period.loggedDays} logged / ${s.period.totalDays} days)</p>
       </div>
     </div>
     <div class="meta">
-      <div><strong>Statement ID:</strong> ${esc(s.statementId)}</div>
+      <div><strong>Report ID:</strong> ${esc(s.statementId)}</div>
       <div><strong>Generated:</strong> ${esc(s.generatedAt.slice(0, 10))}</div>
       ${s.shareSafe ? '<span class="pill-safe">Share-Safe Mode (No Free Text)</span>' : ''}
     </div>
   </header>
 
-  <section class="balance-box">
-    <div class="balance-card">
-      <h3>Opening Balances (${esc(s.period.from)})</h3>
-      <div class="balance-grid">
-        <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.opening.sleepDebtMinutes))}</strong></div>
-        <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.opening.sevenDaySleepDebtMinutes))}</strong></div>
-        <div><span class="muted">Journal Streak</span><strong>${s.opening.journalStreakDays}d</strong></div>
+  <section class="section">
+    <h2>Period at a Glance</h2>
+    <div class="balance-box">
+      <div class="balance-card">
+        <h3>Start of period (${esc(s.period.from)})</h3>
+        <div class="balance-grid">
+          <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.opening.sleepDebtMinutes))}</strong></div>
+          <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.opening.sevenDaySleepDebtMinutes))}</strong></div>
+          <div><span class="muted">Journal Streak</span><strong>${s.opening.journalStreakDays}d</strong></div>
+        </div>
       </div>
-    </div>
-    <div class="balance-card">
-      <h3>Closing Balances (${esc(s.period.to)})</h3>
-      <div class="balance-grid">
-        <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.closing.sleepDebtMinutes))}</strong></div>
-        <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.closing.sevenDaySleepDebtMinutes))}</strong></div>
-        <div><span class="muted">Journal Streak</span><strong>${s.closing.journalStreakDays}d</strong></div>
+      <div class="balance-card">
+        <h3>End of period (${esc(s.period.to)})</h3>
+        <div class="balance-grid">
+          <div><span class="muted">Sleep Debt</span><strong>${esc(formatDurationMinutes(s.closing.sleepDebtMinutes))}</strong></div>
+          <div><span class="muted">7-Day Debt</span><strong>${esc(formatDurationMinutes(s.closing.sevenDaySleepDebtMinutes))}</strong></div>
+          <div><span class="muted">Journal Streak</span><strong>${s.closing.journalStreakDays}d</strong></div>
+        </div>
       </div>
     </div>
   </section>
@@ -798,13 +801,13 @@ export function buildPdfHtml(statement: Statement): string {
   </section>
 
   <section class="section">
-    <h2>Daily Statement Ledger</h2>
+    <h2>Daily Log</h2>
     <table>
       <thead>
         <tr>
           <th>Date</th>
           <th>Status</th>
-          ${s.include.sleep ? '<th>Bed–Wake</th><th class="num">Asleep</th><th class="num">Goal Δ</th><th class="num">Run Debt</th><th class="num">Score</th><th class="num">Energy</th>' : ''}
+          ${s.include.sleep ? '<th>Bed–Wake</th><th class="num">Asleep</th><th class="num">Goal Δ</th><th class="num">Sleep Debt (cumulative)</th><th class="num">Score</th><th class="num">Energy</th>' : ''}
           ${s.include.journal ? '<th class="num">Pillars</th><th class="num">Habits</th>' : ''}
           ${s.include.habits ? '<th class="num">Tracker</th>' : ''}
         </tr>
@@ -824,7 +827,7 @@ export function buildPdfHtml(statement: Statement): string {
 
   <footer class="disclaimer">
     <span>General guidance, not medical advice. Sleep Score v2 &amp; debt figures summarize personal logs offline.</span>
-    <span>UR_SPACE v${esc(s.appVersion)} · Statement ${esc(s.statementId)}</span>
+    <span>UR_SPACE v${esc(s.appVersion)} · Report ${esc(s.statementId)}</span>
   </footer>
 </body>
 </html>`;

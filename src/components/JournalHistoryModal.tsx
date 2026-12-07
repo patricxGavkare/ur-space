@@ -137,7 +137,7 @@ export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Download statement
+              Download report
             </button>
             <button
               type="button"

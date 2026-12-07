@@ -1576,9 +1576,9 @@ function CanvasApp({
         <div className="fixed bottom-5 right-5 z-[180] max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3.5 text-slate-800 dark:text-slate-100 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-bold">Export last month&apos;s statement?</p>
+              <p className="text-xs font-bold">Export last month&apos;s report?</p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {monthEndReminder.label} has logged data without an exported statement.
+                {monthEndReminder.label} has logged data without an exported report.
               </p>
             </div>
             <button

@@ -417,9 +417,9 @@ async function main() {
     await wb14.xlsx.load(await excelMod.buildExcelWorkbook(st14));
     assert.deepEqual(
       wb14.worksheets.map((w) => w.name),
-      ['Summary', 'Sleep Ledger', 'Journal Ledger', 'Habits', 'Weekly', 'Monthly', 'Correlations', 'About']
+      ['Summary', 'Sleep Log', 'Journal Log', 'Habits', 'Weekly', 'Monthly', 'Correlations', 'About']
     );
-    const sleepWs = wb14.getWorksheet('Sleep Ledger');
+    const sleepWs = wb14.getWorksheet('Sleep Log');
     assert.ok(sleepWs.getCell('A2').value instanceof Date);
     assert.equal(sleepWs.getCell('A2').numFmt, 'dd mmm yyyy');
     const asleepCellVal = sleepWs.getCell('G2').value;
@@ -429,10 +429,72 @@ async function main() {
     assert.ok(String(sleepWs.getCell('G17').formula).startsWith('SUBTOTAL(101,'));
     assert.equal(sleepWs.pageSetup.orientation, 'landscape');
     assert.equal(sleepWs.pageSetup.fitToWidth, 1);
+    assert.ok(String(sleepWs.headerFooter.oddFooter).includes('UR_SPACE Personal Report'));
     assert.ok(String(sleepWs.headerFooter.oddFooter).includes('Page &P of &N'));
 
+    // 8. Report wording checks: new headings/CSV columns + zero bank/statement terminology
+    const mdFull = filesMod.buildStatementMarkdown(stFull);
+    assert.ok(mdFull.includes('# UR_SPACE Personal Report'));
+    assert.ok(mdFull.includes('## Start & End of Period'));
+    assert.ok(mdFull.includes('## Daily Log'));
+    assert.ok(pdfFull.includes('Period at a Glance'));
+    assert.ok(pdfFull.includes('<h2>Daily Log</h2>'));
+    assert.ok(sleepCsv.split('\r\n')[0].includes('cumulative_sleep_debt_minutes,cumulative_sleep_debt_hm'));
+    assert.equal(wb14.getWorksheet('About').getCell('A1').value, 'About This Report & Scoring Method');
+
+    const BANNED_WORDING = [
+      'statement',
+      'ledger',
+      'balance',
+      'opening',
+      'closing',
+      'account holder',
+      'running debt',
+    ];
+    const assertNoBannedWording = (text, label) => {
+      const lower = text.toLowerCase();
+      for (const banned of BANNED_WORDING) {
+        assert.ok(!lower.includes(banned), `Banned wording "${banned}" found in ${label}`);
+      }
+    };
+
+    const stripPdfStylesAndTags = (html) =>
+      html
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ');
+
+    assertNoBannedWording(stripPdfStylesAndTags(pdfFull), 'PDF HTML visible text (full)');
+    assertNoBannedWording(stripPdfStylesAndTags(pdfShare), 'PDF HTML visible text (shareSafe)');
+    assertNoBannedWording(mdFull, 'Markdown (full)');
+    assertNoBannedWording(mdShare, 'Markdown (shareSafe)');
+    for (const f of [...csvFull, ...csvShare]) {
+      const headerLine = f.content.split(/\r?\n/)[0] ?? '';
+      assertNoBannedWording(headerLine, `CSV header (${f.name})`);
+    }
+    for (const wbCheck of [
+      { wb: wb14, tag: 'wb14' },
+      { wb: wbShare, tag: 'wbShare' },
+    ]) {
+      wbCheck.wb.eachSheet((ws) => {
+        assertNoBannedWording(ws.name, `${wbCheck.tag} sheet name "${ws.name}"`);
+        assertNoBannedWording(String(ws.headerFooter?.oddFooter ?? ''), `${wbCheck.tag} footer (${ws.name})`);
+        assertNoBannedWording(String(ws.headerFooter?.evenFooter ?? ''), `${wbCheck.tag} evenFooter (${ws.name})`);
+        ws.eachRow((row) => {
+          row.eachCell((cell) => {
+            const rawVal = cell.value;
+            const text =
+              rawVal && typeof rawVal === 'object' && 'richText' in rawVal
+                ? rawVal.richText.map((r) => r.text).join('')
+                : String(rawVal ?? '');
+            assertNoBannedWording(text, `${wbCheck.tag} ${ws.name}!${cell.address}`);
+          });
+        });
+      });
+    }
+
     console.log(
-      'Statement checks PASSED (range/month boundaries, midnight wrap, empty/blank exclusion, running debt, SHA-256 stability/sensitivity, shareSafe redaction across JSON/CSV/MD/PDF/XLSX, CSV quoting & BOM, n<14 vs n>=14 correlations, 1d/30d/365d offline PDF HTML, and ExcelJS verification).'
+      'Report checks PASSED (range/month boundaries, midnight wrap, empty/blank exclusion, cumulative debt, SHA-256 stability/sensitivity, shareSafe redaction, CSV quoting & BOM, n<14 vs n>=14 correlations, 1d/30d/365d PDF HTML, ExcelJS, and zero banned wording).'
     );
   } finally {
     await server.close();

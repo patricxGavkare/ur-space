@@ -70,8 +70,8 @@ function applyPrintSetup(ws: ExcelJS.Worksheet, repeatHeaderRowSpec = '1:1'): vo
   ws.headerFooter = {
     differentFirst: false,
     differentOddEven: false,
-    oddFooter: '&LUR_SPACE Personal Statement&CGeneral guidance, not medical advice.&RPage &P of &N',
-    evenFooter: '&LUR_SPACE Personal Statement&CGeneral guidance, not medical advice.&RPage &P of &N',
+    oddFooter: '&LUR_SPACE Personal Report&CGeneral guidance, not medical advice.&RPage &P of &N',
+    evenFooter: '&LUR_SPACE Personal Report&CGeneral guidance, not medical advice.&RPage &P of &N',
   };
 }
 
@@ -482,7 +482,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
   // Title Block (dark text on light fill)
   ws.mergeCells('A1:F1');
   const titleCell = ws.getCell('A1');
-  titleCell.value = 'UR_SPACE PERSONAL ACCOUNT STATEMENT';
+  titleCell.value = 'UR_SPACE PERSONAL REPORT';
   titleCell.font = { bold: true, size: 16, color: { argb: COLORS.ink } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.accentLight } };
   titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -490,7 +490,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
 
   ws.mergeCells('A2:F2');
   const subCell = ws.getCell('A2');
-  subCell.value = `Account Holder: ${statement.holderName}   |   Period: ${statement.period.label}   |   Statement ID: ${statement.statementId}${statement.shareSafe ? '   |   Share-Safe Mode' : ''}`;
+  subCell.value = `Name: ${statement.holderName}   |   Period: ${statement.period.label}   |   Report ID: ${statement.statementId}${statement.shareSafe ? '   |   Share-Safe Mode' : ''}`;
   subCell.font = { size: 10, color: { argb: COLORS.mutedInk } };
   subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.subHeaderFill } };
   subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -504,9 +504,9 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       note: `${statement.period.emptyDays} empty`,
     },
     {
-      label: 'Sleep Debt (Open → Close)',
+      label: 'Sleep Debt (Start → End)',
       value: `${formatDurationMinutes(statement.opening.sleepDebtMinutes)} → ${formatDurationMinutes(statement.closing.sleepDebtMinutes)}`,
-      note: `7d rolling close: ${formatDurationMinutes(statement.closing.sevenDaySleepDebtMinutes)}`,
+      note: `7d rolling at end: ${formatDurationMinutes(statement.closing.sevenDaySleepDebtMinutes)}`,
     },
     {
       label: 'Avg Sleep & Score',
@@ -514,7 +514,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       note: `Avg energy ${statement.totals.sleep.avgEnergy ?? '—'}/10`,
     },
     {
-      label: 'Journal Streak (Open → Close)',
+      label: 'Journal Streak (Start → End)',
       value: `${statement.opening.journalStreakDays}d → ${statement.closing.journalStreakDays}d`,
       note: `Avg pillars ${statement.totals.journal.avgPillarsDone ?? '—'}`,
     },
@@ -527,7 +527,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       note: `${statement.totals.habits.trackedDays} active days`,
     },
     {
-      label: 'Statement Fingerprint',
+      label: 'Report Fingerprint',
       value: statement.statementId,
       note: `Generated ${statement.generatedAt.slice(0, 10)}`,
     },
@@ -650,7 +650,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
         note: 'Morning–Night avg',
       },
       {
-        label: 'Closing Sleep Debt',
+        label: 'Sleep Debt at End',
         cur: c.closingDebtMinutes.current !== null ? formatDurationMinutes(c.closingDebtMinutes.current) : '—',
         prev: c.closingDebtMinutes.previous !== null ? formatDurationMinutes(c.closingDebtMinutes.previous) : '—',
         arrow: formatComparisonArrow(
@@ -761,7 +761,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
 }
 
 function buildSleepLedgerSheet(wb: ExcelJS.Workbook, statement: Statement): void {
-  const ws = wb.addWorksheet('Sleep Ledger');
+  const ws = wb.addWorksheet('Sleep Log');
   const headers = [
     'Date',
     'Day',
@@ -775,7 +775,7 @@ function buildSleepLedgerSheet(wb: ExcelJS.Workbook, statement: Statement): void
     'Nap',
     'Goal',
     'Deficit / Surplus (h)',
-    'Running Debt',
+    'Sleep Debt (cumulative)',
     'Avg Energy',
     'Sleep Score',
     'Triggers / Notes',
@@ -910,7 +910,7 @@ function buildSleepLedgerSheet(wb: ExcelJS.Workbook, statement: Statement): void
 }
 
 function buildJournalLedgerSheet(wb: ExcelJS.Workbook, statement: Statement): void {
-  const ws = wb.addWorksheet('Journal Ledger');
+  const ws = wb.addWorksheet('Journal Log');
   const includeQuestions = !statement.shareSafe;
   const questionCols = includeQuestions ? statement.journalQuestions : [];
 
@@ -1100,7 +1100,7 @@ function buildRollupSheet(
     'Avg Score',
     'Avg Energy',
     'Net Deficit / Surplus (h)',
-    'Closing Debt',
+    'Sleep Debt at End',
     'Schedule Shift (m)',
     'Journal Logged',
     'Avg Pillars',
@@ -1274,7 +1274,7 @@ function buildAboutSheet(wb: ExcelJS.Workbook, statement: Statement): void {
 
   ws.mergeCells('A1:B1');
   const titleCell = ws.getCell('A1');
-  titleCell.value = 'About This Statement & Scoring Methodology';
+  titleCell.value = 'About This Report & Scoring Method';
   titleCell.font = { bold: true, size: 14, color: { argb: COLORS.ink } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.accentLight } };
   ws.getRow(1).height = 28;
@@ -1285,9 +1285,9 @@ function buildAboutSheet(wb: ExcelJS.Workbook, statement: Statement): void {
 
   const rows: Array<[string, string]> = [
     ['Application', `UR_SPACE v${statement.appVersion}`],
-    ['Statement ID (SHA-256 prefix)', statement.statementId],
-    ['Account Holder', statement.holderName],
-    ['Statement Period', `${statement.period.label} (${statement.period.from} to ${statement.period.to})`],
+    ['Report ID (SHA-256 prefix)', statement.statementId],
+    ['Name', statement.holderName],
+    ['Report Period', `${statement.period.label} (${statement.period.from} to ${statement.period.to})`],
     ['Generated At', statement.generatedAt],
     ['Privacy / Share-Safe Mode', statement.shareSafe ? 'Enabled (all free text stripped)' : 'Standard (full answers & notes included)'],
     [

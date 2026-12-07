@@ -225,7 +225,7 @@ export const HabitHistoryModal: React.FC<HabitHistoryModalProps> = ({
               className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition flex items-center gap-1 shadow-xs"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Download statement
+              Download report
             </button>
             <button
               type="button"

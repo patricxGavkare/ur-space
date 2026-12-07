@@ -462,7 +462,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
         }
       }
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : 'Failed to build statement.');
+      setExportError(err instanceof Error ? err.message : 'Failed to build report.');
     } finally {
       setIsExporting(false);
     }
@@ -472,7 +472,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Download Statement"
+      aria-label="Download Report"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -490,10 +490,10 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             </div>
             <div>
               <h2 className="font-semibold tracking-[-0.02em] text-base leading-tight">
-                Download Statement
+                Download Report
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-300">
-                Bank-statement-style ledger, rollups &amp; period comparison
+                Personal summary, daily log, rollups &amp; period comparison
               </p>
             </div>
           </div>
@@ -552,7 +552,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             </div>
             {!anySectionSelected && (
               <p className="text-[11px] text-rose-500 mt-1.5">
-                Select at least one section to generate a statement.
+                Select at least one section to generate a report.
               </p>
             )}
           </div>
@@ -560,7 +560,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
           {/* Date Presets */}
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-              Statement Period
+              Report Period
             </p>
             <div className="flex flex-wrap gap-1.5">
               {PRESET_OPTIONS.map((opt) => (
@@ -621,7 +621,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
                 <div>
                   <p className="text-xs font-semibold">Include days with no log</p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Show gap dates as &ldquo;No log&rdquo; rows like an account ledger
+                    Show gap dates as &ldquo;No log&rdquo; rows in the daily log
                   </p>
                 </div>
               </div>
@@ -695,7 +695,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-3.5 py-2.5 space-y-1.5">
             <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               {isLoadingStores
-                ? 'Loading statement data...'
+                ? 'Loading report data...'
                 : `${summaryStats.label} · ${summaryStats.totalDays} ${
                     summaryStats.totalDays === 1 ? 'day' : 'days'
                   } · ${summaryStats.loggedDays} logged · ${summaryStats.emptyDays} empty`}
@@ -735,7 +735,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             </div>
             {exportHistory.length === 0 ? (
               <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-                No statements exported yet.
+                No reports exported yet.
               </p>
             ) : (
               <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30">
@@ -795,7 +795,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-semibold shadow-sm transition"
           >
             <Download className="w-3.5 h-3.5" />
-            {isExporting ? 'Exporting...' : 'Download statement'}
+            {isExporting ? 'Exporting...' : 'Download report'}
           </button>
         </div>
       </div>
