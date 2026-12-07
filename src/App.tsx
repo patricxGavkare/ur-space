@@ -1272,7 +1272,45 @@ function CanvasApp({
     return types.includes('Files') && !types.includes('text/html');
   };
 
+  useEffect(() => {
+    const isHandledDropZoneTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      if (target.closest('[data-no-file-drop="true"]')) return false;
+      return Boolean(target.closest('[data-canvas-dropzone="true"]'));
+    };
+
+    const handleDocumentDragOver = (e: DragEvent) => {
+      if (!isHandledDropZoneTarget(e.target) || !e.defaultPrevented) {
+        e.preventDefault();
+        if (e.dataTransfer && !isHandledDropZoneTarget(e.target)) {
+          e.dataTransfer.dropEffect = 'none';
+        }
+      }
+    };
+
+    const handleDocumentDrop = (e: DragEvent) => {
+      if (!isHandledDropZoneTarget(e.target) || !e.defaultPrevented) {
+        e.preventDefault();
+        setIsDraggingFile(false);
+      }
+    };
+
+    document.addEventListener('dragover', handleDocumentDragOver, false);
+    document.addEventListener('drop', handleDocumentDrop, false);
+    return () => {
+      document.removeEventListener('dragover', handleDocumentDragOver, false);
+      document.removeEventListener('drop', handleDocumentDrop, false);
+    };
+  }, []);
+
   const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    const targetEl = e.target instanceof Element ? e.target : null;
+    if (targetEl?.closest('[data-no-file-drop="true"]')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+      setIsDraggingFile(false);
+      return;
+    }
     if (isExternalFileDrag(e.dataTransfer)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
@@ -1291,6 +1329,8 @@ function CanvasApp({
       e.preventDefault();
       setIsDraggingFile(false);
 
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl?.closest('[data-no-file-drop="true"]')) return;
       if (!isExternalFileDrag(e.dataTransfer)) return;
 
       const files = Array.from(e.dataTransfer?.files || []);
@@ -1389,6 +1429,7 @@ function CanvasApp({
 
   return (
     <div
+      data-canvas-dropzone="true"
       className="w-full h-full relative bg-slate-50 dark:bg-slate-950 select-none"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

@@ -160,7 +160,10 @@ export const TopBar: React.FC<TopBarProps> = ({
     'bg-white/95 dark:bg-[#0b1020]/95 backdrop-blur-md border border-slate-200/90 dark:border-white/[0.08] shadow-sm shadow-slate-900/5 dark:shadow-black/35';
 
   return (
-    <header className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none select-none">
+    <header
+      data-no-file-drop="true"
+      className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none select-none"
+    >
       {/* Brand & Workspace Switcher */}
       <div className="relative pointer-events-auto shrink-0" ref={menuRef}>
         <div className={`h-11 flex items-center gap-2.5 px-2.5 rounded-xl ${surfaceBarClass}`}>
