@@ -274,6 +274,225 @@ function buildPillarsHeatmapSvg(statement: Statement): string {
   </svg>`;
 }
 
+const PDF_DSA_RESULT_LABELS: Record<string, string> = {
+  alone: 'Solved alone',
+  hint: 'Used hint',
+  solution: 'Saw solution',
+  failed: 'Failed',
+};
+
+function buildDsaProblemsPerDaySvg(statement: Statement): string {
+  const w = 660;
+  const h = 155;
+  const padL = 34;
+  const padR = 14;
+  const padT = 12;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const series = statement.dsa.dailySeries;
+  const maxVal = Math.max(1, ...series.map((d) => d.problems));
+  const slotW = plotW / Math.max(1, series.length);
+  const barW = Math.max(2, Math.min(18, slotW * 0.64));
+
+  const grid: string[] = [];
+  for (let tick = 0; tick <= maxVal; tick += Math.max(1, Math.ceil(maxVal / 3))) {
+    const y = padT + plotH - (tick / maxVal) * plotH;
+    grid.push(
+      `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="0.8" />`,
+      `<text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#64748b">${tick}</text>`
+    );
+  }
+
+  const bars: string[] = [];
+  const xLabels: string[] = [];
+  const labelStride = Math.max(1, Math.ceil(series.length / 10));
+
+  series.forEach((pt, idx) => {
+    const cx = padL + idx * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    if (pt.problems > 0) {
+      const revCount = Math.min(pt.revisions, pt.problems);
+      const firstCount = pt.problems - revCount;
+      const revH = (revCount / maxVal) * plotH;
+      const firstH = (firstCount / maxVal) * plotH;
+
+      if (firstCount > 0) {
+        bars.push(
+          `<rect x="${x.toFixed(1)}" y="${(padT + plotH - revH - firstH).toFixed(1)}" width="${barW.toFixed(1)}" height="${firstH.toFixed(1)}" fill="#f59e0b" rx="1.5" />`
+        );
+      }
+      if (revCount > 0) {
+        bars.push(
+          `<rect x="${x.toFixed(1)}" y="${(padT + plotH - revH).toFixed(1)}" width="${barW.toFixed(1)}" height="${revH.toFixed(1)}" fill="#4f46e5" rx="1.5" />`
+        );
+      }
+    }
+    if (idx % labelStride === 0 || idx === series.length - 1) {
+      xLabels.push(
+        `<text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="8" fill="#64748b">${esc(pt.date.slice(5))}</text>`
+      );
+    }
+  });
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${grid.join('')}
+    ${bars.join('')}
+    ${xLabels.join('')}
+  </svg>`;
+}
+
+function buildDsaConfidenceTrendSvg(statement: Statement): string {
+  const w = 660;
+  const h = 155;
+  const padL = 34;
+  const padR = 14;
+  const padT = 14;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const series = statement.dsa.dailySeries;
+  const stepX = series.length > 1 ? plotW / (series.length - 1) : 0;
+
+  const grid = [1, 2, 3, 4, 5]
+    .map((val) => {
+      const y = padT + plotH - ((val - 1) / 4) * plotH;
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="0.8" />
+        <text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#64748b">${val}</text>
+      `;
+    })
+    .join('');
+
+  const paths: string[] = [];
+  let currentPath: string[] = [];
+  const dots: string[] = [];
+  const xLabels: string[] = [];
+  const labelStride = Math.max(1, Math.ceil(series.length / 10));
+
+  series.forEach((pt, idx) => {
+    const x = series.length > 1 ? padL + idx * stepX : padL + plotW / 2;
+    if (pt.avgConfidence !== null) {
+      const clamped = Math.max(1, Math.min(5, pt.avgConfidence));
+      const y = padT + plotH - ((clamped - 1) / 4) * plotH;
+      currentPath.push(`${currentPath.length === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`);
+      const fill = clamped >= 4 ? '#16a34a' : clamped >= 3 ? '#d97706' : '#dc2626';
+      dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${fill}" stroke="#ffffff" stroke-width="0.8" />`);
+    } else if (currentPath.length > 0) {
+      paths.push(`<path d="${currentPath.join(' ')}" fill="none" stroke="#4f46e5" stroke-width="2" />`);
+      currentPath = [];
+    }
+    if (idx % labelStride === 0 || idx === series.length - 1) {
+      xLabels.push(
+        `<text x="${x.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="8" fill="#64748b">${esc(pt.date.slice(5))}</text>`
+      );
+    }
+  });
+  if (currentPath.length > 0) {
+    paths.push(`<path d="${currentPath.join(' ')}" fill="none" stroke="#4f46e5" stroke-width="2" />`);
+  }
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${grid}
+    ${paths.join('')}
+    ${dots.join('')}
+    ${xLabels.join('')}
+  </svg>`;
+}
+
+function buildDsaDifficultySplitSvg(statement: Statement): string {
+  const w = 310;
+  const h = 92;
+  const split = statement.totals.dsa.difficultySplit;
+  const total = split.Easy + split.Medium + split.Hard + split.Unspecified;
+
+  if (total === 0) {
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+      <text x="12" y="48" font-size="10" fill="#64748b">No DSA problems logged in this period.</text>
+    </svg>`;
+  }
+
+  const segments = [
+    { label: 'Easy', count: split.Easy, color: '#22c55e' },
+    { label: 'Medium', count: split.Medium, color: '#f59e0b' },
+    { label: 'Hard', count: split.Hard, color: '#ef4444' },
+    { label: 'Unset', count: split.Unspecified, color: '#94a3b8' },
+  ];
+
+  const barX = 10;
+  const barY = 14;
+  const barW = w - 20;
+  const barH = 22;
+  let cursorX = barX;
+  const rects: string[] = [];
+
+  segments.forEach((seg) => {
+    if (seg.count <= 0) return;
+    const segW = (seg.count / total) * barW;
+    rects.push(
+      `<rect x="${cursorX.toFixed(1)}" y="${barY}" width="${segW.toFixed(1)}" height="${barH}" fill="${seg.color}" />`
+    );
+    cursorX += segW;
+  });
+
+  const legend = segments
+    .map((seg, i) => {
+      const lx = 10 + i * 74;
+      return `
+        <rect x="${lx}" y="54" width="8" height="8" rx="1.5" fill="${seg.color}" />
+        <text x="${lx + 12}" y="61.5" font-size="8.5" fill="#334155">${seg.label}: ${seg.count}</text>
+      `;
+    })
+    .join('');
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${rects.join('')}
+    ${legend}
+  </svg>`;
+}
+
+function buildDsaWeakTopicsSvg(statement: Statement): string {
+  const weak = statement.totals.dsa.weakTopics.slice(0, 6);
+  const w = 310;
+  const rowH = 20;
+  const h = Math.max(92, 18 + weak.length * rowH);
+
+  if (weak.length === 0) {
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+      <text x="12" y="48" font-size="9.5" fill="#64748b">No weak topics with ≥2 entries in this period.</text>
+    </svg>`;
+  }
+
+  const labelW = 92;
+  const barAreaW = w - labelW - 68;
+  const rows = weak
+    .map((topic, idx) => {
+      const y = 10 + idx * rowH;
+      const conf = topic.avgConfidence ?? 0;
+      const fillW = Math.max(4, (Math.min(5, Math.max(0, conf)) / 5) * barAreaW);
+      const color = conf <= 2.5 ? '#ef4444' : conf <= 3.5 ? '#f59e0b' : '#3b82f6';
+      const confText = topic.avgConfidence !== null ? `${topic.avgConfidence}/5` : '—';
+      return `
+        <text x="8" y="${y + 11}" font-size="8.5" font-weight="600" fill="#1e293b">${esc(topic.topic.slice(0, 14))}</text>
+        <rect x="${labelW}" y="${y + 3}" width="${barAreaW}" height="10" rx="2" fill="#f1f5f9" />
+        <rect x="${labelW}" y="${y + 3}" width="${fillW.toFixed(1)}" height="10" rx="2" fill="${color}" />
+        <text x="${labelW + barAreaW + 6}" y="${y + 11}" font-size="8" fill="#475569">${confText} (${topic.count})</text>
+      `;
+    })
+    .join('');
+
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" />
+    ${rows}
+  </svg>`;
+}
+
 export function buildPdfHtml(statement: Statement): string {
   const s = statement;
 
@@ -340,6 +559,29 @@ export function buildPdfHtml(statement: Statement): string {
       delta: fmtDeltaArrow(h.overallCompletionPct.delta, '%'),
     });
   }
+  if (s.include.dsa) {
+    const d = s.comparison.dsa;
+    compRows.push(
+      {
+        label: 'DSA Problems',
+        cur: d.problems.current !== null ? `${d.problems.current}` : '—',
+        prev: d.problems.previous !== null ? `${d.problems.previous}` : '—',
+        delta: fmtDeltaArrow(d.problems.delta, ''),
+      },
+      {
+        label: 'DSA Avg Confidence',
+        cur: d.avgConfidence.current !== null ? `${d.avgConfidence.current}/5` : '—',
+        prev: d.avgConfidence.previous !== null ? `${d.avgConfidence.previous}/5` : '—',
+        delta: fmtDeltaArrow(d.avgConfidence.delta, ''),
+      },
+      {
+        label: 'DSA Avg AI Score',
+        cur: d.avgAiScore.current !== null ? `${d.avgAiScore.current}/10` : '—',
+        prev: d.avgAiScore.previous !== null ? `${d.avgAiScore.previous}/10` : '—',
+        delta: fmtDeltaArrow(d.avgAiScore.delta, ''),
+      }
+    );
+  }
 
   const ledgerBodyRows = s.dailyRows
     .map((row) => {
@@ -360,10 +602,13 @@ export function buildPdfHtml(statement: Statement): string {
       const habitCells = s.include.habits
         ? `<td class="num">${row.habits ? `${row.habits.doneCount}/${row.habits.dueCount}` : '—'}</td>`
         : '';
+      const dsaCells = s.include.dsa
+        ? `<td class="num">${row.dsa ? `${row.dsa.problemsCount} (${row.dsa.minutes}m)` : '—'}</td>`
+        : '';
       return `<tr>
         <td class="nowrap"><strong>${esc(row.date)}</strong> <span class="muted">${esc(row.dayOfWeek)}</span></td>
         <td><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
-        ${sleepCells}${journalCells}${habitCells}
+        ${sleepCells}${journalCells}${habitCells}${dsaCells}
       </tr>`;
     })
     .join('');
@@ -382,6 +627,9 @@ export function buildPdfHtml(statement: Statement): string {
     : '';
   const habitTotalsCells = s.include.habits
     ? `<td class="num">${s.totals.habits.overallCompletionPct !== null ? `${s.totals.habits.overallCompletionPct}%` : '—'}</td>`
+    : '';
+  const dsaTotalsCells = s.include.dsa
+    ? `<td class="num">${s.totals.dsa.problems} (${esc(fmtHM(s.totals.dsa.totalMinutes))})</td>`
     : '';
 
   // Optional Journal Text Section (STRICTLY omitted when shareSafe is true)
@@ -419,6 +667,158 @@ export function buildPdfHtml(statement: Statement): string {
         ${cards}
       </section>`;
     }
+  }
+
+  let dsaSectionHtml = '';
+  if (s.include.dsa) {
+    const dt = s.totals.dsa;
+    const dsaLogRowsHtml =
+      s.dsa.entries.length > 0
+        ? s.dsa.entries
+            .map((e) => {
+              const complexity = [e.claimedTime, e.claimedSpace].filter(Boolean).join(' / ') || '—';
+              const improveLabel =
+                e.improveTotalCount > 0 ? `${e.improveDoneCount}/${e.improveTotalCount}` : '—';
+              return `<tr>
+                <td class="nowrap">${esc(e.date)}</td>
+                <td class="num">${e.lcNumber !== null ? e.lcNumber : '—'}</td>
+                <td><strong>${esc(e.title || 'Untitled problem')}</strong></td>
+                <td>${esc(e.difficulty ?? '—')}</td>
+                <td>${esc(e.topics.join(', ') || '—')}</td>
+                <td>${e.attemptType === 'revision' ? 'Revision' : 'First'}</td>
+                <td>${esc(e.result ? (PDF_DSA_RESULT_LABELS[e.result] ?? e.result) : '—')}</td>
+                <td class="num">${e.minutes !== null ? `${e.minutes}m` : '—'}</td>
+                <td class="num">${e.confidence !== null ? `${e.confidence}/5` : '—'}</td>
+                <td>${esc(complexity)}</td>
+                <td>${esc(e.mistakeTags.join(', ') || '—')}</td>
+                <td class="num">${e.aiScore !== null ? `${e.aiScore}/10` : '—'}</td>
+                <td>${esc(e.appliedPrevious ?? '—')}</td>
+                <td class="num">${improveLabel}</td>
+              </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="14" class="muted">No DSA entries logged in this period.</td></tr>';
+
+    let aiReportsAppendixHtml = '';
+    if (!s.shareSafe) {
+      const reportCards = s.dsa.entries
+        .filter(
+          (e) =>
+            e.aiReport.trim().length > 0 ||
+            e.improveItems.length > 0 ||
+            e.improveNext.trim().length > 0 ||
+            e.notes.trim().length > 0
+        )
+        .map((e) => {
+          const problemTitle =
+            e.lcNumber !== null
+              ? `#${e.lcNumber} ${e.title || 'Untitled problem'}`
+              : e.title || 'Untitled problem';
+          const improveHtml =
+            e.improveItems.length > 0
+              ? `<div class="j-qa"><div class="j-q">Improve Checklist (${e.improveDoneCount}/${e.improveTotalCount})</div><div class="j-a">${e.improveItems.map((it) => `${it.done ? '[x]' : '[ ]'} ${esc(it.text)}`).join('\n')}</div></div>`
+              : e.improveNext.trim()
+                ? `<div class="j-qa"><div class="j-q">Improve Next</div><div class="j-a">${esc(e.improveNext)}</div></div>`
+                : '';
+          const reportHtml = e.aiReport.trim()
+            ? `<div class="j-qa"><div class="j-q">AI Report${e.aiTool ? ` (${esc(e.aiTool)})` : ''}</div><div class="j-a">${esc(e.aiReport)}</div></div>`
+            : '';
+          const notesHtml = e.notes.trim()
+            ? `<div class="j-qa"><div class="j-q">Notes</div><div class="j-a">${esc(e.notes)}</div></div>`
+            : '';
+          return `<div class="j-card">
+            <div class="j-head">
+              <span><strong>${esc(e.date)} · ${esc(problemTitle)}</strong></span>
+              <span class="muted">${e.aiScore !== null ? `AI ${e.aiScore}/10` : 'No AI score'}${e.confidence !== null ? ` · Conf ${e.confidence}/5` : ''}</span>
+            </div>
+            ${improveHtml}
+            ${reportHtml}
+            ${notesHtml}
+          </div>`;
+        })
+        .join('');
+
+      if (reportCards) {
+        aiReportsAppendixHtml = `<section class="section">
+          <h2>AI Reports Appendix</h2>
+          ${reportCards}
+        </section>`;
+      }
+    }
+
+    dsaSectionHtml = `<section class="section">
+      <h2>DSA Practice Summary</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">DSA Problems</div>
+          <div class="kpi-value">${dt.problems} solved (${dt.uniqueProblems} unique)</div>
+          <div class="kpi-note">${dt.revisions} revisions · ${dt.revisionsDueCount} due</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">DSA Practice Time</div>
+          <div class="kpi-value">${esc(fmtHM(dt.totalMinutes))}</div>
+          <div class="kpi-note">Avg ${dt.avgMinutes !== null ? `${dt.avgMinutes}m` : '—'} · ${dt.loggedDays} active days</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Confidence &amp; Streak</div>
+          <div class="kpi-value">${dt.avgConfidence !== null ? `${dt.avgConfidence}/5` : '—'}</div>
+          <div class="kpi-note">Streak ${dt.currentStreak}d · Best ${dt.longestStreak}d</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">AI &amp; Weekly Goal</div>
+          <div class="kpi-value">${dt.avgAiScore !== null ? `${dt.avgAiScore}/10 AI` : '— AI'} · ${dt.adviceAppliedRatePct !== null ? `${dt.adviceAppliedRatePct}% applied` : '—'}</div>
+          <div class="kpi-note">Weekly goal hit ${dt.weeklyGoalHitRatePct !== null ? `${dt.weeklyGoalHitRatePct}%` : '—'} (${dt.weeklyGoal}/wk)</div>
+        </div>
+      </div>
+
+      <div class="charts-stack">
+        <div class="chart-box">
+          <div class="chart-title">DSA Problems per Day (Amber: First · Indigo: Revision)</div>
+          ${buildDsaProblemsPerDaySvg(s)}
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">DSA Confidence Trend (1–5)</div>
+          ${buildDsaConfidenceTrendSvg(s)}
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="chart-box">
+          <div class="chart-title">Difficulty Split</div>
+          ${buildDsaDifficultySplitSvg(s)}
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">Weak Topics (Avg Confidence, min 2 entries)</div>
+          ${buildDsaWeakTopicsSvg(s)}
+        </div>
+      </div>
+
+      <h2>DSA Log</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th class="num">LC #</th>
+            <th>Title</th>
+            <th>Diff</th>
+            <th>Topics</th>
+            <th>Attempt</th>
+            <th>Result</th>
+            <th class="num">Min</th>
+            <th class="num">Conf</th>
+            <th>Complexity</th>
+            <th>Mistakes</th>
+            <th class="num">AI</th>
+            <th>Applied</th>
+            <th class="num">Improve</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${dsaLogRowsHtml}
+        </tbody>
+      </table>
+    </section>
+    ${aiReportsAppendixHtml}`;
   }
 
   return `<!DOCTYPE html>
@@ -810,6 +1210,7 @@ export function buildPdfHtml(statement: Statement): string {
           ${s.include.sleep ? '<th>Bed–Wake</th><th class="num">Asleep</th><th class="num">Goal Δ</th><th class="num">Sleep Debt (cumulative)</th><th class="num">Score</th><th class="num">Energy</th>' : ''}
           ${s.include.journal ? '<th class="num">Pillars</th><th class="num">Habits</th>' : ''}
           ${s.include.habits ? '<th class="num">Tracker</th>' : ''}
+          ${s.include.dsa ? '<th class="num">DSA</th>' : ''}
         </tr>
       </thead>
       <tbody>
@@ -817,11 +1218,13 @@ export function buildPdfHtml(statement: Statement): string {
         <tr class="totals-row">
           <td>Totals / Summary</td>
           <td>${s.period.loggedDays}/${s.period.totalDays} logged</td>
-          ${sleepTotalsCells}${journalTotalsCells}${habitTotalsCells}
+          ${sleepTotalsCells}${journalTotalsCells}${habitTotalsCells}${dsaTotalsCells}
         </tr>
       </tbody>
     </table>
   </section>
+
+  ${dsaSectionHtml}
 
   ${journalEntriesHtml}
 
