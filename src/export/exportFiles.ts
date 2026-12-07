@@ -109,6 +109,17 @@ function formatMinutesAsHM(minutes: number | null | undefined, signed = false): 
   return `${sign}${h}:${m}`;
 }
 
+function escapeMarkdownTableCell(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+
+const MD_DSA_RESULT_LABELS: Record<string, string> = {
+  alone: 'Solved alone',
+  hint: 'Used hint',
+  solution: 'Saw solution',
+  failed: 'Failed',
+};
+
 function formatDeltaText(delta: number | null, unit = ''): string {
   if (delta === null) return '—';
   if (delta === 0) return `→ 0${unit}`;
@@ -296,6 +307,65 @@ export function buildStatementCsvFiles(
     });
   }
 
+  if (statement.include.dsa) {
+    const dsaHeaders = [
+      'date',
+      'lc_number',
+      'title',
+      'difficulty',
+      'topics',
+      'attempt_type',
+      'result',
+      'minutes',
+      'confidence',
+      'claimed_time',
+      'claimed_space',
+      'mistake_tags',
+      'ai_tool',
+      'ai_score',
+      'applied_previous',
+      'improve_items_done',
+      'improve_items_total',
+      ...(statement.shareSafe
+        ? []
+        : ['url', 'audio_file_path', 'improve_next', 'improve_items', 'ai_report', 'notes']),
+    ];
+
+    const dsaRows = statement.dsa.entries.map((e) => {
+      const base: Array<string | number | boolean | null | undefined> = [
+        e.date,
+        e.lcNumber ?? '',
+        e.title,
+        e.difficulty ?? '',
+        e.topics.join('; '),
+        e.attemptType,
+        e.result ?? '',
+        e.minutes ?? '',
+        e.confidence ?? '',
+        e.claimedTime,
+        e.claimedSpace,
+        e.mistakeTags.join('; '),
+        e.aiTool ?? '',
+        e.aiScore ?? '',
+        e.appliedPrevious ?? '',
+        e.improveDoneCount,
+        e.improveTotalCount,
+      ];
+      if (!statement.shareSafe) {
+        const checklistText = e.improveItems
+          .map((item) => `${item.done ? '[x]' : '[ ]'} ${item.text}`)
+          .join('\n');
+        base.push(e.url, e.audioFilePath, e.improveNext, checklistText, e.aiReport, e.notes);
+      }
+      return base;
+    });
+
+    files.push({
+      name: 'dsa.csv',
+      content: toCsvText(dsaHeaders, dsaRows),
+    });
+  }
+
   return files;
 }
 
@@ -349,7 +419,7 @@ export function buildStatementMarkdown(statement: Statement): string {
   );
   lines.push('');
 
-  if (statement.include.sleep || statement.include.journal || statement.include.habits) {
+  if (statement.include.sleep || statement.include.journal || statement.include.habits || statement.include.dsa) {
     lines.push(`## Period vs Previous Period Deltas`);
     lines.push('');
     lines.push(`| Metric | Current | Previous | Change |`);
@@ -381,6 +451,18 @@ export function buildStatementMarkdown(statement: Statement): string {
         `| Habit Completion | ${h.overallCompletionPct.current ?? '—'}% | ${h.overallCompletionPct.previous ?? '—'}% | ${formatDeltaText(h.overallCompletionPct.delta, '%')} |`
       );
     }
+    if (statement.include.dsa) {
+      const d = statement.comparison.dsa;
+      lines.push(
+        `| DSA Problems | ${d.problems.current ?? '—'} | ${d.problems.previous ?? '—'} | ${formatDeltaText(d.problems.delta)} |`
+      );
+      lines.push(
+        `| DSA Avg Confidence | ${d.avgConfidence.current ?? '—'} | ${d.avgConfidence.previous ?? '—'} | ${formatDeltaText(d.avgConfidence.delta)} |`
+      );
+      lines.push(
+        `| DSA Avg AI Score | ${d.avgAiScore.current ?? '—'} | ${d.avgAiScore.previous ?? '—'} | ${formatDeltaText(d.avgAiScore.delta)} |`
+      );
+    }
     lines.push('');
   }
 
@@ -390,6 +472,7 @@ export function buildStatementMarkdown(statement: Statement): string {
   if (statement.include.sleep) cols.push('Sleep', 'Score', 'Energy', 'Sleep Debt (cumulative)');
   if (statement.include.journal) cols.push('Pillars', 'Habits');
   if (statement.include.habits) cols.push('Tracker Done');
+  if (statement.include.dsa) cols.push('DSA');
   lines.push(`| ${cols.join(' | ')} |`);
   lines.push(`| ${cols.map(() => '---').join(' | ')} |`);
 
@@ -411,6 +494,9 @@ export function buildStatementMarkdown(statement: Statement): string {
     }
     if (statement.include.habits) {
       vals.push(row.habits ? `${row.habits.doneCount}/${row.habits.dueCount}` : '—');
+    }
+    if (statement.include.dsa) {
+      vals.push(row.dsa ? `${row.dsa.problemsCount} (${row.dsa.minutes}m)` : '—');
     }
     lines.push(`| ${vals.join(' | ')} |`);
   }
@@ -598,6 +684,106 @@ export function buildStatementMarkdown(statement: Statement): string {
       buildHabitMarkdownReport(`Habits (${statement.period.label})`, scopedHabits, statement.period.to)
     );
     lines.push('');
+  }
+
+  if (statement.include.dsa) {
+    const dt = statement.totals.dsa;
+    lines.push(`## DSA Practice`);
+    lines.push('');
+    lines.push(
+      `- **Problems:** ${dt.problems} (${dt.uniqueProblems} unique · ${dt.revisions} revisions · ${dt.revisionsDueCount} due)`
+    );
+    lines.push(
+      `- **Time & Confidence:** ${formatDurationMinutes(dt.totalMinutes)} total · Avg ${dt.avgMinutes !== null ? `${dt.avgMinutes}m` : '—'} · Avg confidence ${dt.avgConfidence !== null ? `${dt.avgConfidence}/5` : '—'}`
+    );
+    lines.push(
+      `- **Difficulty Split:** Easy ${dt.difficultySplit.Easy} · Medium ${dt.difficultySplit.Medium} · Hard ${dt.difficultySplit.Hard} · Unspecified ${dt.difficultySplit.Unspecified}`
+    );
+    lines.push(
+      `- **Result Split:** Solved alone ${dt.resultSplit.alone} · Used hint ${dt.resultSplit.hint} · Saw solution ${dt.resultSplit.solution} · Failed ${dt.resultSplit.failed}`
+    );
+    lines.push(
+      `- **AI & Habit Alignment:** Avg AI Score ${dt.avgAiScore !== null ? `${dt.avgAiScore}/10` : '—'} · Advice applied ${dt.adviceAppliedRatePct !== null ? `${dt.adviceAppliedRatePct}%` : '—'}`
+    );
+    lines.push(
+      `- **Streaks & Weekly Goal:** Current streak ${dt.currentStreak}d · Longest ${dt.longestStreak}d · Weekly goal (${dt.weeklyGoal}/wk) hit rate ${dt.weeklyGoalHitRatePct !== null ? `${dt.weeklyGoalHitRatePct}%` : '—'}`
+    );
+    lines.push('');
+
+    if (dt.weakTopics.length > 0) {
+      lines.push(`### Weak Topics (min 2 entries)`);
+      lines.push('');
+      lines.push(`| Topic | Entries | Avg Confidence | Fail / Solution Rate |`);
+      lines.push(`| --- | --- | --- | --- |`);
+      for (const topic of dt.weakTopics) {
+        lines.push(
+          `| ${escapeMarkdownTableCell(topic.topic)} | ${topic.count} | ${topic.avgConfidence !== null ? `${topic.avgConfidence}/5` : '—'} | ${topic.failSolutionRatePct}% |`
+        );
+      }
+      lines.push('');
+    }
+
+    lines.push(`### DSA Log`);
+    lines.push('');
+    if (statement.dsa.entries.length === 0) {
+      lines.push(`*No DSA entries logged in this period.*`);
+    } else {
+      lines.push(
+        `| Date | LC # | Title | Diff | Topics | Attempt | Result | Min | Conf | Complexity | Mistakes | AI Tool | AI Score | Applied | Improve |`
+      );
+      lines.push(`| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
+      for (const e of statement.dsa.entries) {
+        const complexity = [e.claimedTime, e.claimedSpace].filter(Boolean).join(' / ') || '—';
+        const improveCell =
+          e.improveTotalCount > 0 ? `${e.improveDoneCount}/${e.improveTotalCount}` : '—';
+        lines.push(
+          `| ${e.date} | ${e.lcNumber !== null ? e.lcNumber : '—'} | ${escapeMarkdownTableCell(e.title || 'Untitled problem')} | ${e.difficulty ?? '—'} | ${escapeMarkdownTableCell(e.topics.join(', ') || '—')} | ${e.attemptType} | ${e.result ? (MD_DSA_RESULT_LABELS[e.result] ?? e.result) : '—'} | ${e.minutes !== null ? e.minutes : '—'} | ${e.confidence !== null ? `${e.confidence}/5` : '—'} | ${escapeMarkdownTableCell(complexity)} | ${escapeMarkdownTableCell(e.mistakeTags.join(', ') || '—')} | ${e.aiTool ?? '—'} | ${e.aiScore !== null ? e.aiScore : '—'} | ${e.appliedPrevious ?? '—'} | ${improveCell} |`
+        );
+      }
+    }
+    lines.push('');
+
+    if (!statement.shareSafe) {
+      const reportEntries = statement.dsa.entries.filter(
+        (e) =>
+          e.aiReport.trim().length > 0 ||
+          e.improveItems.length > 0 ||
+          e.improveNext.trim().length > 0 ||
+          e.notes.trim().length > 0
+      );
+      if (reportEntries.length > 0) {
+        lines.push(`### AI Reports Appendix`);
+        lines.push('');
+        for (const e of reportEntries) {
+          const heading =
+            e.lcNumber !== null
+              ? `#${e.lcNumber} ${e.title || 'Untitled problem'}`
+              : e.title || 'Untitled problem';
+          lines.push(`#### ${e.date} · ${heading}`);
+          lines.push('');
+          if (e.improveItems.length > 0) {
+            lines.push(`**Improve Checklist (${e.improveDoneCount}/${e.improveTotalCount}):**`);
+            for (const item of e.improveItems) {
+              lines.push(`- [${item.done ? 'x' : ' '}] ${item.text}`);
+            }
+            lines.push('');
+          } else if (e.improveNext.trim()) {
+            lines.push(`**Improve Next:** ${e.improveNext}`);
+            lines.push('');
+          }
+          if (e.aiReport.trim()) {
+            lines.push(`**AI Report${e.aiTool ? ` (${e.aiTool})` : ''}:**`);
+            lines.push('');
+            lines.push(e.aiReport.trim());
+            lines.push('');
+          }
+          if (e.notes.trim()) {
+            lines.push(`**Notes:** ${e.notes.trim()}`);
+            lines.push('');
+          }
+        }
+      }
+    }
   }
 
   if (!statement.correlations.hidden) {
