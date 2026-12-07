@@ -2,10 +2,24 @@ const { app, BrowserWindow, ipcMain, screen, shell, dialog, safeStorage, nativeI
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { createLogger } = require('./logger.cjs');
 const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
 
 let mainWindow = null;
+
+function parseAllowedExternalHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 const logger = createLogger({
   getLogsDir: () => path.join(app.getPath('userData'), 'logs'),
@@ -62,11 +76,65 @@ function createWindow() {
   });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
+  const distIndexPath = path.join(__dirname, '../dist/index.html');
+  const packagedAppUrl = pathToFileURL(distIndexPath).href;
+  let devBaseUrl = 'http://localhost:5173';
+  try {
+    const devParsed = new URL(devUrl);
+    devBaseUrl = `${devParsed.origin}${devParsed.pathname}`.replace(/\/$/, '').toLowerCase();
+  } catch {
+    devBaseUrl = 'http://localhost:5173';
+  }
+
+  const isAllowedAppNavigationUrl = (targetUrl) => {
+    if (!targetUrl || typeof targetUrl !== 'string') return false;
+    try {
+      const parsed = new URL(targetUrl);
+      const normalized = `${parsed.origin}${parsed.pathname}`.replace(/\/$/, '').toLowerCase();
+      if (process.env.NODE_ENV === 'development') {
+        return normalized === devBaseUrl;
+      }
+      // file:// URLs have origin "null", so compare href without query/hash
+      const strippedFileHref = parsed.href.split('#')[0].split('?')[0].toLowerCase();
+      return parsed.protocol === 'file:' && strippedFileHref === packagedAppUrl.toLowerCase();
+    } catch {
+      return false;
+    }
+  };
+
+  // Security hardening on mainWindow WebContents & default session
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!isAllowedAppNavigationUrl(navigationUrl)) {
+      event.preventDefault();
+      logger.warn(`Blocked mainWindow navigation to disallowed URL: ${navigationUrl}`);
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const safeHttpUrl = parseAllowedExternalHttpUrl(url);
+    if (safeHttpUrl) {
+      void shell.openExternal(safeHttpUrl).catch((err) => {
+        logger.warn(`Failed to open external URL (${safeHttpUrl}): ${err && err.message}`);
+      });
+    } else {
+      logger.warn(`Blocked window.open for disallowed URL: ${url}`);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+    logger.warn('Blocked attempt to attach a <webview>');
+  });
+
+  mainWindow.webContents.session.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'clipboard-sanitized-write');
+  });
 
   if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL(devUrl);
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    mainWindow.loadFile(distIndexPath);
   }
 
   mainWindow.on('closed', () => {
@@ -93,15 +161,15 @@ ipcMain.handle('open-external-url', async (_event, rawUrl) => {
   if (!rawUrl || typeof rawUrl !== 'string') {
     return { success: false, error: 'No URL provided' };
   }
+  const safeHttpUrl = parseAllowedExternalHttpUrl(rawUrl);
+  if (!safeHttpUrl) {
+    return { success: false, error: 'Only http:// and https:// URLs are allowed.' };
+  }
   try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { success: false, error: 'Only http:// and https:// URLs are allowed.' };
-    }
-    await shell.openExternal(parsed.toString());
+    await shell.openExternal(safeHttpUrl);
     return { success: true };
   } catch {
-    return { success: false, error: 'Invalid URL format.' };
+    return { success: false, error: 'Failed to open external URL.' };
   }
 });
 
