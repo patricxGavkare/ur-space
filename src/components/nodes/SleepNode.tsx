@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   HelpCircle,
   History,
   Lock,
@@ -64,6 +65,7 @@ import {
   type SleepSuggestionSeverity,
 } from '../../utils/sleepAnalytics';
 import { SleepHistoryModal } from '../SleepHistoryModal';
+import { ExportStatementDialog } from '../ExportStatementDialog';
 
 type SleepPropsData = SleepNodeData & NodeCallbacks;
 
@@ -335,6 +337,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [expandedInsightIds, setExpandedInsightIds] = useState<Record<string, boolean>>({});
   const [showAllInsights, setShowAllInsights] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const onToastRef = useRef(nodeData.onToast);
 
   useEffect(() => {
@@ -729,6 +732,19 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
 
         <div className="nodrag flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              nodeData.onActivity?.('Opened Export report (Sleep)', id);
+              setIsExportOpen(true);
+            }}
+            disabled={!sleepStore}
+            className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition disabled:opacity-50"
+            title="Export report"
+            aria-label="Export report"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => setIsHistoryOpen(true)}
@@ -1524,6 +1540,16 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           store={sleepStore}
           onClose={() => setIsHistoryOpen(false)}
           onOpenDateInCard={(dateKey) => setSelectedDate(dateKey)}
+        />
+      )}
+
+      {isExportOpen && sleepStore && (
+        <ExportStatementDialog
+          origin="sleep"
+          initialPreset="last_30"
+          initialInclude={{ sleep: true, journal: false, habits: false }}
+          initialSleepStore={sleepStore}
+          onClose={() => setIsExportOpen(false)}
         />
       )}
 

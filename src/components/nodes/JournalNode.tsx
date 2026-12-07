@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Flame,
   History,
   Lock,
@@ -35,6 +36,7 @@ import {
   scheduleJournalSave,
 } from '../../services/journalStorage';
 import { JournalHistoryModal } from '../JournalHistoryModal';
+import { ExportStatementDialog } from '../ExportStatementDialog';
 import {
   applyHabitsForDateForward,
   computeConsistency30Days,
@@ -179,6 +181,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
   const [expandedQuestionByDate, setExpandedQuestionByDate] = useState<Record<string, string>>({});
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -779,8 +782,22 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
 
-        {/* History + Save + Delete */}
+        {/* Export + History + Save + Delete */}
         <div className="nodrag flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              nodeData.onActivity?.('Opened Export report (Journal)', id);
+              setIsExportOpen(true);
+            }}
+            disabled={!journalStore}
+            className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition disabled:opacity-50"
+            title="Export report"
+            aria-label="Export report"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setIsHistoryOpen(true)}
@@ -1673,6 +1690,16 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           store={journalStore}
           onClose={() => setIsHistoryOpen(false)}
           onOpenDateInCard={(dateKey) => selectDateAndSyncMonth(dateKey)}
+        />
+      )}
+
+      {isExportOpen && journalStore && (
+        <ExportStatementDialog
+          origin="journal"
+          initialPreset="last_30"
+          initialInclude={{ sleep: false, journal: true, habits: false }}
+          initialJournalStore={journalStore}
+          onClose={() => setIsExportOpen(false)}
         />
       )}
 

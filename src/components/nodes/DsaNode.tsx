@@ -8,6 +8,7 @@ import {
   ClipboardCopy,
   Clock,
   Code2,
+  Download,
   ExternalLink,
   Eye,
   FileAudio,
@@ -34,6 +35,7 @@ import {
 import { getElectronBridge } from '../../services/storage';
 import type { DsaNodeData, NodeCallbacks } from '../../types/canvas';
 import { DsaHistoryModal } from '../DsaHistoryModal';
+import { ExportStatementDialog } from '../ExportStatementDialog';
 import {
   createEmptyDsaProblemEntry,
   DSA_PRESET_MISTAKE_TAGS,
@@ -161,6 +163,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [settingsTopicInput, setSettingsTopicInput] = useState('');
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -652,8 +655,21 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
 
-        {/* History + Delete Card (Layout only) */}
+        {/* Export + History + Delete Card (Layout only) */}
         <div className="nodrag flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              nodeData.onActivity?.('Opened Export report (DSA)', id);
+              setExportOpen(true);
+            }}
+            disabled={!dsaStore}
+            className="p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg transition disabled:opacity-40"
+            title="Export report"
+            aria-label="Export report"
+          >
+            <Download className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
@@ -2134,6 +2150,14 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             setSelectedEntryId(entryId ?? null);
             setConfirmDeleteEntryId(null);
           }}
+        />
+      )}
+
+      {exportOpen && dsaStore && (
+        <ExportStatementDialog
+          origin="journal"
+          initialPreset="last_30"
+          onClose={() => setExportOpen(false)}
         />
       )}
     </div>
