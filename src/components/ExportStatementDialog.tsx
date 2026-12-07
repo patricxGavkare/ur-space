@@ -17,6 +17,7 @@ import {
   buildStatement,
   enumerateDateKeys,
   formatStatementDateRangeLabel,
+  isDsaProblemEntryNonBlank,
   type Statement,
   type StatementInclude,
 } from '../export/statementData';
@@ -29,15 +30,17 @@ import {
   extractHabitDataFromWorkspaces,
   type ExportedHabitTrackerEntry,
 } from '../services/fullBackup';
+import { loadDsaStoreAsync } from '../services/dsaStorage';
 import { loadJournalStoreAsync } from '../services/journalStorage';
 import { loadSleepStoreAsync } from '../services/sleepStorage';
 import { getElectronBridge, loadWorkspaceStoreAsync } from '../services/storage';
+import type { DsaStore } from '../types/dsa';
 import type { JournalStore } from '../types/journal';
 import type { SleepStore } from '../types/sleep';
 import { isEntryLogged, getTodayDateKey, parseDateKey, shiftDateKey } from '../utils/journalAnalytics';
 import { isSleepEntryLogged } from '../utils/sleepAnalytics';
 
-export type StatementOrigin = 'sleep' | 'journal' | 'habit';
+export type StatementOrigin = 'sleep' | 'journal' | 'habit' | 'dsa';
 
 export type StatementDatePreset =
   | 'this_month'
@@ -63,6 +66,7 @@ export interface ExportStatementDialogProps {
   initialSleepStore?: SleepStore | null;
   initialJournalStore?: JournalStore | null;
   initialHabitData?: ExportedHabitTrackerEntry[] | null;
+  initialDsaStore?: DsaStore | null;
   onClose: () => void;
   onExportComplete?: (statement: Statement, formats: StatementFormatSelection) => Promise<void> | void;
 }
@@ -154,6 +158,7 @@ function findEarliestLoggedDate(args: {
   sleepStore: SleepStore | null;
   journalStore: JournalStore | null;
   habitData: ExportedHabitTrackerEntry[] | null;
+  dsaStore: DsaStore | null;
   include: StatementInclude;
 }): string | null {
   const dates: string[] = [];
@@ -190,6 +195,14 @@ function findEarliestLoggedDate(args: {
     }
   }
 
+  if (args.include.dsa && args.dsaStore) {
+    for (const [key, list] of Object.entries(args.dsaStore.entries)) {
+      if (parseDateKey(key) && (list ?? []).some((e) => isDsaProblemEntryNonBlank(e))) {
+        dates.push(key);
+      }
+    }
+  }
+
   if (dates.length === 0) return null;
   dates.sort((a, b) => a.localeCompare(b));
   return dates[0];
@@ -202,6 +215,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
   initialSleepStore = null,
   initialJournalStore = null,
   initialHabitData = null,
+  initialDsaStore = null,
   onClose,
   onExportComplete,
 }) => {
@@ -211,12 +225,14 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
   const [sleepStore, setSleepStore] = useState<SleepStore | null>(initialSleepStore);
   const [journalStore, setJournalStore] = useState<JournalStore | null>(initialJournalStore);
   const [habitData, setHabitData] = useState<ExportedHabitTrackerEntry[] | null>(initialHabitData);
+  const [dsaStore, setDsaStore] = useState<DsaStore | null>(initialDsaStore);
   const [isLoadingStores, setIsLoadingStores] = useState(true);
 
   const [include, setInclude] = useState<StatementInclude>(() => ({
     sleep: initialInclude?.sleep ?? (origin === 'sleep' ? true : Boolean(initialPrefs.include?.sleep)),
     journal: initialInclude?.journal ?? (origin === 'journal' ? true : Boolean(initialPrefs.include?.journal)),
     habits: initialInclude?.habits ?? (origin === 'habit' ? true : Boolean(initialPrefs.include?.habits)),
+    dsa: initialInclude?.dsa ?? (origin === 'dsa' ? true : Boolean(initialPrefs.include?.dsa)),
   }));
 
   const [preset, setPreset] = useState<StatementDatePreset>(() =>
@@ -261,9 +277,10 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
     let active = true;
     async function loadMissingStores() {
       try {
-        const [sleepRes, journalRes, wsRes] = await Promise.all([
+        const [sleepRes, journalRes, dsaRes, wsRes] = await Promise.all([
           initialSleepStore ? Promise.resolve(null) : loadSleepStoreAsync(),
           initialJournalStore ? Promise.resolve(null) : loadJournalStoreAsync(),
+          initialDsaStore ? Promise.resolve(null) : loadDsaStoreAsync(),
           loadWorkspaceStoreAsync(),
         ]);
         if (!active) return;
@@ -273,6 +290,9 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
         }
         if (!initialJournalStore && journalRes && 'store' in journalRes) {
           setJournalStore(journalRes.store);
+        }
+        if (!initialDsaStore && dsaRes && 'store' in dsaRes) {
+          setDsaStore(dsaRes.store);
         }
         if ('store' in wsRes) {
           const extracted = extractHabitDataFromWorkspaces(wsRes.store);
@@ -290,7 +310,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
     return () => {
       active = false;
     };
-  }, [initialSleepStore, initialJournalStore, initialHabitData]);
+  }, [initialSleepStore, initialJournalStore, initialDsaStore, initialHabitData]);
 
   // Persist user choices in localStorage
   useEffect(() => {
@@ -324,9 +344,10 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
         sleepStore,
         journalStore,
         habitData,
+        dsaStore,
         include,
       }),
-    [sleepStore, journalStore, habitData, include]
+    [sleepStore, journalStore, habitData, dsaStore, include]
   );
 
   // Clamp custom inputs into [earliestLogged .. todayKey]
@@ -373,7 +394,10 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             (h.counts?.[dateKey] ?? 0) > 0 ||
             Boolean(h.frozenDays?.[dateKey])
         );
-      if (sleepOk || journalOk || habitsOk) {
+      const dsaOk =
+        Boolean(include.dsa) &&
+        Boolean(dsaStore?.entries[dateKey]?.some((e) => isDsaProblemEntryNonBlank(e)));
+      if (sleepOk || journalOk || habitsOk || dsaOk) {
         loggedDays += 1;
       }
     }
@@ -382,9 +406,10 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
     const emptyDays = Math.max(0, totalDays - loggedDays);
     const label = formatStatementDateRangeLabel(resolvedRange.from, resolvedRange.to);
     return { totalDays, loggedDays, emptyDays, label };
-  }, [isRangeOrderValid, resolvedRange, include, sleepStore, journalStore, habitData]);
+  }, [isRangeOrderValid, resolvedRange, include, sleepStore, journalStore, habitData, dsaStore]);
 
-  const anySectionSelected = include.sleep || include.journal || include.habits;
+  const anySectionSelected =
+    include.sleep || include.journal || include.habits || Boolean(include.dsa);
   const anyFormatSelected = formats.pdf || formats.excel || formats.csv || formats.markdown;
   const hasLoggedDataInRange = summaryStats.loggedDays > 0;
 
@@ -443,6 +468,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
         sleepStore,
         journalStore,
         habitData,
+        dsaStore,
         from: resolvedRange.from,
         to: resolvedRange.to,
         include,
@@ -516,13 +542,14 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
               Include Sections
             </p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { key: 'sleep' as const, label: 'Sleep' },
                 { key: 'journal' as const, label: 'Journal' },
                 { key: 'habits' as const, label: 'Habits' },
+                { key: 'dsa' as const, label: 'DSA' },
               ].map((sec) => {
-                const checked = include[sec.key];
+                const checked = Boolean(include[sec.key]);
                 return (
                   <button
                     key={sec.key}
@@ -639,7 +666,7 @@ export const ExportStatementDialog: React.FC<ExportStatementDialogProps> = ({
                 <div>
                   <p className="text-xs font-semibold">Share-safe mode (numbers only, no text)</p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Strips all journal answers, sleep custom triggers, and habit notes
+                    Strips all journal answers, sleep custom triggers, habit notes, and DSA free text
                   </p>
                 </div>
               </div>

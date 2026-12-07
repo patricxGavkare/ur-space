@@ -5,10 +5,12 @@ import {
   ChevronRight,
   Code2,
   ExternalLink,
+  FileSpreadsheet,
   History,
   Search,
   X,
 } from 'lucide-react';
+import { ExportStatementDialog } from './ExportStatementDialog';
 import type { DsaProblemEntry, DsaStore } from '../types/dsa';
 import {
   formatReadableDate,
@@ -72,6 +74,7 @@ export const DsaHistoryModal: React.FC<DsaHistoryModalProps> = ({
   const [range, setRange] = useState<HistoryRange>('30d');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
 
   const todayKey = getTodayDateKey();
   const report = computeDsaHistoryReport(store, range, todayKey, searchQuery);
@@ -121,15 +124,26 @@ export const DsaHistoryModal: React.FC<DsaHistoryModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
-            title="Close (Esc)"
-            aria-label="Close modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsStatementOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Download report
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
+              title="Close (Esc)"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Range & Search Toolbar */}
@@ -529,6 +543,14 @@ export const DsaHistoryModal: React.FC<DsaHistoryModalProps> = ({
           </section>
         </div>
       </div>
+      {isStatementOpen && (
+        <ExportStatementDialog
+          origin="dsa"
+          initialInclude={{ sleep: false, journal: false, habits: false, dsa: true }}
+          initialDsaStore={store}
+          onClose={() => setIsStatementOpen(false)}
+        />
+      )}
     </div>,
     document.body
   );

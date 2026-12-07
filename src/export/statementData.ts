@@ -1,3 +1,21 @@
+import {
+  DEFAULT_DSA_CONFIG,
+  DSA_PRESET_TOPICS,
+  type DsaAiTool,
+  type DsaAppliedPrevious,
+  type DsaAttemptType,
+  type DsaConfidence,
+  type DsaDifficulty,
+  type DsaImproveItem,
+  type DsaProblemEntry,
+  type DsaResult,
+  type DsaStore,
+} from '../types/dsa';
+import {
+  computeDsaStreakAndGoal,
+  computeDueForRevision,
+  getDsaProblemKey,
+} from '../utils/dsaAnalytics';
 import type { HabitItem } from '../types/canvas';
 import {
   DEFAULT_JOURNAL_CONFIG,
@@ -49,12 +67,14 @@ export interface StatementInclude {
   sleep: boolean;
   journal: boolean;
   habits: boolean;
+  dsa?: boolean;
 }
 
 export interface BuildStatementParams {
   sleepStore?: SleepStore | null;
   journalStore?: JournalStore | null;
   habitData?: ExportedHabitTrackerEntry[] | null;
+  dsaStore?: DsaStore | null;
   from: string;
   to: string;
   include: StatementInclude;
@@ -131,6 +151,112 @@ export interface StatementHabitsDay {
   notes: Record<string, string>;
 }
 
+export interface StatementDsaEntry {
+  id: string;
+  date: string;
+  lcNumber: number | null;
+  title: string;
+  url: string;
+  difficulty: DsaDifficulty | null;
+  topics: string[];
+  attemptType: DsaAttemptType;
+  result: DsaResult | null;
+  minutes: number | null;
+  confidence: DsaConfidence | null;
+  claimedTime: string;
+  claimedSpace: string;
+  mistakeTags: string[];
+  audioFilePath: string;
+  aiTool: DsaAiTool | null;
+  aiScore: number | null;
+  appliedPrevious: DsaAppliedPrevious | null;
+  improveDoneCount: number;
+  improveTotalCount: number;
+  improveNext: string;
+  improveItems: DsaImproveItem[];
+  aiReport: string;
+  notes: string;
+}
+
+export interface StatementDsaDay {
+  problemsCount: number;
+  revisionsCount: number;
+  minutes: number;
+  avgConfidence: number | null;
+}
+
+export interface StatementDsaTopicSummary {
+  topic: string;
+  count: number;
+  avgConfidence: number | null;
+  ratedConfidenceCount: number;
+  failSolutionCount: number;
+  resultCount: number;
+  failSolutionRatePct: number;
+  weaknessScore: number;
+}
+
+export interface StatementDsaWeeklyRollup {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  problems: number;
+  revisions: number;
+  minutes: number;
+  avgConfidence: number | null;
+  weeklyGoal: number;
+  metGoal: boolean;
+}
+
+export interface StatementDsaDailyPoint {
+  date: string;
+  problems: number;
+  revisions: number;
+  minutes: number;
+  avgConfidence: number | null;
+}
+
+export interface StatementDsaTotals {
+  problems: number;
+  uniqueProblems: number;
+  revisions: number;
+  firstAttempts: number;
+  loggedDays: number;
+  emptyDays: number;
+  totalMinutes: number;
+  avgMinutes: number | null;
+  timedCount: number;
+  avgConfidence: number | null;
+  ratedConfidenceCount: number;
+  difficultySplit: {
+    Easy: number;
+    Medium: number;
+    Hard: number;
+    Unspecified: number;
+  };
+  resultSplit: {
+    alone: number;
+    hint: number;
+    solution: number;
+    failed: number;
+    unspecified: number;
+  };
+  avgAiScore: number | null;
+  aiScoredCount: number;
+  adviceAppliedRatePct: number | null;
+  adviceAnsweredCount: number;
+  currentStreak: number;
+  longestStreak: number;
+  weeklyGoal: number;
+  weeklyGoalHitRatePct: number | null;
+  weeksMetGoal: number;
+  weeksEvaluated: number;
+  weakTopics: StatementDsaTopicSummary[];
+  allTopics: StatementDsaTopicSummary[];
+  revisionsDueCount: number;
+}
+
 export interface StatementDailyRow {
   date: string;
   dayOfWeek: string;
@@ -139,10 +265,12 @@ export interface StatementDailyRow {
   sleepLogged: boolean;
   journalLogged: boolean;
   habitsLogged: boolean;
+  dsaLogged: boolean;
   runningSleepDebtMinutes: number | null;
   sleep: StatementSleepDay | null;
   journal: StatementJournalDay | null;
   habits: StatementHabitsDay | null;
+  dsa: StatementDsaDay | null;
 }
 
 export interface StatementOpeningClosing {
@@ -251,6 +379,16 @@ export interface StatementPeriodComparison {
     trackedDays: StatementMetricDelta;
     overallCompletionPct: StatementMetricDelta;
   };
+  dsa: {
+    problems: StatementMetricDelta;
+    uniqueProblems: StatementMetricDelta;
+    revisions: StatementMetricDelta;
+    totalMinutes: StatementMetricDelta;
+    avgMinutes: StatementMetricDelta;
+    avgConfidence: StatementMetricDelta;
+    avgAiScore: StatementMetricDelta;
+    adviceAppliedRatePct: StatementMetricDelta;
+  };
 }
 
 export interface StatementBestWeekHighlight {
@@ -345,6 +483,12 @@ export interface Statement {
     sleep: StatementSleepTotals;
     journal: StatementJournalTotals;
     habits: StatementHabitsTotals;
+    dsa: StatementDsaTotals;
+  };
+  dsa: {
+    entries: StatementDsaEntry[];
+    weekly: StatementDsaWeeklyRollup[];
+    dailySeries: StatementDsaDailyPoint[];
   };
   weekly: StatementRollup[];
   monthly: StatementRollup[];
@@ -362,10 +506,12 @@ interface InternalComputedDay {
   sleepLogged: boolean;
   journalLogged: boolean;
   habitsLogged: boolean;
+  dsaLogged: boolean;
   runningSleepDebtMinutes: number | null;
   sleep: StatementSleepDay | null;
   journal: StatementJournalDay | null;
   habits: StatementHabitsDay | null;
+  dsa: StatementDsaDay | null;
 }
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -489,6 +635,156 @@ function sanitizeHabitItemForShareSafe(habit: HabitItem): HabitItem {
   delete cloned.note;
   delete cloned.notes;
   return cloned;
+}
+
+export function isDsaProblemEntryNonBlank(entry: DsaProblemEntry | null | undefined): boolean {
+  if (!entry) return false;
+  if (typeof entry.lcNumber === 'number' && Number.isFinite(entry.lcNumber)) return true;
+  if (entry.title && entry.title.trim().length > 0) return true;
+  if (entry.url && entry.url.trim().length > 0) return true;
+  if (entry.difficulty !== undefined) return true;
+  if (Array.isArray(entry.topics) && entry.topics.some((t) => t.trim().length > 0)) return true;
+  if (entry.result !== undefined) return true;
+  if (typeof entry.minutes === 'number' && Number.isFinite(entry.minutes)) return true;
+  if (typeof entry.confidence === 'number' && Number.isFinite(entry.confidence)) return true;
+  if (entry.claimedTime && entry.claimedTime.trim().length > 0) return true;
+  if (entry.claimedSpace && entry.claimedSpace.trim().length > 0) return true;
+  if (Array.isArray(entry.mistakeTags) && entry.mistakeTags.some((t) => t.trim().length > 0)) return true;
+  if (entry.audioFilePath && entry.audioFilePath.trim().length > 0) return true;
+  if (entry.aiTool !== undefined) return true;
+  if (entry.aiReport && entry.aiReport.trim().length > 0) return true;
+  if (typeof entry.aiScore === 'number' && Number.isFinite(entry.aiScore)) return true;
+  if (entry.improveNext && entry.improveNext.trim().length > 0) return true;
+  if (Array.isArray(entry.improveItems) && entry.improveItems.length > 0) return true;
+  if (entry.appliedPrevious !== undefined) return true;
+  if (entry.notes && entry.notes.trim().length > 0) return true;
+  return false;
+}
+
+function buildFilteredNonBlankDsaStore(store: DsaStore, maxDateKey?: string): DsaStore {
+  const filteredEntries: Record<string, DsaProblemEntry[]> = {};
+  for (const [dateKey, list] of Object.entries(store.entries)) {
+    if (!parseDateKey(dateKey)) continue;
+    if (maxDateKey && dateKey > maxDateKey) continue;
+    const valid = (list ?? []).filter(
+      (e) =>
+        isDsaProblemEntryNonBlank(e) &&
+        Boolean(parseDateKey(e.date)) &&
+        (!maxDateKey || e.date <= maxDateKey)
+    );
+    if (valid.length > 0) {
+      filteredEntries[dateKey] = valid;
+    }
+  }
+  return { config: store.config, entries: filteredEntries };
+}
+
+function computeDsaTopicsForEntries(
+  entries: StatementDsaEntry[],
+  customTopics: string[]
+): { allTopics: StatementDsaTopicSummary[]; weakTopics: StatementDsaTopicSummary[] } {
+  const accumulators = new Map<
+    string,
+    {
+      topic: string;
+      count: number;
+      confSum: number;
+      ratedConfidenceCount: number;
+      failSolutionCount: number;
+      resultCount: number;
+    }
+  >();
+
+  const canonicalByLower = new Map<string, string>();
+  for (const preset of DSA_PRESET_TOPICS) {
+    canonicalByLower.set(preset.toLowerCase(), preset);
+  }
+  for (const custom of customTopics) {
+    const trimmed = custom.trim();
+    if (trimmed && !canonicalByLower.has(trimmed.toLowerCase())) {
+      canonicalByLower.set(trimmed.toLowerCase(), trimmed);
+    }
+  }
+
+  for (const entry of entries) {
+    const seenInEntry = new Set<string>();
+    for (const rawTopic of entry.topics) {
+      const trimmed = rawTopic.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (seenInEntry.has(lower)) continue;
+      seenInEntry.add(lower);
+
+      const canonicalName = canonicalByLower.get(lower) ?? trimmed;
+      let bucket = accumulators.get(lower);
+      if (!bucket) {
+        bucket = {
+          topic: canonicalName,
+          count: 0,
+          confSum: 0,
+          ratedConfidenceCount: 0,
+          failSolutionCount: 0,
+          resultCount: 0,
+        };
+        accumulators.set(lower, bucket);
+      }
+
+      bucket.count += 1;
+      if (entry.confidence !== null && Number.isFinite(entry.confidence)) {
+        bucket.confSum += entry.confidence;
+        bucket.ratedConfidenceCount += 1;
+      }
+      if (entry.result !== null) {
+        bucket.resultCount += 1;
+        if (entry.result === 'failed' || entry.result === 'solution') {
+          bucket.failSolutionCount += 1;
+        }
+      }
+    }
+  }
+
+  const allTopics: StatementDsaTopicSummary[] = Array.from(accumulators.values()).map((b) => {
+    const avgConfidence =
+      b.ratedConfidenceCount > 0 ? Number((b.confSum / b.ratedConfidenceCount).toFixed(2)) : null;
+    const failSolutionRatePct =
+      b.resultCount > 0 ? Math.round((b.failSolutionCount / b.resultCount) * 100) : 0;
+    const confWeakness = avgConfidence !== null ? ((5 - avgConfidence) / 4) * 100 : 50;
+    const weaknessScore = Math.max(
+      0,
+      Math.min(100, Math.round(0.55 * failSolutionRatePct + 0.45 * confWeakness))
+    );
+
+    return {
+      topic: b.topic,
+      count: b.count,
+      avgConfidence,
+      ratedConfidenceCount: b.ratedConfidenceCount,
+      failSolutionCount: b.failSolutionCount,
+      resultCount: b.resultCount,
+      failSolutionRatePct,
+      weaknessScore,
+    };
+  });
+
+  allTopics.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    if (b.weaknessScore !== a.weaknessScore) return b.weaknessScore - a.weaknessScore;
+    return a.topic.localeCompare(b.topic);
+  });
+
+  const weakTopics = allTopics
+    .filter((t) => t.count >= 2)
+    .sort((a, b) => {
+      const aConf = a.avgConfidence ?? 99;
+      const bConf = b.avgConfidence ?? 99;
+      if (aConf !== bConf) return aConf - bConf;
+      if (b.failSolutionRatePct !== a.failSolutionRatePct) {
+        return b.failSolutionRatePct - a.failSolutionRatePct;
+      }
+      return b.count - a.count;
+    });
+
+  return { allTopics, weakTopics };
 }
 
 function extractHabitDayNote(habit: HabitItem, dateKey: string): string {
@@ -748,6 +1044,9 @@ interface PeriodComputationResult {
   opening: StatementOpeningClosing;
   closing: StatementOpeningClosing;
   totals: Statement['totals'];
+  dsaEntries: StatementDsaEntry[];
+  dsaWeekly: StatementDsaWeeklyRollup[];
+  dsaDailySeries: StatementDsaDailyPoint[];
 }
 
 function computePeriodData(args: {
@@ -756,6 +1055,7 @@ function computePeriodData(args: {
   habitColumns: StatementHabitColumn[];
   habitTrackers: ExportedHabitTrackerEntry[];
   allFlatHabits: HabitItem[];
+  dsaStore: DsaStore;
   from: string;
   to: string;
   include: StatementInclude;
@@ -767,6 +1067,7 @@ function computePeriodData(args: {
     habitColumns,
     habitTrackers,
     allFlatHabits,
+    dsaStore,
     from,
     to,
     include,
@@ -950,7 +1251,36 @@ function computePeriodData(args: {
       }
     }
 
-    const anyLogged = sleepLogged || journalLogged || habitsActive;
+    const dsaRawList = include.dsa ? dsaStore.entries[dateKey] ?? [] : [];
+    const dsaValidList = include.dsa
+      ? [...dsaRawList]
+          .filter((e) => isDsaProblemEntryNonBlank(e))
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      : [];
+    const dsaLogged = Boolean(include.dsa) && dsaValidList.length > 0;
+    let dsaDay: StatementDsaDay | null = null;
+    if (dsaLogged) {
+      let dayMinutes = 0;
+      let dayRevisions = 0;
+      const dayConfidences: number[] = [];
+      for (const e of dsaValidList) {
+        if (e.attemptType === 'revision') dayRevisions += 1;
+        if (typeof e.minutes === 'number' && Number.isFinite(e.minutes) && e.minutes >= 0) {
+          dayMinutes += e.minutes;
+        }
+        if (typeof e.confidence === 'number' && Number.isFinite(e.confidence)) {
+          dayConfidences.push(e.confidence);
+        }
+      }
+      dsaDay = {
+        problemsCount: dsaValidList.length,
+        revisionsCount: dayRevisions,
+        minutes: Math.round(dayMinutes),
+        avgConfidence: averageOrNull(dayConfidences, 2),
+      };
+    }
+
+    const anyLogged = sleepLogged || journalLogged || habitsActive || dsaLogged;
     const locked = Boolean(sleepDay?.locked || journalDay?.locked);
     const status: StatementDayStatus = !anyLogged ? 'No log' : locked ? 'Locked' : 'Logged';
 
@@ -963,10 +1293,12 @@ function computePeriodData(args: {
       sleepLogged,
       journalLogged,
       habitsLogged: habitsActive,
+      dsaLogged,
       runningSleepDebtMinutes: include.sleep ? runningDebt : null,
       sleep: sleepDay,
       journal: journalDay,
       habits: habitsDay,
+      dsa: dsaDay,
     });
   }
 
@@ -1077,6 +1409,250 @@ function computePeriodData(args: {
       totalDueMarks > 0 ? Math.round((totalDoneMarks / totalDueMarks) * 100) : null,
   };
 
+  // DSA Period Entries, Rollups & Totals
+  const dsaEntries: StatementDsaEntry[] = [];
+  const dsaDailySeries: StatementDsaDailyPoint[] = [];
+  const dsaWeekBuckets = new Map<
+    string,
+    {
+      labelFrom: string;
+      labelTo: string;
+      problems: number;
+      revisions: number;
+      minutes: number;
+      confidences: number[];
+    }
+  >();
+
+  const rawGoal = dsaStore.config.weeklyGoal;
+  const dsaWeeklyGoal =
+    typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal >= 1
+      ? Math.round(rawGoal)
+      : DEFAULT_DSA_CONFIG.weeklyGoal;
+
+  for (const day of days) {
+    const { key: weekKey } = computeIsoWeekKeyAndBounds(day.date);
+    if (include.dsa) {
+      let bucket = dsaWeekBuckets.get(weekKey);
+      if (!bucket) {
+        bucket = {
+          labelFrom: day.date,
+          labelTo: day.date,
+          problems: 0,
+          revisions: 0,
+          minutes: 0,
+          confidences: [],
+        };
+        dsaWeekBuckets.set(weekKey, bucket);
+      } else {
+        bucket.labelTo = day.date;
+      }
+
+      const rawList = [...(dsaStore.entries[day.date] ?? [])]
+        .filter((e) => isDsaProblemEntryNonBlank(e))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+      let dayMins = 0;
+      let dayRevs = 0;
+      const dayConfs: number[] = [];
+
+      for (const e of rawList) {
+        const improveItems = (e.improveItems ?? []).map((item) => ({
+          id: item.id,
+          text: item.text,
+          done: Boolean(item.done),
+        }));
+        const improveDoneCount = improveItems.filter((item) => item.done).length;
+        const improveTotalCount = improveItems.length;
+
+        const mapped: StatementDsaEntry = {
+          id: e.id,
+          date: day.date,
+          lcNumber:
+            typeof e.lcNumber === 'number' && Number.isFinite(e.lcNumber) ? e.lcNumber : null,
+          title: e.title.trim(),
+          url: (e.url ?? '').trim(),
+          difficulty: e.difficulty ?? null,
+          topics: [...(e.topics ?? [])].map((t) => t.trim()).filter(Boolean),
+          attemptType: e.attemptType,
+          result: e.result ?? null,
+          minutes:
+            typeof e.minutes === 'number' && Number.isFinite(e.minutes) && e.minutes >= 0
+              ? Math.round(e.minutes)
+              : null,
+          confidence:
+            typeof e.confidence === 'number' && Number.isFinite(e.confidence) ? e.confidence : null,
+          claimedTime: (e.claimedTime ?? '').trim(),
+          claimedSpace: (e.claimedSpace ?? '').trim(),
+          mistakeTags: [...(e.mistakeTags ?? [])].map((t) => t.trim()).filter(Boolean),
+          audioFilePath: (e.audioFilePath ?? '').trim(),
+          aiTool: e.aiTool ?? null,
+          aiScore:
+            typeof e.aiScore === 'number' &&
+            Number.isFinite(e.aiScore) &&
+            e.aiScore >= 0 &&
+            e.aiScore <= 10
+              ? Number(e.aiScore.toFixed(1))
+              : null,
+          appliedPrevious: e.appliedPrevious ?? null,
+          improveDoneCount,
+          improveTotalCount,
+          improveNext: (e.improveNext ?? '').trim(),
+          improveItems,
+          aiReport: (e.aiReport ?? '').trim(),
+          notes: (e.notes ?? '').trim(),
+        };
+        dsaEntries.push(mapped);
+
+        bucket.problems += 1;
+        if (mapped.attemptType === 'revision') {
+          dayRevs += 1;
+          bucket.revisions += 1;
+        }
+        if (mapped.minutes !== null) {
+          dayMins += mapped.minutes;
+          bucket.minutes += mapped.minutes;
+        }
+        if (mapped.confidence !== null) {
+          dayConfs.push(mapped.confidence);
+          bucket.confidences.push(mapped.confidence);
+        }
+      }
+
+      dsaDailySeries.push({
+        date: day.date,
+        problems: rawList.length,
+        revisions: dayRevs,
+        minutes: dayMins,
+        avgConfidence: averageOrNull(dayConfs, 2),
+      });
+    }
+  }
+
+  const dsaWeekly: StatementDsaWeeklyRollup[] = include.dsa
+    ? Array.from(dsaWeekBuckets.entries()).map(([key, bucket]) => ({
+        key,
+        label: formatStatementDateRangeLabel(bucket.labelFrom, bucket.labelTo),
+        from: bucket.labelFrom,
+        to: bucket.labelTo,
+        problems: bucket.problems,
+        revisions: bucket.revisions,
+        minutes: bucket.minutes,
+        avgConfidence: averageOrNull(bucket.confidences, 2),
+        weeklyGoal: dsaWeeklyGoal,
+        metGoal: bucket.problems >= dsaWeeklyGoal,
+      }))
+    : [];
+
+  const uniqueProblemKeys = new Set<string>();
+  let dsaRevisions = 0;
+  let dsaFirstAttempts = 0;
+  let dsaTotalMinutes = 0;
+  let dsaTimedCount = 0;
+  const dsaConfidences: number[] = [];
+  const dsaAiScores: number[] = [];
+  let dsaAdviceSum = 0;
+  let dsaAdviceAnsweredCount = 0;
+  const dsaDifficultySplit = { Easy: 0, Medium: 0, Hard: 0, Unspecified: 0 };
+  const dsaResultSplit = { alone: 0, hint: 0, solution: 0, failed: 0, unspecified: 0 };
+
+  for (const entry of dsaEntries) {
+    uniqueProblemKeys.add(
+      getDsaProblemKey({
+        id: entry.id,
+        lcNumber: entry.lcNumber ?? undefined,
+        title: entry.title,
+      })
+    );
+    if (entry.attemptType === 'revision') dsaRevisions += 1;
+    else dsaFirstAttempts += 1;
+
+    if (entry.minutes !== null) {
+      dsaTotalMinutes += entry.minutes;
+      dsaTimedCount += 1;
+    }
+    if (entry.confidence !== null) {
+      dsaConfidences.push(entry.confidence);
+    }
+    if (entry.difficulty === 'Easy') dsaDifficultySplit.Easy += 1;
+    else if (entry.difficulty === 'Medium') dsaDifficultySplit.Medium += 1;
+    else if (entry.difficulty === 'Hard') dsaDifficultySplit.Hard += 1;
+    else dsaDifficultySplit.Unspecified += 1;
+
+    if (entry.result === 'alone') dsaResultSplit.alone += 1;
+    else if (entry.result === 'hint') dsaResultSplit.hint += 1;
+    else if (entry.result === 'solution') dsaResultSplit.solution += 1;
+    else if (entry.result === 'failed') dsaResultSplit.failed += 1;
+    else dsaResultSplit.unspecified += 1;
+
+    if (entry.aiScore !== null) {
+      dsaAiScores.push(entry.aiScore);
+    }
+    if (entry.appliedPrevious === 'yes') {
+      dsaAdviceSum += 1;
+      dsaAdviceAnsweredCount += 1;
+    } else if (entry.appliedPrevious === 'partly') {
+      dsaAdviceSum += 0.5;
+      dsaAdviceAnsweredCount += 1;
+    } else if (entry.appliedPrevious === 'no') {
+      dsaAdviceAnsweredCount += 1;
+    }
+  }
+
+  const dsaLoggedDays = days.filter((d) => d.dsaLogged).length;
+  const filteredNonBlankDsaUpToTo = include.dsa
+    ? buildFilteredNonBlankDsaStore(dsaStore, to)
+    : { config: dsaStore.config, entries: {} };
+  const dsaStreakSummary = include.dsa
+    ? computeDsaStreakAndGoal(filteredNonBlankDsaUpToTo, to)
+    : null;
+  const dsaRevisionsDue = include.dsa
+    ? computeDueForRevision(filteredNonBlankDsaUpToTo, to).length
+    : 0;
+  const { allTopics: dsaAllTopics, weakTopics: dsaWeakTopics } = include.dsa
+    ? computeDsaTopicsForEntries(dsaEntries, dsaStore.config.customTopics)
+    : { allTopics: [], weakTopics: [] };
+
+  const weeksEvaluated = dsaWeekly.length;
+  const weeksMetGoal = dsaWeekly.filter((w) => w.metGoal).length;
+  const weeklyGoalHitRatePct =
+    include.dsa && weeksEvaluated > 0
+      ? Math.round((weeksMetGoal / weeksEvaluated) * 100)
+      : null;
+
+  const dsaTotals: StatementDsaTotals = {
+    problems: dsaEntries.length,
+    uniqueProblems: uniqueProblemKeys.size,
+    revisions: dsaRevisions,
+    firstAttempts: dsaFirstAttempts,
+    loggedDays: dsaLoggedDays,
+    emptyDays: include.dsa ? Math.max(0, totalCalendarDays - dsaLoggedDays) : 0,
+    totalMinutes: dsaTotalMinutes,
+    avgMinutes:
+      dsaTimedCount > 0 ? Math.round((dsaTotalMinutes / dsaTimedCount) * 10) / 10 : null,
+    timedCount: dsaTimedCount,
+    avgConfidence: averageOrNull(dsaConfidences, 2),
+    ratedConfidenceCount: dsaConfidences.length,
+    difficultySplit: dsaDifficultySplit,
+    resultSplit: dsaResultSplit,
+    avgAiScore: averageOrNull(dsaAiScores, 1),
+    aiScoredCount: dsaAiScores.length,
+    adviceAppliedRatePct:
+      dsaAdviceAnsweredCount > 0
+        ? Math.round((dsaAdviceSum / dsaAdviceAnsweredCount) * 100)
+        : null,
+    adviceAnsweredCount: dsaAdviceAnsweredCount,
+    currentStreak: dsaStreakSummary?.currentStreak ?? 0,
+    longestStreak: dsaStreakSummary?.bestStreak ?? 0,
+    weeklyGoal: dsaWeeklyGoal,
+    weeklyGoalHitRatePct,
+    weeksMetGoal,
+    weeksEvaluated,
+    weakTopics: dsaWeakTopics,
+    allTopics: dsaAllTopics,
+    revisionsDueCount: dsaRevisionsDue,
+  };
+
   return {
     days,
     opening,
@@ -1085,7 +1661,11 @@ function computePeriodData(args: {
       sleep: sleepTotals,
       journal: journalTotals,
       habits: habitsTotals,
+      dsa: dsaTotals,
     },
+    dsaEntries,
+    dsaWeekly,
+    dsaDailySeries,
   };
 }
 
@@ -1098,8 +1678,19 @@ function buildCanonicalIncludedData(args: {
   sleepStore: SleepStore;
   journalStore: JournalStore;
   habitTrackers: ExportedHabitTrackerEntry[];
+  dsaStore: DsaStore;
 }): Record<string, unknown> {
-  const { from, to, include, includeEmptyDays, shareSafe, sleepStore, journalStore, habitTrackers } = args;
+  const {
+    from,
+    to,
+    include,
+    includeEmptyDays,
+    shareSafe,
+    sleepStore,
+    journalStore,
+    habitTrackers,
+    dsaStore,
+  } = args;
   const payload: Record<string, unknown> = {
     from,
     to,
@@ -1144,6 +1735,22 @@ function buildCanonicalIncludedData(args: {
     }));
   }
 
+  if (include.dsa) {
+    const entriesInPeriod: Record<string, DsaProblemEntry[]> = {};
+    for (const key of Object.keys(dsaStore.entries).sort()) {
+      if (key >= from && key <= to) {
+        const list = (dsaStore.entries[key] ?? []).filter((e) => isDsaProblemEntryNonBlank(e));
+        if (list.length > 0) {
+          entriesInPeriod[key] = list;
+        }
+      }
+    }
+    payload.dsa = {
+      config: dsaStore.config,
+      entries: entriesInPeriod,
+    };
+  }
+
   return payload;
 }
 
@@ -1167,6 +1774,34 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
         entries: params.journalStore.entries ?? {},
       }
     : { config: { ...DEFAULT_JOURNAL_CONFIG }, entries: {} };
+
+  const dsaStore: DsaStore = params.dsaStore
+    ? {
+        config: {
+          weeklyGoal: params.dsaStore.config?.weeklyGoal ?? DEFAULT_DSA_CONFIG.weeklyGoal,
+          customTopics: [...(params.dsaStore.config?.customTopics ?? [])],
+          reviewIntervals:
+            params.dsaStore.config?.reviewIntervals?.length
+              ? [...params.dsaStore.config.reviewIntervals]
+              : [...DEFAULT_DSA_CONFIG.reviewIntervals],
+        },
+        entries: params.dsaStore.entries ?? {},
+      }
+    : {
+        config: {
+          weeklyGoal: DEFAULT_DSA_CONFIG.weeklyGoal,
+          customTopics: [],
+          reviewIntervals: [...DEFAULT_DSA_CONFIG.reviewIntervals],
+        },
+        entries: {},
+      };
+
+  const normalizedInclude: StatementInclude = {
+    sleep: Boolean(params.include.sleep),
+    journal: Boolean(params.include.journal),
+    habits: Boolean(params.include.habits),
+    dsa: Boolean(params.include.dsa),
+  };
 
   const rawHabitTrackers = (params.habitData ?? []).map((t) => ({
     ...t,
@@ -1199,9 +1834,10 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     habitColumns,
     habitTrackers: rawHabitTrackers,
     allFlatHabits,
+    dsaStore,
     from,
     to,
-    include: params.include,
+    include: normalizedInclude,
     shareSafe: params.shareSafe,
   });
 
@@ -1218,9 +1854,10 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     habitColumns,
     habitTrackers: rawHabitTrackers,
     allFlatHabits,
+    dsaStore,
     from: previousFrom,
     to: previousTo,
-    include: params.include,
+    include: normalizedInclude,
     shareSafe: params.shareSafe,
   });
 
@@ -1312,13 +1949,43 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     },
     habits: {
       trackedDays: makeDelta(
-        params.include.habits ? curT.habits.trackedDays : null,
-        params.include.habits ? prevT.habits.trackedDays : null,
+        normalizedInclude.habits ? curT.habits.trackedDays : null,
+        normalizedInclude.habits ? prevT.habits.trackedDays : null,
         0
       ),
       overallCompletionPct: makeDelta(
         curT.habits.overallCompletionPct,
         prevT.habits.overallCompletionPct,
+        0
+      ),
+    },
+    dsa: {
+      problems: makeDelta(
+        normalizedInclude.dsa ? curT.dsa.problems : null,
+        normalizedInclude.dsa ? prevT.dsa.problems : null,
+        0
+      ),
+      uniqueProblems: makeDelta(
+        normalizedInclude.dsa ? curT.dsa.uniqueProblems : null,
+        normalizedInclude.dsa ? prevT.dsa.uniqueProblems : null,
+        0
+      ),
+      revisions: makeDelta(
+        normalizedInclude.dsa ? curT.dsa.revisions : null,
+        normalizedInclude.dsa ? prevT.dsa.revisions : null,
+        0
+      ),
+      totalMinutes: makeDelta(
+        normalizedInclude.dsa ? curT.dsa.totalMinutes : null,
+        normalizedInclude.dsa ? prevT.dsa.totalMinutes : null,
+        0
+      ),
+      avgMinutes: makeDelta(curT.dsa.avgMinutes, prevT.dsa.avgMinutes, 1),
+      avgConfidence: makeDelta(curT.dsa.avgConfidence, prevT.dsa.avgConfidence, 2),
+      avgAiScore: makeDelta(curT.dsa.avgAiScore, prevT.dsa.avgAiScore, 1),
+      adviceAppliedRatePct: makeDelta(
+        curT.dsa.adviceAppliedRatePct,
+        prevT.dsa.adviceAppliedRatePct,
         0
       ),
     },
@@ -1453,12 +2120,13 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
   const canonicalIncluded = buildCanonicalIncludedData({
     from,
     to,
-    include: params.include,
+    include: normalizedInclude,
     includeEmptyDays: params.includeEmptyDays,
     shareSafe: params.shareSafe,
     sleepStore,
     journalStore,
     habitTrackers: rawHabitTrackers,
+    dsaStore,
   });
   const statementId = await computeShortSha256Hex(canonicalJsonStringify(canonicalIncluded), 10);
 
@@ -1474,10 +2142,12 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     sleepLogged: d.sleepLogged,
     journalLogged: d.journalLogged,
     habitsLogged: d.habitsLogged,
+    dsaLogged: d.dsaLogged,
     runningSleepDebtMinutes: d.runningSleepDebtMinutes,
     sleep: d.sleep,
     journal: d.journal,
     habits: d.habits,
+    dsa: d.dsa,
   }));
 
   const defaultGoalForPeriod = getGoalMinutesForDate(sleepStore.config as SleepConfig, to);
@@ -1489,7 +2159,7 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     holderName: params.holderName?.trim() || resolveDefaultHolderName(),
     shareSafe: params.shareSafe,
     includeEmptyDays: params.includeEmptyDays,
-    include: { ...params.include },
+    include: normalizedInclude,
     period: {
       from,
       to,
@@ -1508,6 +2178,11 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     journalPillars: journalStore.config.pillars.map((p) => ({ id: p.id, name: p.name })),
     sleepGoalMinutes: defaultGoalForPeriod,
     totals: currentPeriod.totals,
+    dsa: {
+      entries: currentPeriod.dsaEntries,
+      weekly: currentPeriod.dsaWeekly,
+      dailySeries: currentPeriod.dsaDailySeries,
+    },
     weekly,
     monthly,
     comparison,

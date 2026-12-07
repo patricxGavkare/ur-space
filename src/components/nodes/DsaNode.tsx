@@ -2155,8 +2155,10 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {exportOpen && dsaStore && (
         <ExportStatementDialog
-          origin="journal"
+          origin="dsa"
           initialPreset="last_30"
+          initialInclude={{ sleep: false, journal: false, habits: false, dsa: true }}
+          initialDsaStore={dsaStore}
           onClose={() => setExportOpen(false)}
         />
       )}
