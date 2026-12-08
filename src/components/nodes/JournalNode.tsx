@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
   AlertTriangle,
   BarChart3,
@@ -162,6 +163,7 @@ function isDraftDifferent(
 }
 
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as JournalPropsData;
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
@@ -675,6 +677,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[1100px] min-w-[1100px] max-w-[1100px] h-[760px] min-h-[760px] max-h-[760px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-indigo-500 ring-2 ring-indigo-500/80 shadow-2xl'

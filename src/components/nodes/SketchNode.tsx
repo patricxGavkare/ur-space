@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import { PenTool, Trash2, Edit3 } from 'lucide-react';
 import type { NodeCallbacks, SketchData } from '../../types/canvas';
 import { renderStrokesToCanvas } from '../../utils/sketchRenderer';
@@ -9,6 +10,7 @@ type SketchNodeData = SketchData & NodeCallbacks;
 const EMPTY_STROKES: SketchData['strokes'] = [];
 
 export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as SketchNodeData;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -54,6 +56,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[180px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}

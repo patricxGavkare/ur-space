@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import { Plus, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import type { NodeCallbacks, TodoData, TodoItem } from '../../types/canvas';
 
 type TodoNodeData = TodoData & NodeCallbacks;
 
 export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as TodoNodeData;
   const [newText, setNewText] = useState('');
 
@@ -48,6 +50,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-4 w-full h-full min-w-[240px] min-h-[200px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}

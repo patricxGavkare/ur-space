@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
   FileText,
   FileCode,
@@ -20,6 +21,7 @@ import { ImageLightbox } from '../ImageLightbox';
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
 
 export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as FileLinkNodeData;
   const [isEditing, setIsEditing] = useState(!nodeData.filePath);
   const [copied, setCopied] = useState(false);
@@ -138,6 +140,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-full h-full flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         isImageCard
           ? 'p-3 min-w-[260px] min-h-[260px] gap-1.5'

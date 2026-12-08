@@ -1388,6 +1388,17 @@ function CanvasApp({
     [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
   );
 
+  useEffect(() => {
+    const preventBrowserCtrlZoom = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      if (e.target instanceof Element && e.target.closest('.react-flow')) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', preventBrowserCtrlZoom, { passive: false, capture: true });
+    return () => window.removeEventListener('wheel', preventBrowserCtrlZoom, true);
+  }, []);
+
   const displayStore = useMemo(
     () => mergeActiveCanvasIntoStore(store, nodes, edges),
     [store, nodes, edges]

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import { ChevronRight, Layers, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
 
@@ -38,6 +39,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as GroupZoneNodeData;
   const label = nodeData.label ?? '';
   const zoneColor = normalizeHexColor(nodeData.color);
@@ -96,6 +98,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       style={{
         borderColor: selected ? zoneColor : hexToRgba(zoneColor, 0.58),
         backgroundColor: hexToRgba(zoneColor, isSubZone ? 0.11 : 0.08),

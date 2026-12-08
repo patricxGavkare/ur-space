@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import { Trash2, Palette, Type } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
 
@@ -22,6 +23,7 @@ const swatchClasses: Record<StickyColor, string> = {
 type StickyNodeData = StickyData & NodeCallbacks;
 
 export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as StickyNodeData;
   const [showColors, setShowColors] = useState(false);
 
@@ -33,6 +35,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card p-4 rounded-2xl shadow-xl border backdrop-blur-sm w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}

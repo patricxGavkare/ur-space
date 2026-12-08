@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
   BarChart3,
   Check,
@@ -95,6 +96,7 @@ function resolveAddPreset(mode: AddPresetMode): {
 }
 
 export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as unknown as HabitNodeData;
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitColorIdx, setNewHabitColorIdx] = useState(0);
@@ -305,6 +307,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-emerald-500/35 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[460px] min-h-[300px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
         selected ? 'ring-2 ring-emerald-500/80 shadow-2xl border-emerald-500' : ''
       }`}

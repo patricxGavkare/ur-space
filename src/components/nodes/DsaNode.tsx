@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
   AlertTriangle,
   Calendar,
@@ -139,6 +140,7 @@ If something in the audio was unclear, say so instead of guessing.`;
 }
 
 export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const nodeData = data as DsaNodeData & NodeCallbacks;
   const todayKey = getTodayDateKey();
 
@@ -551,6 +553,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div
+      onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[1000px] min-w-[1000px] max-w-[1000px] h-[720px] min-h-[720px] max-h-[720px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-amber-500 ring-2 ring-amber-500/80 shadow-2xl'
