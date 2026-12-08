@@ -436,7 +436,7 @@ function toBuffer(bytes) {
 }
 
 ipcMain.handle('export:save-file', async (_event, payload) => {
-  const { defaultName, from, to, ext, formatLabel, bytes } = payload || {};
+  const { defaultName, from, to, ext, formatLabel, bytes, title, originalFilePath } = payload || {};
   const safeExt = String(ext || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
   const fallbackName =
     from && to
@@ -449,16 +449,41 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
     xlsx: [{ name: 'Excel Workbook', extensions: ['xlsx'] }],
     csv: [{ name: 'CSV File', extensions: ['csv'] }],
     md: [{ name: 'Markdown Document', extensions: ['md'] }],
+    png: [{ name: 'PNG Image', extensions: ['png'] }],
   };
 
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save UR_SPACE Report',
+    title: typeof title === 'string' && title.trim() ? title.trim() : 'Save UR_SPACE Report',
     defaultPath: suggestedName,
     filters: filterMap[safeExt] || [{ name: 'All Files', extensions: ['*'] }],
   });
 
   if (result.canceled || !result.filePath) {
     return null;
+  }
+
+  if (typeof originalFilePath === 'string' && originalFilePath.trim()) {
+    try {
+      const chosenResolved = path.resolve(result.filePath).toLowerCase();
+      const origResolved = path.resolve(originalFilePath).toLowerCase();
+      if (chosenResolved === origResolved) {
+        const confirmRes = await dialog.showMessageBox(mainWindow, {
+          type: 'warning',
+          buttons: ['Cancel', 'Overwrite Original'],
+          defaultId: 0,
+          cancelId: 0,
+          title: 'Overwrite Original Image?',
+          message: 'You selected the original image file.',
+          detail:
+            'By default, exports are saved as a separate copy so your original image is preserved. Do you still want to overwrite the original file?',
+        });
+        if (confirmRes.response !== 1) {
+          return null;
+        }
+      }
+    } catch {
+      // Ignore path comparison errors on malformed inputs
+    }
   }
 
   const buffer = toBuffer(bytes);

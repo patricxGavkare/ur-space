@@ -3,11 +3,16 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Check,
+  ChevronDown,
   Circle,
+  Copy,
+  Download,
   Eraser,
   ExternalLink,
   Eye,
   EyeOff,
+  FolderOpen,
   Hand,
   Highlighter,
   Maximize2,
@@ -70,6 +75,11 @@ import {
 } from '../utils/annotationGeometry';
 import type { AnnoBounds, ResizeHandle } from '../utils/annotationGeometry';
 import { renderAnnoItemsToContext } from '../utils/annotationRenderer';
+import {
+  buildAnnotatedDefaultFileName,
+  canvasToPngUint8Array,
+  renderAnnotationExportCanvas,
+} from '../utils/annotationExport';
 
 interface ImageLightboxProps {
   cardId: string;
@@ -185,10 +195,18 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   >(null);
   const [showDrawings, setShowDrawings] = useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportToast, setExportToast] = useState<{
+    message: string;
+    savedPath?: string;
+    error?: boolean;
+  } | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const imgElementRef = useRef<HTMLImageElement | null>(null);
   const penCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const highlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -278,6 +296,14 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   useEffect(() => {
     selectedIdsRef.current = selectedIds;
   }, [selectedIds]);
+
+  useEffect(() => {
+    if (!exportToast) return;
+    const timer = window.setTimeout(() => {
+      setExportToast(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [exportToast]);
 
   const isTextEditing = Boolean(textEditor);
   const textEditorId = textEditor?.editingId ?? null;
@@ -558,6 +584,119 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     flushAnnotationsSaveSync();
     onClose();
   }, [commitTextEditor, onClose, persistCurrentDoc]);
+
+  const handleExportPng = useCallback(
+    async (includeImage: boolean) => {
+      setExportMenuOpen(false);
+      if (isExporting) return;
+      const nw = imgSizeRef.current.width;
+      const nh = imgSizeRef.current.height;
+      if (nw <= 0 || nh <= 0) {
+        setExportToast({ message: 'Image is still loading.', error: true });
+        return;
+      }
+      if (includeImage && !imgElementRef.current) {
+        setExportToast({ message: 'Source image unavailable for export.', error: true });
+        return;
+      }
+
+      setIsExporting(true);
+      try {
+        commitTextEditor();
+        const canvas = renderAnnotationExportCanvas({
+          imageElement: includeImage ? imgElementRef.current : null,
+          naturalWidth: nw,
+          naturalHeight: nh,
+          items: itemsRef.current,
+          includeImage,
+          includeDrawings: true,
+        });
+        const { bytes, blob } = await canvasToPngUint8Array(canvas);
+        const defaultName = buildAnnotatedDefaultFileName(
+          fileName || filePath,
+          includeImage ? '_annotated' : '_drawings_annotated'
+        );
+        const electronApi = getElectronBridge();
+        if (electronApi?.exportSaveFile) {
+          const saved = await electronApi.exportSaveFile({
+            defaultName,
+            from: '',
+            to: '',
+            ext: 'png',
+            formatLabel: includeImage ? 'PNG with drawings' : 'Drawings only PNG',
+            bytes,
+            title: includeImage ? 'Export Annotated PNG' : 'Export Drawings Overlay PNG',
+            originalFilePath: filePath,
+          });
+          if (saved?.path) {
+            setExportToast({
+              message: includeImage
+                ? 'Exported PNG with drawings'
+                : 'Exported drawings-only PNG',
+              savedPath: saved.path,
+            });
+          }
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = defaultName;
+          a.click();
+          URL.revokeObjectURL(url);
+          setExportToast({ message: `Downloaded ${defaultName}` });
+        }
+      } catch (err) {
+        setExportToast({
+          message: err instanceof Error ? err.message : 'Export failed.',
+          error: true,
+        });
+      } finally {
+        setIsExporting(false);
+      }
+    },
+    [commitTextEditor, fileName, filePath, isExporting]
+  );
+
+  const handleCopyToClipboard = useCallback(async () => {
+    setExportMenuOpen(false);
+    if (isExporting) return;
+    const nw = imgSizeRef.current.width;
+    const nh = imgSizeRef.current.height;
+    if (nw <= 0 || nh <= 0 || !imgElementRef.current) {
+      setExportToast({ message: 'Image is not ready to copy.', error: true });
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      commitTextEditor();
+      const canvas = renderAnnotationExportCanvas({
+        imageElement: imgElementRef.current,
+        naturalWidth: nw,
+        naturalHeight: nh,
+        items: showDrawings ? itemsRef.current : [],
+        includeImage: true,
+        includeDrawings: showDrawings,
+      });
+      const { blob } = await canvasToPngUint8Array(canvas);
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+        throw new Error('Clipboard image copy is not supported here.');
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      setExportToast({
+        message: showDrawings
+          ? 'Copied annotated image to clipboard'
+          : 'Copied clean image to clipboard (drawings hidden)',
+      });
+    } catch (err) {
+      setExportToast({
+        message: err instanceof Error ? err.message : 'Clipboard copy failed.',
+        error: true,
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  }, [commitTextEditor, isExporting, showDrawings]);
 
   // Flush synchronously on unmount too
   useEffect(() => {
@@ -918,6 +1057,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           setConfirmClearOpen(false);
           return;
         }
+        if (exportMenuOpen) {
+          setExportMenuOpen(false);
+          return;
+        }
         if (toolPopover) {
           setToolPopover(null);
           return;
@@ -1077,6 +1220,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, [
     commitTextEditor,
     confirmClearOpen,
+    exportMenuOpen,
     handleCloseAndFlush,
     handleDeleteSelected,
     handleDuplicateSelected,
@@ -1319,6 +1463,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setToolPopover(null);
+    setExportMenuOpen(false);
     if (textEditorRef.current) {
       commitTextEditor();
       return;
@@ -1963,6 +2108,60 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             </button>
           </div>
 
+          {/* Export Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isExporting || imgSize.width <= 0}
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white border border-indigo-400/40 text-xs font-semibold shadow-lg transition"
+              title="Export annotated image or copy to clipboard"
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export
+              <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute right-0 mt-2 w-60 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-white/15 p-1.5 text-slate-100 shadow-2xl space-y-0.5 z-[106]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleExportPng(true)}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium hover:bg-white/10 flex items-center gap-2 transition"
+                >
+                  <Download className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span>PNG with drawings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleExportPng(false)}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium hover:bg-white/10 flex items-center gap-2 transition"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Drawings only (transparent PNG)</span>
+                </button>
+                <div className="my-1 border-t border-white/10" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleCopyToClipboard()}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium hover:bg-white/10 flex items-center gap-2 transition"
+                >
+                  <Copy className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>Copy to clipboard</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {onOpenExternal && (
             <button
               type="button"
@@ -1985,6 +2184,47 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Export Status Toast */}
+      {exportToast && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`fixed top-16 right-4 z-[106] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl backdrop-blur-xl border text-xs font-medium shadow-2xl ${
+            exportToast.error
+              ? 'bg-rose-950/92 border-rose-400/45 text-rose-100'
+              : 'bg-slate-900/92 border-emerald-400/40 text-slate-100'
+          }`}
+        >
+          {exportToast.error ? (
+            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{exportToast.message}</span>
+          {exportToast.savedPath && getElectronBridge()?.showItemInFolder && (
+            <button
+              type="button"
+              onClick={() => {
+                if (exportToast.savedPath) {
+                  void getElectronBridge()?.showItemInFolder?.(exportToast.savedPath);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/12 hover:bg-white/20 text-indigo-300 font-semibold transition"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Show in folder
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExportToast(null)}
+            className="p-0.5 rounded-lg hover:bg-white/10 text-slate-400 transition"
+            aria-label="Dismiss toast"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Image Dimension Mismatch Banner */}
       {resizeBannerVisible && (
@@ -2043,6 +2283,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           className="absolute top-0 left-0 pointer-events-none will-change-transform"
         >
           <img
+            ref={imgElementRef}
             src={activeSrc}
             alt={fileName || 'Full size preview'}
             draggable={false}

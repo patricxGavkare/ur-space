@@ -218,6 +218,8 @@ export interface ElectronBridge {
     ext: string;
     formatLabel: string;
     bytes: Uint8Array | string;
+    title?: string;
+    originalFilePath?: string;
   }) => Promise<{ path: string } | null>;
   exportSaveFolder?: (payload: {
     from: string;
