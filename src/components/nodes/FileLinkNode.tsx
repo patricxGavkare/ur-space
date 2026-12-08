@@ -13,8 +13,14 @@ import {
   Check,
   AlertCircle,
   Link2,
+  Pencil,
 } from 'lucide-react';
 import type { FileLinkData, NodeCallbacks } from '../../types/canvas';
+import {
+  ANNOTATIONS_UPDATED_EVENT,
+  getCachedAnnotationCount,
+  loadAnnotationsStoreAsync,
+} from '../../services/annotationStorage';
 import { getElectronBridge } from '../../services/storage';
 import { ImageLightbox } from '../ImageLightbox';
 
@@ -35,6 +41,25 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
   const isImageCard = fileType === 'image';
+  const [annotationCount, setAnnotationCount] = useState<number>(() =>
+    isImageCard ? getCachedAnnotationCount(id) : 0
+  );
+
+  useEffect(() => {
+    if (!isImageCard) return;
+    let cancelled = false;
+    const syncCount = () => {
+      if (!cancelled) {
+        setAnnotationCount(getCachedAnnotationCount(id));
+      }
+    };
+    void loadAnnotationsStoreAsync().then(syncCount);
+    window.addEventListener(ANNOTATIONS_UPDATED_EVENT, syncCount);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(ANNOTATIONS_UPDATED_EVENT, syncCount);
+    };
+  }, [id, isImageCard]);
   const displayTitle =
     fileName ||
     (filePath ? filePath.split(/[/\\]/).pop() || filePath : 'Untitled File');
@@ -285,7 +310,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 type="button"
                 onClick={() => setIsLightboxOpen(true)}
                 title="Click to view full size"
-                className="nodrag flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center cursor-zoom-in hover:border-indigo-400/70 transition"
+                className="nodrag relative flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center cursor-zoom-in hover:border-indigo-400/70 transition"
               >
                 <img
                   src={thumbnailUrl}
@@ -294,6 +319,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   onError={() => setFailedThumbUrl(thumbnailUrl)}
                   className="w-full h-full object-contain block select-none"
                 />
+                {annotationCount > 0 && (
+                  <span
+                    title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
+                    className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm pointer-events-none"
+                  >
+                    <Pencil className="w-2.5 h-2.5" />
+                    {annotationCount}
+                  </span>
+                )}
               </button>
             ) : (
               <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
@@ -307,10 +341,19 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
             )
           ) : (
-            <div className="flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
+            <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
               <div className="p-3 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
                 {getFileIcon('w-8 h-8')}
               </div>
+              {isImageCard && annotationCount > 0 && (
+                <span
+                  title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
+                  className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm pointer-events-none"
+                >
+                  <Pencil className="w-2.5 h-2.5" />
+                  {annotationCount}
+                </span>
+              )}
             </div>
           )}
 
