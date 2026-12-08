@@ -42,6 +42,7 @@ import {
   appendFilteredAnnoPoint,
   doesSegmentTouchAnnoItem,
   roundAnnoCoord,
+  scaleAnnotationDocToDimensions,
   screenToImagePoint,
 } from '../utils/annotationGeometry';
 import { renderAnnoItemsToContext } from '../utils/annotationRenderer';
@@ -98,6 +99,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     'idle'
   );
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [resizeBannerVisible, setResizeBannerVisible] = useState(false);
 
   const [imgSize, setImgSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [vpSize, setVpSize] = useState<{ width: number; height: number }>({
@@ -142,6 +144,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const erasePrevPtRef = useRef<{ x: number; y: number } | null>(null);
   const eraseStartItemsRef = useRef<AnnoItem[] | null>(null);
   const imgSizeRef = useRef(imgSize);
+  const storedDocDimsRef = useRef<{ width: number; height: number } | null>(null);
+  const fullNaturalSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const hasCheckedResizeRef = useRef(false);
   const hasRestoredInitialViewRef = useRef(false);
   const savedDocViewRef = useRef<ImageAnnotationView | undefined>(undefined);
 
@@ -213,6 +218,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           setView(existing.view);
         }
         if (existing.imageWidth > 0 && existing.imageHeight > 0) {
+          storedDocDimsRef.current = {
+            width: existing.imageWidth,
+            height: existing.imageHeight,
+          };
           setImgSize((prev) =>
             prev.width > 0 ? prev : { width: existing.imageWidth, height: existing.imageHeight }
           );
@@ -244,6 +253,50 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       cancelled = true;
     };
   }, [filePath]);
+
+  const checkDimensionMismatchIfReady = useCallback(() => {
+    if (!storeReady || hasCheckedResizeRef.current) return;
+    const nat = fullNaturalSizeRef.current;
+    if (!nat || nat.width <= 0 || nat.height <= 0) return;
+    hasCheckedResizeRef.current = true;
+
+    const prevDims = storedDocDimsRef.current;
+    if (
+      prevDims &&
+      prevDims.width > 0 &&
+      prevDims.height > 0 &&
+      (prevDims.width !== nat.width || prevDims.height !== nat.height) &&
+      itemsRef.current.length > 0
+    ) {
+      const scaledDoc = scaleAnnotationDocToDimensions(
+        {
+          cardId,
+          imageWidth: prevDims.width,
+          imageHeight: prevDims.height,
+          items: itemsRef.current,
+          view: viewRef.current,
+          prefs: prefsRef.current,
+          updatedAt: new Date().toISOString(),
+        },
+        nat.width,
+        nat.height
+      );
+      imgSizeRef.current = { width: nat.width, height: nat.height };
+      setImgSize({ width: nat.width, height: nat.height });
+      itemsRef.current = scaledDoc.items;
+      setItems(scaledDoc.items);
+      storedDocDimsRef.current = { width: nat.width, height: nat.height };
+      upsertAnnotationDocAndScheduleSave(scaledDoc, (st) => setSaveStatus(st));
+      setResizeBannerVisible(true);
+    }
+  }, [cardId, storeReady]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      checkDimensionMismatchIfReady();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [checkDimensionMismatchIfReady]);
 
   // Measure viewport dimensions
   useEffect(() => {
@@ -992,6 +1045,39 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         </div>
       </div>
 
+      {/* Image Dimension Mismatch Banner */}
+      {resizeBannerVisible && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[103] max-w-[92vw] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-amber-950/90 backdrop-blur-xl border border-amber-400/45 text-amber-100 text-xs shadow-2xl"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+          <span>The image file changed; drawings were scaled to fit. Check alignment.</span>
+          <button
+            type="button"
+            onClick={() => {
+              const prev = itemsRef.current;
+              setResizeBannerVisible(false);
+              if (prev.length > 0) {
+                commitItemsWithUndo(prev, []);
+              }
+            }}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-semibold whitespace-nowrap transition"
+          >
+            Clear drawings
+          </button>
+          <button
+            type="button"
+            onClick={() => setResizeBannerVisible(false)}
+            className="p-1 rounded-lg hover:bg-white/10 text-amber-200 transition"
+            aria-label="Dismiss resize notice"
+            title="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Transform Stage + Viewport Overlays */}
       <div
         ref={viewportRef}
@@ -1022,8 +1108,21 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             onLoad={(e) => {
               const nw = e.currentTarget.naturalWidth;
               const nh = e.currentTarget.naturalHeight;
-              if (nw > 0 && nh > 0) {
+              if (nw <= 0 || nh <= 0) return;
+
+              const electronApi = getElectronBridge();
+              const isFinalImage =
+                (!fullImgFailed && loadedFull && loadedFull.path === filePath) ||
+                !electronApi?.fileReadImage ||
+                fullImgFailed;
+
+              if (isFinalImage) {
+                imgSizeRef.current = { width: nw, height: nh };
                 setImgSize({ width: nw, height: nh });
+                fullNaturalSizeRef.current = { width: nw, height: nh };
+                checkDimensionMismatchIfReady();
+              } else {
+                setImgSize((prev) => (prev.width > 0 ? prev : { width: nw, height: nh }));
               }
             }}
             onError={() => {
