@@ -42,8 +42,8 @@ export function computeExportDimensions(
 
   const scale = Math.sqrt(maxTotalPixels / total);
   return {
-    width: Math.max(1, Math.round(natW * scale)),
-    height: Math.max(1, Math.round(natH * scale)),
+    width: Math.max(1, Math.floor(natW * scale)),
+    height: Math.max(1, Math.floor(natH * scale)),
     scale,
   };
 }
