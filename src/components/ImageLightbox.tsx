@@ -25,6 +25,7 @@ import type {
   ImageAnnotationView,
 } from '../types/annotations';
 import {
+  createAnnotationItemId,
   DEFAULT_ANNOTATION_COLORS,
   DEFAULT_HIGHLIGHTER_PREFS,
   DEFAULT_PEN_PREFS,
@@ -37,6 +38,11 @@ import {
   upsertAnnotationDocAndScheduleSave,
 } from '../services/annotationStorage';
 import { getElectronBridge } from '../services/storage';
+import {
+  appendFilteredAnnoPoint,
+  roundAnnoCoord,
+  screenToImagePoint,
+} from '../utils/annotationGeometry';
 import { renderAnnoItemsToContext } from '../utils/annotationRenderer';
 
 interface ImageLightboxProps {
@@ -99,6 +105,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   });
 
   const [items, setItems] = useState<AnnoItem[]>([]);
+  const [activeStroke, setActiveStroke] = useState<AnnoItem | null>(null);
   const [view, setView] = useState<ImageAnnotationView>({ zoom: 1, panX: 0, panY: 0 });
   const [prefs, setPrefs] = useState<ImageAnnotationPrefs>({ ...DEFAULT_PEN_PREFS });
   const [penSettings, setPenSettings] = useState({
@@ -124,6 +131,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const viewRef = useRef(view);
   const prefsRef = useRef(prefs);
   const itemsRef = useRef(items);
+  const activeStrokeRef = useRef<AnnoItem | null>(null);
+  const drawPointerIdRef = useRef<number | null>(null);
   const imgSizeRef = useRef(imgSize);
   const hasRestoredInitialViewRef = useRef(false);
   const savedDocViewRef = useRef<ImageAnnotationView | undefined>(undefined);
@@ -498,7 +507,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      const visibleItems = showDrawings ? items : [];
+      const combinedItems = activeStroke ? [...items, activeStroke] : items;
+      const visibleItems = showDrawings ? combinedItems : [];
       const penItems = visibleItems.filter((i) => i.kind === 'pen');
       const hiItems = visibleItems.filter((i) => i.kind === 'highlighter');
 
@@ -549,14 +559,21 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [items, showDrawings, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
+  }, [activeStroke, items, showDrawings, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
+
+  const toImageCoords = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const sx = rect ? clientX - rect.left : clientX;
+    const sy = rect ? clientY - rect.top : clientY;
+    return screenToImagePoint(sx, sy, viewRef.current.panX, viewRef.current.panY, viewRef.current.zoom);
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setToolPopover(null);
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger touch pan & pinch
+    // Two-finger touch pan & pinch cancels any single-finger drawing
     if (activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
@@ -569,6 +586,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         panY: viewRef.current.panY,
       };
       panDragRef.current = null;
+      activeStrokeRef.current = null;
+      drawPointerIdRef.current = null;
+      setActiveStroke(null);
       return;
     }
 
@@ -583,6 +603,32 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         startPanY: viewRef.current.panY,
       };
       setIsPanning(true);
+      return;
+    }
+
+    if (e.button !== 0 || activePointersRef.current.size > 1) return;
+
+    const currentTool = prefsRef.current.tool;
+    if (currentTool === 'pen' || currentTool === 'highlighter') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drawPointerIdRef.current = e.pointerId;
+      if (!showDrawings) setShowDrawings(true);
+      const brush = currentTool === 'highlighter' ? highlighterSettings : penSettings;
+      const imgPt = toImageCoords(e.clientX, e.clientY);
+      const pressure =
+        e.pointerType === 'pen' && e.pressure > 0
+          ? Math.max(0.1, Math.min(1, e.pressure))
+          : undefined;
+      const stroke: AnnoItem = {
+        id: createAnnotationItemId(),
+        kind: currentTool,
+        color: brush.color,
+        width: Math.max(0.5, roundAnnoCoord(brush.width / Math.max(0.05, viewRef.current.zoom))),
+        opacity: brush.opacity,
+        points: appendFilteredAnnoPoint([], imgPt.x, imgPt.y, pressure, 1),
+      };
+      activeStrokeRef.current = stroke;
+      setActiveStroke(stroke);
     }
   };
 
@@ -620,6 +666,35 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         panX: drag.startPanX + (e.clientX - drag.startX),
         panY: drag.startPanY + (e.clientY - drag.startY),
       }));
+      return;
+    }
+
+    if (activeStrokeRef.current && drawPointerIdRef.current === e.pointerId) {
+      const nativeEvt = e.nativeEvent as PointerEvent;
+      const samples =
+        typeof nativeEvt.getCoalescedEvents === 'function'
+          ? nativeEvt.getCoalescedEvents()
+          : [nativeEvt];
+      const eventList = samples.length > 0 ? samples : [nativeEvt];
+
+      let nextPoints = activeStrokeRef.current.points;
+      for (const sample of eventList) {
+        const imgPt = toImageCoords(sample.clientX, sample.clientY);
+        const pressure =
+          sample.pointerType === 'pen' && sample.pressure > 0
+            ? Math.max(0.1, Math.min(1, sample.pressure))
+            : undefined;
+        nextPoints = appendFilteredAnnoPoint(nextPoints, imgPt.x, imgPt.y, pressure, 1);
+      }
+
+      if (nextPoints !== activeStrokeRef.current.points) {
+        const updatedStroke: AnnoItem = {
+          ...activeStrokeRef.current,
+          points: nextPoints,
+        };
+        activeStrokeRef.current = updatedStroke;
+        setActiveStroke(updatedStroke);
+      }
     }
   };
 
@@ -633,6 +708,20 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       panDragRef.current = null;
       setIsPanning(false);
       persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current);
+      return;
+    }
+
+    if (drawPointerIdRef.current === e.pointerId) {
+      const finished = activeStrokeRef.current;
+      activeStrokeRef.current = null;
+      drawPointerIdRef.current = null;
+      setActiveStroke(null);
+      if (e.type !== 'pointercancel' && finished && finished.points.length > 0) {
+        const nextItems = [...itemsRef.current, finished];
+        itemsRef.current = nextItems;
+        setItems(nextItems);
+        persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
+      }
     }
   };
 
