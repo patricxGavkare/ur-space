@@ -103,14 +103,61 @@ export function findCarryOverImproveContext(
   };
 }
 
-function stripLineMarkdownDecorators(rawLine: string): string {
-  return rawLine
-    .trim()
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/^>\s+/, '')
-    .replace(/^[-*+]\s+(?=\*{0,2}[a-zA-Z])/, '')
-    .replace(/[*`]+/g, '')
-    .trim();
+export type DsaReportSectionKey =
+  | 'SCORE'
+  | 'APPROACH'
+  | 'COMPLEXITY'
+  | 'MISSED'
+  | 'CLARITY'
+  | 'IMPROVE_NEXT'
+  | 'DRILL';
+
+export type DsaReportSections = Partial<Record<DsaReportSectionKey, string>>;
+
+function normalizeHeaderKey(rawKey: string): DsaReportSectionKey {
+  const upper = rawKey.trim().toUpperCase().replace(/\s+/g, '_');
+  if (upper === 'IMPROVE_NEXT') return 'IMPROVE_NEXT';
+  return upper as DsaReportSectionKey;
+}
+
+/**
+ * Finds structured DSA critique headers (`SCORE`, `APPROACH`, `COMPLEXITY`,
+ * `MISSED`, `CLARITY`, `IMPROVE_NEXT`, `DRILL`) anywhere in text—including
+ * mid-line or wrapped in markdown emphasis—and splits text into sections.
+ */
+export function splitDsaReportSections(reportText: string): DsaReportSections {
+  const sections: DsaReportSections = {};
+  if (!reportText || !reportText.trim()) return sections;
+
+  const headerRe =
+    /(?:(?<=^|\r?\n)[ \t]*(?:#{1,6}[ \t]+|[-*+•][ \t]+)?|(?<=[\s.,;!?)(\]]))[ \t]*[*_`"]*(?:(SCORE)[*_`"]*(?:[ \t]*:[*_`"]*|[ \t]*[-–—][ \t]*(?=[*_`"]*\d)|(?=[ \t]*(?:\r?\n|$)))|(APPROACH|COMPLEXITY|MISSED|CLARITY|IMPROVE(?:_|\s+)NEXT|DRILL)[*_`"]*(?:[ \t]*:[*_`"]*|(?=[ \t]*(?:\r?\n|$))))/gi;
+
+  const matches: Array<{
+    key: DsaReportSectionKey;
+    start: number;
+    contentStart: number;
+  }> = [];
+
+  for (const m of reportText.matchAll(headerRe)) {
+    const rawKey = m[1] ?? m[2];
+    if (!rawKey || m.index === undefined) continue;
+    matches.push({
+      key: normalizeHeaderKey(rawKey),
+      start: m.index,
+      contentStart: m.index + m[0].length,
+    });
+  }
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : reportText.length;
+    const rawBody = reportText.slice(cur.contentStart, nextStart).trim();
+    if (sections[cur.key] === undefined) {
+      sections[cur.key] = rawBody;
+    }
+  }
+
+  return sections;
 }
 
 function cleanBulletText(rawLine: string): string {
@@ -123,76 +170,37 @@ function cleanBulletText(rawLine: string): string {
 
 /**
  * Parses an AI interviewer analysis report into editable `aiScore`, `improveItems`,
- * and `improveNext` fields. Case-insensitive and tolerant of markdown (`**SCORE:**`,
- * `### IMPROVE_NEXT:`, `"7/10"`, etc.). Returns `found=false` cleanly when no match exists.
+ * and `improveNext` fields. Case-insensitive and tolerant of markdown and inline
+ * headers (`SCORE: 5 APPROACH: ...`). Returns `found=false` cleanly when no match exists.
  */
 export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
   if (!reportText || !reportText.trim()) {
     return { aiScore: null, improveItems: [], improveNext: '', found: false };
   }
 
-  const lines = reportText.split(/\r?\n/);
+  const sections = splitDsaReportSections(reportText);
   let aiScore: number | null = null;
   const rawBullets: string[] = [];
 
-  let inImproveSection = false;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const normalized = stripLineMarkdownDecorators(trimmed);
-
-    // Detect SCORE line if not found yet
-    if (aiScore === null) {
-      const scoreMatch =
-        /^score\s*[:-]\s*(\d+(?:\.\d+)?)\s*(?:\/\s*10|out\s+of\s+10)?\b/i.exec(normalized);
-      if (scoreMatch) {
-        const parsed = Number(scoreMatch[1]);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10) {
-          aiScore = Math.round(parsed * 10) / 10;
-        }
+  if (sections.SCORE) {
+    const normalizedScore = sections.SCORE.replace(/[*_`]+/g, ' ').trim();
+    const scoreMatch =
+      /^(\d+(?:\.\d+)?)\s*(?:\/\s*10|out\s+of\s+10)?\b/i.exec(normalizedScore);
+    if (scoreMatch) {
+      const parsed = Number(scoreMatch[1]);
+      if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10) {
+        aiScore = Math.round(parsed * 10) / 10;
       }
     }
+  }
 
-    // Check section header transitions
-    const improveHeaderMatch = /^improve[_\s]+next\s*[:-]?(.*)$/i.exec(normalized);
-    if (improveHeaderMatch) {
-      inImproveSection = true;
-      const inlineText = cleanBulletText(improveHeaderMatch[1] ?? '');
-      if (inlineText) {
-        rawBullets.push(inlineText);
-      }
-      continue;
-    }
-
-    if (inImproveSection) {
-      if (!trimmed) {
-        continue;
-      }
-
-      // Stop if another structured section heading starts
-      const isNextSection =
-        /^(score|approach|complexity|missed|clarity|drill|verdict|summary|notes)\s*[:-]/i.test(
-          normalized
-        ) || /^#{1,6}\s+/.test(trimmed);
-      if (isNextSection) {
-        inImproveSection = false;
-        continue;
-      }
-
-      const isBullet = /^(?:[-*•+]|\d+[.)])\s+/.test(trimmed);
-      if (isBullet) {
-        const text = cleanBulletText(trimmed);
-        if (text) rawBullets.push(text);
-      } else {
-        // Non-bullet paragraph after blank or closing remark ends bullet collection
-        // unless zero bullets collected yet and line looks like a single item without marker
-        if (rawBullets.length === 0) {
-          const text = cleanBulletText(trimmed);
-          if (text) rawBullets.push(text);
-        } else {
-          inImproveSection = false;
-        }
-      }
+  if (sections.IMPROVE_NEXT) {
+    const improveLines = sections.IMPROVE_NEXT.split(/\r?\n/);
+    for (const line of improveLines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const cleaned = cleanBulletText(trimmed);
+      if (cleaned) rawBullets.push(cleaned);
     }
   }
 
