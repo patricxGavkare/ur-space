@@ -182,6 +182,7 @@ function buildDsaAiPrompt(entry: DsaProblemEntry): string {
   const titleStr = entry.title.trim() || 'Untitled';
   const attemptLabel = entry.attemptType === 'revision' ? 'Revision' : 'First solve';
   return `I am attaching an audio recording of me explaining my solution to LeetCode #${numStr} ${titleStr} (${attemptLabel}). Analyse it like a strict but fair interviewer. Reply in EXACTLY this format:
+Put each section on its own line, start each line with the section name in capital letters, and use plain text with no bold, tables or LaTeX.
 SCORE: <1-10>
 APPROACH: <1-2 lines: the approach I described, and whether it is correct and optimal>
 COMPLEXITY: <time and space I claimed vs the actual>
