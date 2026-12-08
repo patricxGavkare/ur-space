@@ -160,12 +160,33 @@ export function splitDsaReportSections(reportText: string): DsaReportSections {
   return sections;
 }
 
+function stripMarkdownEmphasis(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(?<![\w\\])\*([^*]+)\*(?!\w)/g, '$1')
+    .replace(/(?<![\w\\])_([^_]+)_(?!\w)/g, '$1')
+    .replace(/\*+/g, '')
+    .trim();
+}
+
 function cleanBulletText(rawLine: string): string {
-  return rawLine
+  const withoutMarker = rawLine
     .trim()
     .replace(/^(?:[-*•+]|\d+[.)])\s+/, '')
-    .replace(/^\*\*|\*\*$/g, '')
     .trim();
+  return stripMarkdownEmphasis(withoutMarker);
+}
+
+function splitImproveSectionItems(sectionText: string): string[] {
+  if (!sectionText || !sectionText.trim()) return [];
+  const rawChunks = sectionText.split(/(?:\r?\n|(?<=^|\s)(?:\*\s+|-\s+|•\s*|\d+[.)]\s+))/);
+  const items: string[] = [];
+  for (const chunk of rawChunks) {
+    const cleaned = cleanBulletText(chunk);
+    if (cleaned) items.push(cleaned);
+  }
+  return items;
 }
 
 /**
@@ -195,13 +216,7 @@ export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
   }
 
   if (sections.IMPROVE_NEXT) {
-    const improveLines = sections.IMPROVE_NEXT.split(/\r?\n/);
-    for (const line of improveLines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const cleaned = cleanBulletText(trimmed);
-      if (cleaned) rawBullets.push(cleaned);
-    }
+    rawBullets.push(...splitImproveSectionItems(sections.IMPROVE_NEXT));
   }
 
   const improveItems: DsaImproveItem[] = rawBullets.map((text, idx) => ({
