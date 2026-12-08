@@ -189,6 +189,18 @@ function splitImproveSectionItems(sectionText: string): string[] {
   return items;
 }
 
+function parseScoreValue(scoreSection: string): number | null {
+  const cleaned = stripMarkdownEmphasis(scoreSection).replace(/[`~]/g, '').trim();
+  if (!cleaned) return null;
+  const scoreMatch =
+    /^(?:[-–—:]\s*)?(\d+(?:\.\d+)?)\s*(?:\/\s*10|out\s+of\s+10)?\b/i.exec(cleaned);
+  if (!scoreMatch) return null;
+  const parsed = Number(scoreMatch[1]);
+  if (!Number.isFinite(parsed)) return null;
+  const rounded = Math.round(parsed * 10) / 10;
+  return Math.max(1, Math.min(10, rounded));
+}
+
 /**
  * Parses an AI interviewer analysis report into editable `aiScore`, `improveItems`,
  * and `improveNext` fields. Case-insensitive and tolerant of markdown and inline
@@ -200,20 +212,8 @@ export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
   }
 
   const sections = splitDsaReportSections(reportText);
-  let aiScore: number | null = null;
+  const aiScore = sections.SCORE ? parseScoreValue(sections.SCORE) : null;
   const rawBullets: string[] = [];
-
-  if (sections.SCORE) {
-    const normalizedScore = sections.SCORE.replace(/[*_`]+/g, ' ').trim();
-    const scoreMatch =
-      /^(\d+(?:\.\d+)?)\s*(?:\/\s*10|out\s+of\s+10)?\b/i.exec(normalizedScore);
-    if (scoreMatch) {
-      const parsed = Number(scoreMatch[1]);
-      if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10) {
-        aiScore = Math.round(parsed * 10) / 10;
-      }
-    }
-  }
 
   if (sections.IMPROVE_NEXT) {
     rawBullets.push(...splitImproveSectionItems(sections.IMPROVE_NEXT));
