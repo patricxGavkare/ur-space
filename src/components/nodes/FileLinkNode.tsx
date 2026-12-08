@@ -386,6 +386,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {isLightboxOpen && !isMissing && isImageCard && thumbnailUrl && (
         <ImageLightbox
+          cardId={id}
           filePath={filePath}
           fileName={displayTitle}
           fallbackUrl={thumbnailUrl}

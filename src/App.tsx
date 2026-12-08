@@ -453,7 +453,7 @@ function CanvasApp({
   // Global Keyboard Shortcuts (Ctrl+Z / Ctrl+Y)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (editingSketchId) return;
+      if (editingSketchId || document.querySelector('[data-ur-lightbox-open="true"]')) return;
 
       const target = e.target as HTMLElement | null;
       if (
