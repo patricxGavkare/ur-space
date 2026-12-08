@@ -7,6 +7,7 @@ import type {
   ImageAnnotationDoc,
   ShapeKind,
 } from '../types/annotations';
+import { createAnnotationItemId } from '../types/annotations';
 
 export const ANNO_UI_FONT_FAMILY =
   'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -37,6 +38,22 @@ export interface AnnoBounds {
   height: number;
 }
 
+let cachedMeasureCtx: CanvasRenderingContext2D | null | undefined;
+
+function getMeasureContext(
+  explicitCtx?: CanvasRenderingContext2D | null
+): CanvasRenderingContext2D | null {
+  if (explicitCtx !== undefined) return explicitCtx;
+  if (cachedMeasureCtx !== undefined) return cachedMeasureCtx;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    cachedMeasureCtx = canvas.getContext('2d');
+  } else {
+    cachedMeasureCtx = null;
+  }
+  return cachedMeasureCtx;
+}
+
 /**
  * Computes axis-aligned text box bounds in IMAGE pixels.
  * Uses CanvasRenderingContext2D.measureText when available, or deterministic metric fallback in Node.
@@ -48,18 +65,19 @@ export function getTextItemBounds(
   const safeFont = Number.isFinite(item.fontSize) && item.fontSize > 0 ? item.fontSize : 18;
   const lineHeight = safeFont * 1.28;
   const lines = (item.text || ' ').split('\n');
+  const ctx = getMeasureContext(measureCtx);
 
   let maxLineW = safeFont * 0.8;
-  if (measureCtx) {
-    measureCtx.save();
-    measureCtx.font = `600 ${safeFont}px ${ANNO_UI_FONT_FAMILY}`;
+  if (ctx) {
+    ctx.save();
+    ctx.font = `600 ${safeFont}px ${ANNO_UI_FONT_FAMILY}`;
     for (const line of lines) {
-      const m = measureCtx.measureText(line || ' ');
+      const m = ctx.measureText(line || ' ');
       if (Number.isFinite(m.width) && m.width > maxLineW) {
         maxLineW = m.width;
       }
     }
-    measureCtx.restore();
+    ctx.restore();
   } else {
     for (const line of lines) {
       const est = Math.max(1, line.length) * safeFont * 0.56;
@@ -513,4 +531,241 @@ export function scaleAnnotationDocToDimensions(
     items: scaledItems,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+/**
+ * Computes axis-aligned bounding box in IMAGE pixels for any annotation item.
+ */
+export function getAnnoItemBounds(
+  item: AnnoItem,
+  measureCtx?: CanvasRenderingContext2D | null
+): AnnoBounds {
+  if (isTextItem(item)) {
+    const b = getTextItemBounds(item, measureCtx);
+    return {
+      minX: b.minX,
+      minY: b.minY,
+      maxX: b.maxX,
+      maxY: b.maxY,
+      width: b.width,
+      height: b.height,
+    };
+  }
+
+  if (isShapeItem(item)) {
+    const minX = Math.min(item.x1, item.x2);
+    const maxX = Math.max(item.x1, item.x2);
+    const minY = Math.min(item.y1, item.y2);
+    const maxY = Math.max(item.y1, item.y2);
+    return {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      width: Math.max(0, maxX - minX),
+      height: Math.max(0, maxY - minY),
+    };
+  }
+
+  const pts = item.points;
+  if (!pts || pts.length === 0) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const pt of pts) {
+    if (pt[0] < minX) minX = pt[0];
+    if (pt[0] > maxX) maxX = pt[0];
+    if (pt[1] < minY) minY = pt[1];
+    if (pt[1] > maxY) maxY = pt[1];
+  }
+  const pad = Math.max(1, item.width / 2);
+  return {
+    minX: roundAnnoCoord(minX - pad),
+    minY: roundAnnoCoord(minY - pad),
+    maxX: roundAnnoCoord(maxX + pad),
+    maxY: roundAnnoCoord(maxY + pad),
+    width: roundAnnoCoord(maxX - minX + pad * 2),
+    height: roundAnnoCoord(maxY - minY + pad * 2),
+  };
+}
+
+export function getCombinedAnnoBounds(
+  items: AnnoItem[],
+  measureCtx?: CanvasRenderingContext2D | null
+): AnnoBounds | null {
+  if (items.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const item of items) {
+    const b = getAnnoItemBounds(item, measureCtx);
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: Math.max(0, maxX - minX),
+    height: Math.max(0, maxY - minY),
+  };
+}
+
+export function doesBoundsIntersectRect(a: AnnoBounds, b: AnnoBounds): boolean {
+  return !(a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY);
+}
+
+export function hitTestAnnoItemAtPoint(
+  imgX: number,
+  imgY: number,
+  item: AnnoItem,
+  toleranceImgPx: number,
+  measureCtx?: CanvasRenderingContext2D | null
+): boolean {
+  if (isTextItem(item)) {
+    const b = getTextItemBounds(item, measureCtx);
+    return (
+      imgX >= b.minX - toleranceImgPx &&
+      imgX <= b.maxX + toleranceImgPx &&
+      imgY >= b.minY - toleranceImgPx &&
+      imgY <= b.maxY + toleranceImgPx
+    );
+  }
+  return doesSegmentTouchAnnoItem(imgX, imgY, imgX, imgY, item, toleranceImgPx);
+}
+
+export function findTopmostItemAtPoint(
+  items: AnnoItem[],
+  imgX: number,
+  imgY: number,
+  toleranceImgPx: number,
+  measureCtx?: CanvasRenderingContext2D | null
+): AnnoItem | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (hitTestAnnoItemAtPoint(imgX, imgY, items[i], toleranceImgPx, measureCtx)) {
+      return items[i];
+    }
+  }
+  return null;
+}
+
+export function translateAnnoItem(item: AnnoItem, dx: number, dy: number): AnnoItem {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return item;
+  if (dx === 0 && dy === 0) return item;
+  if (isTextItem(item)) {
+    return {
+      ...item,
+      x: roundAnnoCoord(item.x + dx),
+      y: roundAnnoCoord(item.y + dy),
+    };
+  }
+  if (isShapeItem(item)) {
+    return {
+      ...item,
+      x1: roundAnnoCoord(item.x1 + dx),
+      y1: roundAnnoCoord(item.y1 + dy),
+      x2: roundAnnoCoord(item.x2 + dx),
+      y2: roundAnnoCoord(item.y2 + dy),
+    };
+  }
+  return {
+    ...item,
+    points: item.points.map((pt) =>
+      pt.length === 3
+        ? [roundAnnoCoord(pt[0] + dx), roundAnnoCoord(pt[1] + dy), pt[2]]
+        : [roundAnnoCoord(pt[0] + dx), roundAnnoCoord(pt[1] + dy)]
+    ),
+  };
+}
+
+export function resizeAnnoItemByHandle(
+  origItem: AnnoShapeItem | AnnoTextItem,
+  origBounds: AnnoBounds,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  keepAspect = false
+): AnnoShapeItem | AnnoTextItem {
+  const safeDx = Number.isFinite(dx) ? dx : 0;
+  const safeDy = Number.isFinite(dy) ? dy : 0;
+
+  let left = origBounds.minX;
+  let right = origBounds.maxX;
+  let top = origBounds.minY;
+  let bottom = origBounds.maxY;
+
+  if (handle.includes('w')) left += safeDx;
+  if (handle.includes('e')) right += safeDx;
+  if (handle.includes('n')) top += safeDy;
+  if (handle.includes('s')) bottom += safeDy;
+
+  if (
+    keepAspect &&
+    (handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw') &&
+    origBounds.width > 1 &&
+    origBounds.height > 1
+  ) {
+    const aspect = origBounds.width / origBounds.height;
+    const rawW = Math.abs(right - left);
+    const rawH = Math.abs(bottom - top);
+    if (rawW / Math.max(1, rawH) > aspect) {
+      const targetH = rawW / aspect;
+      if (handle.includes('n')) top = bottom - (bottom >= top ? targetH : -targetH);
+      else bottom = top + (bottom >= top ? targetH : -targetH);
+    } else {
+      const targetW = rawH * aspect;
+      if (handle.includes('w')) left = right - (right >= left ? targetW : -targetW);
+      else right = left + (right >= left ? targetW : -targetW);
+    }
+  }
+
+  if (isTextItem(origItem)) {
+    const nMinX = Math.min(left, right);
+    const nMaxX = Math.max(left, right);
+    const nMinY = Math.min(top, bottom);
+    const nMaxY = Math.max(top, bottom);
+    const newHeight = Math.max(10, nMaxY - nMinY);
+    const scaleY = newHeight / Math.max(8, origBounds.height);
+    const nextFontSize = Math.max(8, Math.min(320, roundAnnoCoord(origItem.fontSize * scaleY)));
+    return {
+      ...origItem,
+      x: roundAnnoCoord(nMinX),
+      y: roundAnnoCoord(nMinY),
+      fontSize: nextFontSize,
+      ...(nMaxX - nMinX >= 12 ? { width: roundAnnoCoord(nMaxX - nMinX) } : {}),
+      ...(nMaxY - nMinY >= 12 ? { height: roundAnnoCoord(newHeight) } : {}),
+    };
+  }
+
+  // Preserve x1/x2 & y1/y2 directional roles relative to original bounds
+  const x1IsMin = origItem.x1 <= origItem.x2;
+  const y1IsMin = origItem.y1 <= origItem.y2;
+  return {
+    ...origItem,
+    x1: roundAnnoCoord(x1IsMin ? left : right),
+    x2: roundAnnoCoord(x1IsMin ? right : left),
+    y1: roundAnnoCoord(y1IsMin ? top : bottom),
+    y2: roundAnnoCoord(y1IsMin ? bottom : top),
+  };
+}
+
+export function duplicateAnnoItems(itemsToDup: AnnoItem[], offsetImgPx = 20): AnnoItem[] {
+  const off = Number.isFinite(offsetImgPx) ? offsetImgPx : 20;
+  return itemsToDup.map((item) => {
+    const moved = translateAnnoItem(item, off, off);
+    return {
+      ...moved,
+      id: createAnnotationItemId(),
+    };
+  });
 }

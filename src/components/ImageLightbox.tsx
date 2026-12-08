@@ -12,6 +12,7 @@ import {
   Highlighter,
   Maximize2,
   Minus,
+  MousePointer,
   Pen,
   Plus,
   Redo2,
@@ -51,15 +52,23 @@ import {
   ANNO_UI_FONT_FAMILY,
   appendFilteredAnnoPoint,
   applyShapeShiftConstraint,
+  doesBoundsIntersectRect,
   doesSegmentTouchAnnoItem,
+  duplicateAnnoItems,
+  findTopmostItemAtPoint,
+  getAnnoItemBounds,
+  getCombinedAnnoBounds,
   getTextItemBounds,
   isShapeItem,
   isStrokeItem,
   isTextItem,
+  resizeAnnoItemByHandle,
   roundAnnoCoord,
   scaleAnnotationDocToDimensions,
   screenToImagePoint,
+  translateAnnoItem,
 } from '../utils/annotationGeometry';
+import type { AnnoBounds, ResizeHandle } from '../utils/annotationGeometry';
 import { renderAnnoItemsToContext } from '../utils/annotationRenderer';
 
 interface ImageLightboxProps {
@@ -169,7 +178,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     fontSize: number;
     opacity: number;
   } | null>(null);
-  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | 'shape' | 'text' | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [marqueeBox, setMarqueeBox] = useState<AnnoBounds | null>(null);
+  const [toolPopover, setToolPopover] = useState<
+    'select' | 'pen' | 'highlighter' | 'shape' | 'text' | null
+  >(null);
   const [showDrawings, setShowDrawings] = useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -192,6 +205,36 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const eraseStartItemsRef = useRef<AnnoItem[] | null>(null);
   const textEditorRef = useRef(textEditor);
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectedIdsRef = useRef<string[]>(selectedIds);
+  const marqueeStartRef = useRef<{
+    x: number;
+    y: number;
+    additive: boolean;
+    baseSelected: string[];
+  } | null>(null);
+  const selectionDragRef = useRef<
+    | {
+        mode: 'move';
+        pointerId: number;
+        startImgPt: { x: number; y: number };
+        startItems: AnnoItem[];
+        ids: Set<string>;
+        moved: boolean;
+      }
+    | {
+        mode: 'resize';
+        pointerId: number;
+        handle: ResizeHandle;
+        startImgPt: { x: number; y: number };
+        startItems: AnnoItem[];
+        targetId: string;
+        origItem: AnnoShapeItem | AnnoTextItem;
+        origBounds: AnnoBounds;
+        resized: boolean;
+      }
+    | null
+  >(null);
+  const sliderUndoStartRef = useRef<AnnoItem[] | null>(null);
   const imgSizeRef = useRef(imgSize);
   const storedDocDimsRef = useRef<{ width: number; height: number } | null>(null);
   const fullNaturalSizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -231,6 +274,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   useEffect(() => {
     textEditorRef.current = textEditor;
   }, [textEditor]);
+
+  useEffect(() => {
+    selectedIdsRef.current = selectedIds;
+  }, [selectedIds]);
 
   const isTextEditing = Boolean(textEditor);
   const textEditorId = textEditor?.editingId ?? null;
@@ -524,12 +571,16 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       if (nextTool !== 'text' && textEditorRef.current) {
         commitTextEditor();
       }
+      if (nextTool !== 'select' && selectedIdsRef.current.length > 0) {
+        setSelectedIds([]);
+      }
       const currentTool = prefsRef.current.tool;
       if (
         (nextTool === 'pen' ||
           nextTool === 'highlighter' ||
           nextTool === 'shape' ||
-          nextTool === 'text') &&
+          nextTool === 'text' ||
+          (nextTool === 'select' && selectedIdsRef.current.length > 0)) &&
         currentTool === nextTool
       ) {
         setToolPopover((prev) => (prev === nextTool ? null : nextTool));
@@ -581,6 +632,77 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     [commitTextEditor, highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, textSettings]
   );
 
+  const applyStylePatchToSelectedItems = useCallback(
+    (
+      patch: Partial<{ color: string; width: number; opacity: number; fill: boolean }>,
+      deferUndo = false
+    ) => {
+      const sel = selectedIdsRef.current;
+      if (sel.length === 0) return false;
+      const selSet = new Set(sel);
+      const prev = itemsRef.current;
+      const zoomSafe = Math.max(0.05, viewRef.current.zoom);
+      let changed = false;
+
+      const next = prev.map((item) => {
+        if (!selSet.has(item.id)) return item;
+        changed = true;
+        if (isTextItem(item)) {
+          return {
+            ...item,
+            color: patch.color ?? item.color,
+            fontSize:
+              typeof patch.width === 'number'
+                ? Math.max(8, roundAnnoCoord(patch.width / zoomSafe))
+                : item.fontSize,
+            opacity: patch.opacity ?? item.opacity,
+          };
+        }
+        if (isShapeItem(item)) {
+          return {
+            ...item,
+            color: patch.color ?? item.color,
+            width:
+              typeof patch.width === 'number'
+                ? Math.max(0.5, roundAnnoCoord(patch.width / zoomSafe))
+                : item.width,
+            opacity: patch.opacity ?? item.opacity,
+            ...(typeof patch.fill === 'boolean' && (item.kind === 'rect' || item.kind === 'ellipse')
+              ? { fill: patch.fill }
+              : {}),
+          };
+        }
+        return {
+          ...item,
+          color: patch.color ?? item.color,
+          width:
+            typeof patch.width === 'number'
+              ? Math.max(0.5, roundAnnoCoord(patch.width / zoomSafe))
+              : item.width,
+          opacity: patch.opacity ?? item.opacity,
+        };
+      });
+
+      if (!changed) return false;
+      if (deferUndo) {
+        itemsRef.current = next;
+        setItems(next);
+      } else {
+        commitItemsWithUndo(prev, next);
+      }
+      return true;
+    },
+    [commitItemsWithUndo]
+  );
+
+  const finalizeSelectionSliderDrag = useCallback(() => {
+    const startSnapshot = sliderUndoStartRef.current;
+    sliderUndoStartRef.current = null;
+    if (startSnapshot && itemsRef.current !== startSnapshot) {
+      commitItemsWithUndo(startSnapshot, itemsRef.current);
+    }
+  }, [commitItemsWithUndo]);
+
   const updateActiveBrushSetting = useCallback(
     (
       patch: Partial<{
@@ -589,18 +711,37 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         opacity: number;
         kind: ShapeKind;
         fill: boolean;
-      }>
+      }>,
+      options?: { deferUndo?: boolean }
     ) => {
+      if (selectedIdsRef.current.length > 0 && (toolPopover === 'select' || prefsRef.current.tool === 'select')) {
+        applyStylePatchToSelectedItems(patch, options?.deferUndo ?? false);
+        if (patch.color) {
+          const lower = patch.color.toLowerCase();
+          const nextRecent = [
+            lower,
+            ...prefsRef.current.recentColors.filter((c) => c.toLowerCase() !== lower),
+          ].slice(0, 6);
+          const nextPrefs = { ...prefsRef.current, color: lower, recentColors: nextRecent };
+          setPrefs(nextPrefs);
+          if (!options?.deferUndo) {
+            persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
+          }
+        }
+        return;
+      }
+
       const activeTool = prefsRef.current.tool;
       const targetTool =
-        toolPopover ??
-        (activeTool === 'highlighter'
-          ? 'highlighter'
-          : activeTool === 'shape'
-            ? 'shape'
-            : activeTool === 'text'
-              ? 'text'
-              : 'pen');
+        toolPopover && toolPopover !== 'select'
+          ? toolPopover
+          : activeTool === 'highlighter'
+            ? 'highlighter'
+            : activeTool === 'shape'
+              ? 'shape'
+              : activeTool === 'text'
+                ? 'text'
+                : 'pen';
 
       let nextPrefsPatch: Partial<ImageAnnotationPrefs> = {};
       if (targetTool === 'shape') {
@@ -678,7 +819,15 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       setPrefs(nextPrefs);
       persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
     },
-    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, textSettings, toolPopover]
+    [
+      applyStylePatchToSelectedItems,
+      highlighterSettings,
+      penSettings,
+      persistCurrentDoc,
+      shapeSettings,
+      textSettings,
+      toolPopover,
+    ]
   );
 
   const handleUndo = useCallback(() => {
@@ -689,6 +838,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (!showDrawings) setShowDrawings(true);
     itemsRef.current = prevSnapshot;
     setItems(prevSnapshot);
+    const validIds = new Set(prevSnapshot.map((i) => i.id));
+    setSelectedIds((prev) => prev.filter((sid) => validIds.has(sid)));
     persistCurrentDoc(viewRef.current, prevSnapshot, prefsRef.current);
   }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
 
@@ -700,15 +851,54 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (!showDrawings) setShowDrawings(true);
     itemsRef.current = nextSnapshot;
     setItems(nextSnapshot);
+    const validIds = new Set(nextSnapshot.map((i) => i.id));
+    setSelectedIds((prev) => prev.filter((sid) => validIds.has(sid)));
     persistCurrentDoc(viewRef.current, nextSnapshot, prefsRef.current);
   }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
 
   const handleConfirmClearAll = useCallback(() => {
     const prev = itemsRef.current;
     setConfirmClearOpen(false);
+    setSelectedIds([]);
     if (prev.length === 0) return;
     commitItemsWithUndo(prev, []);
   }, [commitItemsWithUndo]);
+
+  const handleDeleteSelected = useCallback(() => {
+    const sel = selectedIdsRef.current;
+    if (sel.length === 0) return;
+    const selSet = new Set(sel);
+    const prev = itemsRef.current;
+    const next = prev.filter((item) => !selSet.has(item.id));
+    setSelectedIds([]);
+    if (next.length !== prev.length) {
+      commitItemsWithUndo(prev, next);
+    }
+  }, [commitItemsWithUndo]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    const sel = selectedIdsRef.current;
+    if (sel.length === 0) return;
+    const selSet = new Set(sel);
+    const prev = itemsRef.current;
+    const toDup = prev.filter((item) => selSet.has(item.id));
+    if (toDup.length === 0) return;
+    const duplicates = duplicateAnnoItems(toDup, 20);
+    setSelectedIds(duplicates.map((d) => d.id));
+    commitItemsWithUndo(prev, [...prev, ...duplicates]);
+  }, [commitItemsWithUndo]);
+
+  const handleNudgeSelected = useCallback(
+    (dx: number, dy: number) => {
+      const sel = selectedIdsRef.current;
+      if (sel.length === 0) return;
+      const selSet = new Set(sel);
+      const prev = itemsRef.current;
+      const next = prev.map((item) => (selSet.has(item.id) ? translateAnnoItem(item, dx, dy) : item));
+      commitItemsWithUndo(prev, next);
+    },
+    [commitItemsWithUndo]
+  );
 
   // Capture Esc, Space, & tool shortcuts while blocking background canvas shortcuts
   useEffect(() => {
@@ -730,6 +920,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         }
         if (toolPopover) {
           setToolPopover(null);
+          return;
+        }
+        if (selectedIdsRef.current.length > 0) {
+          setSelectedIds([]);
           return;
         }
         handleCloseAndFlush();
@@ -763,6 +957,41 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           e.stopPropagation();
           return;
         }
+        if (lower === 'd' && selectedIdsRef.current.length > 0) {
+          e.preventDefault();
+          handleDuplicateSelected();
+          e.stopPropagation();
+          return;
+        }
+        if (lower === 'a' && prefsRef.current.tool === 'select' && showDrawings) {
+          e.preventDefault();
+          setSelectedIds(itemsRef.current.map((i) => i.id));
+          e.stopPropagation();
+          return;
+        }
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIdsRef.current.length > 0) {
+        e.preventDefault();
+        handleDeleteSelected();
+        e.stopPropagation();
+        return;
+      }
+
+      if (
+        selectedIdsRef.current.length > 0 &&
+        (e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        handleNudgeSelected(dx, dy);
+        e.stopPropagation();
+        return;
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -770,6 +999,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         if (key === 'v') {
           e.preventDefault();
           selectTool('hand');
+        } else if (key === 's') {
+          e.preventDefault();
+          selectTool('select');
         } else if (key === 'p') {
           e.preventDefault();
           selectTool('pen');
@@ -842,7 +1074,19 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keyup', handleKeyUp, true);
     };
-  }, [commitTextEditor, confirmClearOpen, handleCloseAndFlush, handleRedo, handleUndo, selectTool, toolPopover]);
+  }, [
+    commitTextEditor,
+    confirmClearOpen,
+    handleCloseAndFlush,
+    handleDeleteSelected,
+    handleDuplicateSelected,
+    handleNudgeSelected,
+    handleRedo,
+    handleUndo,
+    selectTool,
+    showDrawings,
+    toolPopover,
+  ]);
 
   // Non-passive wheel zoom around pointer
   const applyZoomAroundPoint = useCallback(
@@ -1049,6 +1293,29 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
   }, []);
 
+  const startHandleResize = (
+    e: React.PointerEvent<HTMLDivElement>,
+    handle: ResizeHandle,
+    targetItem: AnnoShapeItem | AnnoTextItem,
+    origBounds: AnnoBounds
+  ) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    viewportRef.current?.setPointerCapture(e.pointerId);
+    const startImgPt = toImageCoords(e.clientX, e.clientY);
+    selectionDragRef.current = {
+      mode: 'resize',
+      pointerId: e.pointerId,
+      handle,
+      startImgPt,
+      startItems: itemsRef.current,
+      targetId: targetItem.id,
+      origItem: targetItem,
+      origBounds,
+      resized: false,
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setToolPopover(null);
@@ -1058,7 +1325,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger touch pan & pinch cancels any single-finger drawing or erasing
+    // Two-finger touch pan & pinch cancels any single-finger action
     if (activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
@@ -1076,6 +1343,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       erasePointerIdRef.current = null;
       erasePrevPtRef.current = null;
       eraseStartItemsRef.current = null;
+      selectionDragRef.current = null;
+      marqueeStartRef.current = null;
+      setMarqueeBox(null);
       setActiveStroke(null);
       return;
     }
@@ -1097,6 +1367,64 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (e.button !== 0 || activePointersRef.current.size > 1) return;
 
     const currentTool = prefsRef.current.tool;
+    if (currentTool === 'select') {
+      const imgPt = toImageCoords(e.clientX, e.clientY);
+      const tolerance = 8 / Math.max(0.05, viewRef.current.zoom);
+      const visibleItems = showDrawings ? itemsRef.current : [];
+      const hitItem = findTopmostItemAtPoint(visibleItems, imgPt.x, imgPt.y, tolerance);
+
+      // Also check if clicking inside currently selected bounding box (e.g. hollow center of selected shape)
+      const currentSelected = visibleItems.filter((item) => selectedIdsRef.current.includes(item.id));
+      const unionBox = currentSelected.length > 0 ? getCombinedAnnoBounds(currentSelected) : null;
+      const isInsideUnionBox = Boolean(
+        unionBox &&
+          imgPt.x >= unionBox.minX - tolerance &&
+          imgPt.x <= unionBox.maxX + tolerance &&
+          imgPt.y >= unionBox.minY - tolerance &&
+          imgPt.y <= unionBox.maxY + tolerance
+      );
+
+      if (hitItem || (isInsideUnionBox && !e.shiftKey && currentSelected.length > 0)) {
+        let nextSel = selectedIdsRef.current;
+        if (hitItem) {
+          if (e.shiftKey) {
+            nextSel = nextSel.includes(hitItem.id)
+              ? nextSel.filter((sid) => sid !== hitItem.id)
+              : [...nextSel, hitItem.id];
+          } else if (!nextSel.includes(hitItem.id)) {
+            nextSel = [hitItem.id];
+          }
+          setSelectedIds(nextSel);
+        }
+        if (nextSel.length > 0) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          selectionDragRef.current = {
+            mode: 'move',
+            pointerId: e.pointerId,
+            startImgPt: imgPt,
+            startItems: itemsRef.current,
+            ids: new Set(nextSel),
+            moved: false,
+          };
+        }
+        return;
+      }
+
+      // Empty click: rubber-band selection
+      const baseSelected = e.shiftKey ? selectedIdsRef.current : [];
+      if (!e.shiftKey && selectedIdsRef.current.length > 0) {
+        setSelectedIds([]);
+      }
+      e.currentTarget.setPointerCapture(e.pointerId);
+      marqueeStartRef.current = {
+        x: imgPt.x,
+        y: imgPt.y,
+        additive: e.shiftKey,
+        baseSelected,
+      };
+      setMarqueeBox({ minX: imgPt.x, minY: imgPt.y, maxX: imgPt.x, maxY: imgPt.y, width: 0, height: 0 });
+      return;
+    }
     if (currentTool === 'pen' || currentTool === 'highlighter') {
       e.currentTarget.setPointerCapture(e.pointerId);
       drawPointerIdRef.current = e.pointerId;
@@ -1282,6 +1610,68 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       return;
     }
 
+    if (selectionDragRef.current && selectionDragRef.current.pointerId === e.pointerId) {
+      const drag = selectionDragRef.current;
+      const curPt = toImageCoords(e.clientX, e.clientY);
+      const dx = curPt.x - drag.startImgPt.x;
+      const dy = curPt.y - drag.startImgPt.y;
+      if (drag.mode === 'move') {
+        const nextItems = drag.startItems.map((item) =>
+          drag.ids.has(item.id) ? translateAnnoItem(item, dx, dy) : item
+        );
+        if (Math.abs(dx) >= 0.2 || Math.abs(dy) >= 0.2) {
+          drag.moved = true;
+        }
+        itemsRef.current = nextItems;
+        setItems(nextItems);
+      } else {
+        const nextItems = drag.startItems.map((item) => {
+          if (item.id !== drag.targetId) return item;
+          return resizeAnnoItemByHandle(
+            drag.origItem,
+            drag.origBounds,
+            drag.handle,
+            dx,
+            dy,
+            e.shiftKey
+          );
+        });
+        if (Math.abs(dx) >= 0.2 || Math.abs(dy) >= 0.2) {
+          drag.resized = true;
+        }
+        itemsRef.current = nextItems;
+        setItems(nextItems);
+      }
+      return;
+    }
+
+    if (marqueeStartRef.current) {
+      const curPt = toImageCoords(e.clientX, e.clientY);
+      const start = marqueeStartRef.current;
+      const minX = Math.min(start.x, curPt.x);
+      const maxX = Math.max(start.x, curPt.x);
+      const minY = Math.min(start.y, curPt.y);
+      const maxY = Math.max(start.y, curPt.y);
+      const box: AnnoBounds = {
+        minX,
+        minY,
+        maxX,
+        maxY,
+        width: maxX - minX,
+        height: maxY - minY,
+      };
+      setMarqueeBox(box);
+      const visibleItems = showDrawings ? itemsRef.current : [];
+      const hits = visibleItems
+        .filter((item) => doesBoundsIntersectRect(getAnnoItemBounds(item), box))
+        .map((item) => item.id);
+      const nextSel = start.additive
+        ? Array.from(new Set([...start.baseSelected, ...hits]))
+        : hits;
+      setSelectedIds(nextSel);
+      return;
+    }
+
     if (erasePointerIdRef.current === e.pointerId && erasePrevPtRef.current) {
       const nativeEvt = e.nativeEvent as PointerEvent;
       const samples =
@@ -1334,6 +1724,25 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       return;
     }
 
+    if (selectionDragRef.current && selectionDragRef.current.pointerId === e.pointerId) {
+      const drag = selectionDragRef.current;
+      selectionDragRef.current = null;
+      const didChange = drag.mode === 'move' ? drag.moved : drag.resized;
+      if (e.type !== 'pointercancel' && didChange) {
+        commitItemsWithUndo(drag.startItems, itemsRef.current);
+      } else if (e.type === 'pointercancel') {
+        itemsRef.current = drag.startItems;
+        setItems(drag.startItems);
+      }
+      return;
+    }
+
+    if (marqueeStartRef.current) {
+      marqueeStartRef.current = null;
+      setMarqueeBox(null);
+      return;
+    }
+
     if (erasePointerIdRef.current === e.pointerId) {
       const startItems = eraseStartItemsRef.current;
       erasePointerIdRef.current = null;
@@ -1362,19 +1771,69 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const viewerCursor = useMemo(() => {
     if (isPanning) return 'grabbing';
     if (spacePressed || prefs.tool === 'hand') return 'grab';
+    if (prefs.tool === 'select') return 'default';
     if (prefs.tool === 'eraser') return 'cell';
     if (prefs.tool === 'text') return 'text';
     return 'crosshair';
   }, [isPanning, prefs.tool, spacePressed]);
 
-  const popoverBrush =
-    toolPopover === 'highlighter'
+  const popoverBrush = useMemo(() => {
+    if (toolPopover === 'select' || (prefs.tool === 'select' && selectedIds.length > 0)) {
+      const firstSelected = items.find((i) => selectedIds.includes(i.id));
+      if (firstSelected) {
+        const rawWidth = isTextItem(firstSelected) ? firstSelected.fontSize : firstSelected.width;
+        return {
+          color: firstSelected.color,
+          width: Math.max(1, Math.round(rawWidth * view.zoom)),
+          opacity: firstSelected.opacity,
+          fill: isShapeItem(firstSelected) ? Boolean(firstSelected.fill) : false,
+        };
+      }
+    }
+    return toolPopover === 'highlighter'
       ? highlighterSettings
       : toolPopover === 'shape'
         ? shapeSettings
         : toolPopover === 'text'
           ? textSettings
           : penSettings;
+  }, [
+    highlighterSettings,
+    items,
+    penSettings,
+    prefs.tool,
+    selectedIds,
+    shapeSettings,
+    textSettings,
+    toolPopover,
+    view.zoom,
+  ]);
+
+  const selectedOverlayInfo = useMemo(() => {
+    if (!showDrawings || selectedIds.length === 0) return null;
+    const selectedSet = new Set(selectedIds);
+    const selItems = items.filter((item) => selectedSet.has(item.id));
+    if (selItems.length === 0) return null;
+    const union = getCombinedAnnoBounds(selItems);
+    if (!union) return null;
+    const single = selItems.length === 1 ? selItems[0] : null;
+    const singleResizable =
+      single && (isShapeItem(single) || isTextItem(single)) ? single : null;
+    const itemBounds = selItems.map((item) => ({
+      id: item.id,
+      bounds: getAnnoItemBounds(item),
+    }));
+    const hasFillableShape = selItems.some(
+      (item) => item.kind === 'rect' || item.kind === 'ellipse'
+    );
+    return {
+      union,
+      singleResizable,
+      itemBounds,
+      count: selItems.length,
+      hasFillableShape,
+    };
+  }, [items, selectedIds, showDrawings]);
 
   const textEditorStyle = useMemo(() => {
     if (!textEditor) return null;
@@ -1633,6 +2092,82 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           className="absolute inset-0 pointer-events-none"
         />
 
+        {/* Selection Bounding Boxes & 8 Resize Handles (screen space overlay) */}
+        {selectedOverlayInfo && (
+          <div className="absolute inset-0 pointer-events-none">
+            {selectedOverlayInfo.itemBounds.length > 1 &&
+              selectedOverlayInfo.itemBounds.map(({ id, bounds }) => (
+                <div
+                  key={id}
+                  style={{
+                    left: view.panX + bounds.minX * view.zoom,
+                    top: view.panY + bounds.minY * view.zoom,
+                    width: Math.max(2, bounds.width * view.zoom),
+                    height: Math.max(2, bounds.height * view.zoom),
+                  }}
+                  className="absolute border border-indigo-400/60 border-dashed"
+                />
+              ))}
+
+            {/* Primary Union / Single Bounding Box */}
+            <div
+              style={{
+                left: view.panX + selectedOverlayInfo.union.minX * view.zoom - 2,
+                top: view.panY + selectedOverlayInfo.union.minY * view.zoom - 2,
+                width: Math.max(6, selectedOverlayInfo.union.width * view.zoom + 4),
+                height: Math.max(6, selectedOverlayInfo.union.height * view.zoom + 4),
+              }}
+              className="absolute border border-indigo-400 bg-indigo-500/5"
+            >
+              {selectedOverlayInfo.singleResizable &&
+                (
+                  [
+                    { handle: 'nw', x: 0, y: 0, cursor: 'nwse-resize' },
+                    { handle: 'n', x: 0.5, y: 0, cursor: 'ns-resize' },
+                    { handle: 'ne', x: 1, y: 0, cursor: 'nesw-resize' },
+                    { handle: 'e', x: 1, y: 0.5, cursor: 'ew-resize' },
+                    { handle: 'se', x: 1, y: 1, cursor: 'nwse-resize' },
+                    { handle: 's', x: 0.5, y: 1, cursor: 'ns-resize' },
+                    { handle: 'sw', x: 0, y: 1, cursor: 'nesw-resize' },
+                    { handle: 'w', x: 0, y: 0.5, cursor: 'ew-resize' },
+                  ] as const
+                ).map(({ handle, x, y, cursor }) => (
+                  <div
+                    key={handle}
+                    onPointerDown={(e) =>
+                      startHandleResize(
+                        e,
+                        handle,
+                        selectedOverlayInfo.singleResizable!,
+                        selectedOverlayInfo.union
+                      )
+                    }
+                    style={{
+                      left: `${x * 100}%`,
+                      top: `${y * 100}%`,
+                      transform: 'translate(-50%, -50%)',
+                      cursor,
+                    }}
+                    className="pointer-events-auto absolute w-3 h-3 rounded-sm bg-white border-2 border-indigo-500 shadow-sm hover:scale-125 transition-transform"
+                  />
+                ))}
+            </div>
+          </div>
+        )}
+
+        {/* Rubber-band Selection Marquee */}
+        {marqueeBox && (
+          <div
+            style={{
+              left: view.panX + marqueeBox.minX * view.zoom,
+              top: view.panY + marqueeBox.minY * view.zoom,
+              width: Math.max(1, marqueeBox.width * view.zoom),
+              height: Math.max(1, marqueeBox.height * view.zoom),
+            }}
+            className="absolute pointer-events-none border border-indigo-400 bg-indigo-500/15 rounded-xs"
+          />
+        )}
+
         {/* Inline Auto-Sizing Text Annotation Editor */}
         {textEditor && textEditorStyle && (
           <textarea
@@ -1673,6 +2208,45 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
       {/* Bottom Floating Annotation Toolbar */}
       <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[103] flex flex-col items-center gap-2.5 pointer-events-none">
+        {!toolPopover && selectedOverlayInfo && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/90 backdrop-blur-xl border border-white/15 text-slate-100 text-[11px] font-semibold shadow-xl"
+          >
+            <span className="text-slate-300 pr-1">
+              {selectedOverlayInfo.count} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setToolPopover('select')}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 transition"
+              title="Change selected color & stroke width"
+            >
+              <span
+                className="w-3 h-3 rounded-full border border-white/40"
+                style={{ backgroundColor: popoverBrush.color }}
+              />
+              Style
+            </button>
+            <button
+              type="button"
+              onClick={handleDuplicateSelected}
+              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 transition"
+              title="Duplicate selection (Ctrl+D)"
+            >
+              Duplicate
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteSelected}
+              className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 transition"
+              title="Delete selection (Delete)"
+            >
+              Delete
+            </button>
+          </div>
+        )}
+
         {toolPopover && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
@@ -1680,18 +2254,34 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
               <span>
-                {toolPopover === 'highlighter'
-                  ? 'Highlighter settings'
-                  : toolPopover === 'shape'
-                    ? 'Shapes settings'
-                    : toolPopover === 'text'
-                      ? 'Text settings'
-                      : 'Pen settings'}
+                {toolPopover === 'select'
+                  ? `Selection (${selectedIds.length})`
+                  : toolPopover === 'highlighter'
+                    ? 'Highlighter settings'
+                    : toolPopover === 'shape'
+                      ? 'Shapes settings'
+                      : toolPopover === 'text'
+                        ? 'Text settings'
+                        : 'Pen settings'}
               </span>
               <span className="tabular-nums text-slate-400">
                 {popoverBrush.width}px · {Math.round(popoverBrush.opacity * 100)}%
               </span>
             </div>
+
+            {toolPopover === 'select' && selectedOverlayInfo?.hasFillableShape && (
+              <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pb-1 border-b border-white/10">
+                <span>Fill interior (30% opacity)</span>
+                <input
+                  type="checkbox"
+                  checked={
+                    'fill' in popoverBrush ? Boolean(popoverBrush.fill) : shapeSettings.fill
+                  }
+                  onChange={(e) => updateActiveBrushSetting({ fill: e.target.checked })}
+                  className="accent-indigo-400 rounded cursor-pointer"
+                />
+              </label>
+            )}
 
             {toolPopover === 'shape' && (
               <div className="space-y-2 pb-1 border-b border-white/10">
@@ -1805,7 +2395,23 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
                 max={toolPopover === 'highlighter' ? 60 : toolPopover === 'text' ? 72 : 32}
                 step={1}
                 value={popoverBrush.width}
-                onChange={(e) => updateActiveBrushSetting({ width: Number(e.target.value) })}
+                onPointerDown={() => {
+                  if (selectedIdsRef.current.length > 0 && (toolPopover === 'select' || prefs.tool === 'select')) {
+                    sliderUndoStartRef.current = itemsRef.current;
+                  }
+                }}
+                onChange={(e) => {
+                  const isSelectEdit =
+                    selectedIdsRef.current.length > 0 &&
+                    (toolPopover === 'select' || prefs.tool === 'select');
+                  updateActiveBrushSetting(
+                    { width: Number(e.target.value) },
+                    isSelectEdit && sliderUndoStartRef.current ? { deferUndo: true } : undefined
+                  );
+                }}
+                onPointerUp={finalizeSelectionSliderDrag}
+                onPointerCancel={finalizeSelectionSliderDrag}
+                onBlur={finalizeSelectionSliderDrag}
                 className="w-full accent-indigo-400 cursor-pointer"
               />
             </div>
@@ -1822,7 +2428,23 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
                 max={1}
                 step={0.05}
                 value={popoverBrush.opacity}
-                onChange={(e) => updateActiveBrushSetting({ opacity: Number(e.target.value) })}
+                onPointerDown={() => {
+                  if (selectedIdsRef.current.length > 0 && (toolPopover === 'select' || prefs.tool === 'select')) {
+                    sliderUndoStartRef.current = itemsRef.current;
+                  }
+                }}
+                onChange={(e) => {
+                  const isSelectEdit =
+                    selectedIdsRef.current.length > 0 &&
+                    (toolPopover === 'select' || prefs.tool === 'select');
+                  updateActiveBrushSetting(
+                    { opacity: Number(e.target.value) },
+                    isSelectEdit && sliderUndoStartRef.current ? { deferUndo: true } : undefined
+                  );
+                }}
+                onPointerUp={finalizeSelectionSliderDrag}
+                onPointerCancel={finalizeSelectionSliderDrag}
+                onBlur={finalizeSelectionSliderDrag}
                 className="w-full accent-indigo-400 cursor-pointer"
               />
             </div>
@@ -1845,6 +2467,25 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             aria-label="Hand tool (V)"
           >
             <Hand className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('select')}
+            className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'select'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Select / Move / Resize (S) — Drag to select, click again when selected for style"
+            aria-label="Select tool (S)"
+          >
+            <MousePointer className="w-4 h-4" />
+            {selectedIds.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-indigo-400 text-slate-950 text-[9px] font-bold flex items-center justify-center">
+                {selectedIds.length}
+              </span>
+            )}
           </button>
 
           <button

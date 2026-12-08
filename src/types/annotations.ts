@@ -1,5 +1,5 @@
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
-export type AnnoTool = 'hand' | 'pen' | 'highlighter' | 'shape' | 'text' | 'eraser';
+export type AnnoTool = 'hand' | 'select' | 'pen' | 'highlighter' | 'shape' | 'text' | 'eraser';
 export type AnnoItemKind = 'pen' | 'highlighter' | ShapeKind | 'text';
 
 /**

@@ -173,7 +173,7 @@ function normalizeView(raw: unknown): ImageAnnotationView | undefined {
 
 function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
   if (!isRecord(raw)) return undefined;
-  const validTools: AnnoTool[] = ['hand', 'pen', 'highlighter', 'shape', 'text', 'eraser'];
+  const validTools: AnnoTool[] = ['hand', 'select', 'pen', 'highlighter', 'shape', 'text', 'eraser'];
   const validShapes: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
   const tool = validTools.includes(raw.tool as AnnoTool) ? (raw.tool as AnnoTool) : 'pen';
   const color =
