@@ -67,6 +67,12 @@ export interface ImageAnnotationPrefs {
   /** Opacity in [0..1] */
   opacity: number;
   recentColors: string[];
+  penColor?: string;
+  penWidth?: number;
+  penOpacity?: number;
+  highlighterColor?: string;
+  highlighterWidth?: number;
+  highlighterOpacity?: number;
   shapeKind?: ShapeKind;
   shapeFill?: boolean;
   shapeColor?: string;
@@ -82,6 +88,7 @@ export interface ImageAnnotationDoc {
   imageWidth: number;
   imageHeight: number;
   items: AnnoItem[];
+  locked?: boolean;
   view?: ImageAnnotationView;
   prefs?: ImageAnnotationPrefs;
   updatedAt: string;

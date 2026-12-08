@@ -194,6 +194,10 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
   const shapeOpacityNum = Number(raw.shapeOpacity);
   const textSizeNum = Number(raw.textSize);
   const textOpacityNum = Number(raw.textOpacity);
+  const penWidthNum = Number(raw.penWidth);
+  const penOpacityNum = Number(raw.penOpacity);
+  const highlighterWidthNum = Number(raw.highlighterWidth);
+  const highlighterOpacityNum = Number(raw.highlighterOpacity);
   return {
     tool,
     color,
@@ -206,6 +210,24 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
         ? Math.round(opacityNum * 100) / 100
         : DEFAULT_PEN_PREFS.opacity,
     recentColors: recentColors.slice(0, 8),
+    ...(typeof raw.penColor === 'string' && raw.penColor.trim()
+      ? { penColor: raw.penColor.trim() }
+      : {}),
+    ...(Number.isFinite(penWidthNum) && penWidthNum >= 1 && penWidthNum <= 80
+      ? { penWidth: Math.round(penWidthNum) }
+      : {}),
+    ...(Number.isFinite(penOpacityNum) && penOpacityNum >= 0.05 && penOpacityNum <= 1
+      ? { penOpacity: Math.round(penOpacityNum * 100) / 100 }
+      : {}),
+    ...(typeof raw.highlighterColor === 'string' && raw.highlighterColor.trim()
+      ? { highlighterColor: raw.highlighterColor.trim() }
+      : {}),
+    ...(Number.isFinite(highlighterWidthNum) && highlighterWidthNum >= 1 && highlighterWidthNum <= 80
+      ? { highlighterWidth: Math.round(highlighterWidthNum) }
+      : {}),
+    ...(Number.isFinite(highlighterOpacityNum) && highlighterOpacityNum >= 0.05 && highlighterOpacityNum <= 1
+      ? { highlighterOpacity: Math.round(highlighterOpacityNum * 100) / 100 }
+      : {}),
     ...(shapeKind ? { shapeKind } : {}),
     ...(typeof raw.shapeFill === 'boolean' ? { shapeFill: raw.shapeFill } : {}),
     ...(typeof raw.shapeColor === 'string' && raw.shapeColor.trim()
@@ -264,6 +286,7 @@ export function normalizeAnnotationDoc(
     imageWidth,
     imageHeight,
     items,
+    ...(typeof raw.locked === 'boolean' ? { locked: raw.locked } : {}),
     ...(view ? { view } : {}),
     ...(prefs ? { prefs } : {}),
     updatedAt,

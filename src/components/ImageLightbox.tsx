@@ -15,9 +15,11 @@ import {
   FolderOpen,
   Hand,
   Highlighter,
+  Lock,
   Maximize2,
   Minus,
   MousePointer,
+  MoveHorizontal,
   Pen,
   Plus,
   Redo2,
@@ -25,6 +27,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Unlock,
   X,
 } from 'lucide-react';
 import type {
@@ -194,6 +197,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     'select' | 'pen' | 'highlighter' | 'shape' | 'text' | null
   >(null);
   const [showDrawings, setShowDrawings] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -254,6 +258,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   >(null);
   const sliderUndoStartRef = useRef<AnnoItem[] | null>(null);
   const imgSizeRef = useRef(imgSize);
+  const isLockedRef = useRef(isLocked);
+  const minimapDraggingRef = useRef(false);
   const storedDocDimsRef = useRef<{ width: number; height: number } | null>(null);
   const fullNaturalSizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasCheckedResizeRef = useRef(false);
@@ -298,6 +304,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, [selectedIds]);
 
   useEffect(() => {
+    isLockedRef.current = isLocked;
+  }, [isLocked]);
+
+  useEffect(() => {
     if (!exportToast) return;
     const timer = window.setTimeout(() => {
       setExportToast(null);
@@ -335,21 +345,33 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       const existing = res.store.docs[cardId] ?? getCachedAnnotationDoc(cardId);
       if (existing) {
         setItems(existing.items);
+        if (typeof existing.locked === 'boolean') {
+          setIsLocked(existing.locked);
+        }
         if (existing.prefs) {
           setPrefs(existing.prefs);
-          if (existing.prefs.tool === 'highlighter') {
-            setHighlighterSettings({
-              color: existing.prefs.color,
-              width: existing.prefs.width,
-              opacity: existing.prefs.opacity,
-            });
-          } else if (existing.prefs.tool === 'pen') {
-            setPenSettings({
-              color: existing.prefs.color,
-              width: existing.prefs.width,
-              opacity: existing.prefs.opacity,
-            });
-          }
+          setPenSettings((prev) => ({
+            color:
+              existing.prefs?.penColor ??
+              (existing.prefs?.tool === 'pen' ? existing.prefs.color : prev.color),
+            width:
+              existing.prefs?.penWidth ??
+              (existing.prefs?.tool === 'pen' ? existing.prefs.width : prev.width),
+            opacity:
+              existing.prefs?.penOpacity ??
+              (existing.prefs?.tool === 'pen' ? existing.prefs.opacity : prev.opacity),
+          }));
+          setHighlighterSettings((prev) => ({
+            color:
+              existing.prefs?.highlighterColor ??
+              (existing.prefs?.tool === 'highlighter' ? existing.prefs.color : prev.color),
+            width:
+              existing.prefs?.highlighterWidth ??
+              (existing.prefs?.tool === 'highlighter' ? existing.prefs.width : prev.width),
+            opacity:
+              existing.prefs?.highlighterOpacity ??
+              (existing.prefs?.tool === 'highlighter' ? existing.prefs.opacity : prev.opacity),
+          }));
           setShapeSettings((prev) => ({
             kind: existing.prefs?.shapeKind ?? prev.kind,
             color: existing.prefs?.shapeColor ?? (existing.prefs?.tool === 'shape' ? existing.prefs.color : prev.color),
@@ -466,7 +488,12 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, []);
 
   const persistCurrentDoc = useCallback(
-    (nextView: ImageAnnotationView, nextItems: AnnoItem[], nextPrefs: ImageAnnotationPrefs) => {
+    (
+      nextView: ImageAnnotationView,
+      nextItems: AnnoItem[],
+      nextPrefs: ImageAnnotationPrefs,
+      nextLocked = isLockedRef.current
+    ) => {
       if (!storeReady) return;
       const curImg = imgSizeRef.current;
       const doc: ImageAnnotationDoc = {
@@ -474,6 +501,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         imageWidth: curImg.width,
         imageHeight: curImg.height,
         items: nextItems,
+        locked: nextLocked,
         view: {
           zoom: Math.round(nextView.zoom * 10000) / 10000,
           panX: Math.round(nextView.panX * 10) / 10,
@@ -705,8 +733,24 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     };
   }, []);
 
+  const toggleLockDrawings = useCallback(() => {
+    const nextLocked = !isLockedRef.current;
+    if (nextLocked) {
+      commitTextEditor();
+      setToolPopover(null);
+      setSelectedIds([]);
+    }
+    isLockedRef.current = nextLocked;
+    setIsLocked(nextLocked);
+    persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current, nextLocked);
+  }, [commitTextEditor, persistCurrentDoc]);
+
   const selectTool = useCallback(
     (nextTool: AnnoTool) => {
+      if (isLockedRef.current && nextTool !== 'hand') {
+        setExportToast({ message: 'Drawings are locked. Unlock to edit.', error: false });
+        return;
+      }
       if (nextTool !== 'text' && textEditorRef.current) {
         commitTextEditor();
       }
@@ -732,12 +776,18 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               color: highlighterSettings.color,
               width: highlighterSettings.width,
               opacity: highlighterSettings.opacity,
+              highlighterColor: highlighterSettings.color,
+              highlighterWidth: highlighterSettings.width,
+              highlighterOpacity: highlighterSettings.opacity,
             }
           : nextTool === 'pen'
             ? {
                 color: penSettings.color,
                 width: penSettings.width,
                 opacity: penSettings.opacity,
+                penColor: penSettings.color,
+                penWidth: penSettings.width,
+                penOpacity: penSettings.opacity,
               }
             : nextTool === 'shape'
               ? {
@@ -776,6 +826,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       patch: Partial<{ color: string; width: number; opacity: number; fill: boolean }>,
       deferUndo = false
     ) => {
+      if (isLockedRef.current) return false;
       const sel = selectedIdsRef.current;
       if (sel.length === 0) return false;
       const selSet = new Set(sel);
@@ -930,7 +981,12 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           opacity: patch.opacity ?? highlighterSettings.opacity,
         };
         setHighlighterSettings(updated);
-        nextPrefsPatch = updated;
+        nextPrefsPatch = {
+          ...updated,
+          highlighterColor: updated.color,
+          highlighterWidth: updated.width,
+          highlighterOpacity: updated.opacity,
+        };
       } else {
         const updated = {
           color: patch.color ?? penSettings.color,
@@ -938,7 +994,12 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           opacity: patch.opacity ?? penSettings.opacity,
         };
         setPenSettings(updated);
-        nextPrefsPatch = updated;
+        nextPrefsPatch = {
+          ...updated,
+          penColor: updated.color,
+          penWidth: updated.width,
+          penOpacity: updated.opacity,
+        };
       }
 
       let nextRecent = prefsRef.current.recentColors;
@@ -970,7 +1031,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   );
 
   const handleUndo = useCallback(() => {
-    if (undoStackRef.current.length === 0) return;
+    if (isLockedRef.current || undoStackRef.current.length === 0) return;
     const prevSnapshot = undoStackRef.current.pop()!;
     redoStackRef.current.push(itemsRef.current);
     syncHistoryFlags();
@@ -983,7 +1044,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
 
   const handleRedo = useCallback(() => {
-    if (redoStackRef.current.length === 0) return;
+    if (isLockedRef.current || redoStackRef.current.length === 0) return;
     const nextSnapshot = redoStackRef.current.pop()!;
     undoStackRef.current.push(itemsRef.current);
     syncHistoryFlags();
@@ -996,14 +1057,16 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
 
   const handleConfirmClearAll = useCallback(() => {
-    const prev = itemsRef.current;
     setConfirmClearOpen(false);
+    if (isLockedRef.current) return;
+    const prev = itemsRef.current;
     setSelectedIds([]);
     if (prev.length === 0) return;
     commitItemsWithUndo(prev, []);
   }, [commitItemsWithUndo]);
 
   const handleDeleteSelected = useCallback(() => {
+    if (isLockedRef.current) return;
     const sel = selectedIdsRef.current;
     if (sel.length === 0) return;
     const selSet = new Set(sel);
@@ -1016,6 +1079,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   }, [commitItemsWithUndo]);
 
   const handleDuplicateSelected = useCallback(() => {
+    if (isLockedRef.current) return;
     const sel = selectedIdsRef.current;
     if (sel.length === 0) return;
     const selSet = new Set(sel);
@@ -1029,6 +1093,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const handleNudgeSelected = useCallback(
     (dx: number, dy: number) => {
+      if (isLockedRef.current) return;
       const sel = selectedIdsRef.current;
       if (sel.length === 0) return;
       const selSet = new Set(sel);
@@ -1038,6 +1103,30 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     },
     [commitItemsWithUndo]
   );
+
+  const handleZoomToFit = useCallback(() => {
+    if (imgSize.width <= 0 || imgSize.height <= 0) return;
+    const fit = computeFitView(vpSize.width, vpSize.height, imgSize.width, imgSize.height);
+    setView(fit);
+    persistCurrentDoc(fit, itemsRef.current, prefsRef.current);
+  }, [imgSize.height, imgSize.width, persistCurrentDoc, vpSize.height, vpSize.width]);
+
+  const handleZoomToFitWidth = useCallback(() => {
+    if (imgSize.width <= 0 || imgSize.height <= 0 || vpSize.width <= 0) return;
+    const availW = Math.max(80, vpSize.width - 48);
+    const fitWZoom = clampZoom(availW / imgSize.width);
+    const scaledH = imgSize.height * fitWZoom;
+    const nextView: ImageAnnotationView = {
+      zoom: fitWZoom,
+      panX: Math.round((vpSize.width - imgSize.width * fitWZoom) / 2),
+      panY:
+        scaledH <= vpSize.height - 96
+          ? Math.round((vpSize.height - scaledH) / 2)
+          : 72,
+    };
+    setView(nextView);
+    persistCurrentDoc(nextView, itemsRef.current, prefsRef.current);
+  }, [imgSize.height, imgSize.width, persistCurrentDoc, vpSize.height, vpSize.width]);
 
   // Capture Esc, Space, & tool shortcuts while blocking background canvas shortcuts
   useEffect(() => {
@@ -1081,6 +1170,13 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         setSpacePressed(true);
+        e.stopPropagation();
+        return;
+      }
+
+      if ((e.key === '0' || e.code === 'Numpad0') && !e.altKey) {
+        e.preventDefault();
+        handleZoomToFit();
         e.stopPropagation();
         return;
       }
@@ -1227,6 +1323,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     handleNudgeSelected,
     handleRedo,
     handleUndo,
+    handleZoomToFit,
     selectTool,
     showDrawings,
     toolPopover,
@@ -1271,13 +1368,6 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     return () => el.removeEventListener('wheel', handleWheel);
   }, [applyZoomAroundPoint]);
 
-  const handleZoomToFit = useCallback(() => {
-    if (imgSize.width <= 0 || imgSize.height <= 0) return;
-    const fit = computeFitView(vpSize.width, vpSize.height, imgSize.width, imgSize.height);
-    setView(fit);
-    persistCurrentDoc(fit, itemsRef.current, prefsRef.current);
-  }, [imgSize.height, imgSize.width, persistCurrentDoc, vpSize.height, vpSize.width]);
-
   const handleZoomTo100 = useCallback(
     (clientX?: number, clientY?: number) => {
       const el = viewportRef.current;
@@ -1311,7 +1401,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.stopPropagation();
-      if (showDrawings) {
+      if (showDrawings && !isLockedRef.current) {
         const rect = viewportRef.current?.getBoundingClientRect();
         const sx = rect ? e.clientX - rect.left : e.clientX;
         const sy = rect ? e.clientY - rect.top : e.clientY;
@@ -1495,7 +1585,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       return;
     }
 
-    const shouldPan = e.button === 1 || spacePressed || prefs.tool === 'hand';
+    const shouldPan = e.button === 1 || spacePressed || isLockedRef.current || prefs.tool === 'hand';
     if (shouldPan) {
       if (e.button === 1) e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1915,12 +2005,51 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const viewerCursor = useMemo(() => {
     if (isPanning) return 'grabbing';
-    if (spacePressed || prefs.tool === 'hand') return 'grab';
+    if (spacePressed || isLocked || prefs.tool === 'hand') return 'grab';
     if (prefs.tool === 'select') return 'default';
     if (prefs.tool === 'eraser') return 'cell';
     if (prefs.tool === 'text') return 'text';
     return 'crosshair';
-  }, [isPanning, prefs.tool, spacePressed]);
+  }, [isLocked, isPanning, prefs.tool, spacePressed]);
+
+  const minimapGeometry = useMemo(() => {
+    if (view.zoom <= 2.001 || imgSize.width <= 0 || imgSize.height <= 0) return null;
+    const maxW = 156;
+    const maxH = 104;
+    const miniScale = Math.min(maxW / imgSize.width, maxH / imgSize.height);
+    const width = Math.max(48, Math.round(imgSize.width * miniScale));
+    const height = Math.max(36, Math.round(imgSize.height * miniScale));
+    const rawLeft = (-view.panX / view.zoom) * miniScale;
+    const rawTop = (-view.panY / view.zoom) * miniScale;
+    const rawW = (vpSize.width / view.zoom) * miniScale;
+    const rawH = (vpSize.height / view.zoom) * miniScale;
+    return {
+      width,
+      height,
+      miniScale,
+      vpLeft: Math.max(0, Math.min(width - 6, rawLeft)),
+      vpTop: Math.max(0, Math.min(height - 6, rawTop)),
+      vpWidth: Math.max(8, Math.min(width, rawW)),
+      vpHeight: Math.max(8, Math.min(height, rawH)),
+    };
+  }, [imgSize.height, imgSize.width, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
+
+  const jumpFromMinimapEvent = useCallback(
+    (clientX: number, clientY: number, rect: DOMRect, miniScale: number) => {
+      const localX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+      const localY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+      const imgX = localX / miniScale;
+      const imgY = localY / miniScale;
+      const nextView: ImageAnnotationView = {
+        zoom: viewRef.current.zoom,
+        panX: vpSize.width / 2 - imgX * viewRef.current.zoom,
+        panY: vpSize.height / 2 - imgY * viewRef.current.zoom,
+      };
+      setView(nextView);
+      viewRef.current = nextView;
+    },
+    [vpSize.height, vpSize.width]
+  );
 
   const popoverBrush = useMemo(() => {
     if (toolPopover === 'select' || (prefs.tool === 'select' && selectedIds.length > 0)) {
@@ -2038,6 +2167,12 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               {statusLabel}
             </span>
           )}
+          {isLocked && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border bg-amber-500/20 border-amber-400/45 text-amber-200 backdrop-blur-md shadow-sm">
+              <Lock className="w-3 h-3" />
+              Locked
+            </span>
+          )}
           {recoveryNotice && (
             <button
               type="button"
@@ -2101,10 +2236,19 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               type="button"
               onClick={handleZoomToFit}
               className="h-7 px-2 rounded-lg hover:bg-white/10 text-[11px] font-semibold flex items-center gap-1 transition"
-              title="Fit image to screen (Double-click toggles Fit / 100%)"
+              title="Reset view / Fit image to screen (0)"
             >
               <Maximize2 className="w-3 h-3" />
               Fit
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomToFitWidth}
+              className="h-7 px-2 rounded-lg hover:bg-white/10 text-[11px] font-semibold flex items-center gap-1 transition"
+              title="Fit image width to screen"
+            >
+              <MoveHorizontal className="w-3 h-3" />
+              Width
             </button>
           </div>
 
@@ -2819,7 +2963,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
           <button
             type="button"
-            disabled={!canUndo}
+            disabled={isLocked || !canUndo}
             onClick={handleUndo}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
             title="Undo (Ctrl+Z)"
@@ -2830,7 +2974,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
           <button
             type="button"
-            disabled={!canRedo}
+            disabled={isLocked || !canRedo}
             onClick={handleRedo}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
             title="Redo (Ctrl+Y)"
@@ -2840,6 +2984,20 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           </button>
 
           <div className="w-px h-5 bg-white/15 mx-1" />
+
+          <button
+            type="button"
+            onClick={toggleLockDrawings}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              isLocked
+                ? 'bg-amber-500/25 text-amber-300 border border-amber-400/50'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title={isLocked ? 'Unlock drawings to edit' : 'Lock drawings (view only)'}
+            aria-label={isLocked ? 'Unlock drawings' : 'Lock drawings'}
+          >
+            {isLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+          </button>
 
           <button
             type="button"
@@ -2857,7 +3015,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
           <button
             type="button"
-            disabled={items.length === 0}
+            disabled={isLocked || items.length === 0}
             onClick={() => setConfirmClearOpen(true)}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none transition"
             title="Clear all drawings"
@@ -2867,6 +3025,64 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Minimap (shown when zoomed above 200%) */}
+      {minimapGeometry && (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            minimapDraggingRef.current = true;
+            jumpFromMinimapEvent(
+              e.clientX,
+              e.clientY,
+              e.currentTarget.getBoundingClientRect(),
+              minimapGeometry.miniScale
+            );
+          }}
+          onPointerMove={(e) => {
+            e.stopPropagation();
+            if (!minimapDraggingRef.current) return;
+            jumpFromMinimapEvent(
+              e.clientX,
+              e.clientY,
+              e.currentTarget.getBoundingClientRect(),
+              minimapGeometry.miniScale
+            );
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (minimapDraggingRef.current) {
+              minimapDraggingRef.current = false;
+              persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current);
+            }
+          }}
+          onPointerCancel={(e) => {
+            e.stopPropagation();
+            minimapDraggingRef.current = false;
+          }}
+          style={{ width: minimapGeometry.width, height: minimapGeometry.height }}
+          className="fixed bottom-5 right-4 z-[103] rounded-xl overflow-hidden bg-slate-950/85 border border-white/25 shadow-2xl cursor-pointer backdrop-blur-md"
+          title="Click or drag to pan viewport"
+        >
+          <img
+            src={activeSrc}
+            alt="Minimap"
+            draggable={false}
+            className="w-full h-full object-fill opacity-80 select-none pointer-events-none"
+          />
+          <div
+            style={{
+              left: minimapGeometry.vpLeft,
+              top: minimapGeometry.vpTop,
+              width: minimapGeometry.vpWidth,
+              height: minimapGeometry.vpHeight,
+            }}
+            className="absolute border-2 border-indigo-400 bg-indigo-500/20 pointer-events-none rounded-[2px]"
+          />
+        </div>
+      )}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearOpen && (
