@@ -1,6 +1,6 @@
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
-export type AnnoTool = 'hand' | 'pen' | 'highlighter' | 'shape' | 'eraser';
-export type AnnoItemKind = 'pen' | 'highlighter' | ShapeKind;
+export type AnnoTool = 'hand' | 'pen' | 'highlighter' | 'shape' | 'text' | 'eraser';
+export type AnnoItemKind = 'pen' | 'highlighter' | ShapeKind | 'text';
 
 /**
  * Coordinates in IMAGE pixel space, rounded to 1 decimal place.
@@ -35,7 +35,23 @@ export interface AnnoShapeItem {
   fill?: boolean;
 }
 
-export type AnnoItem = AnnoStrokeItem | AnnoShapeItem;
+export interface AnnoTextItem {
+  id: string;
+  kind: 'text';
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  /** Font size in IMAGE pixels */
+  fontSize: number;
+  /** Opacity in [0..1] */
+  opacity: number;
+  /** Optional explicit box bounds width/height in IMAGE pixels */
+  width?: number;
+  height?: number;
+}
+
+export type AnnoItem = AnnoStrokeItem | AnnoShapeItem | AnnoTextItem;
 
 export interface ImageAnnotationView {
   zoom: number;
@@ -46,7 +62,7 @@ export interface ImageAnnotationView {
 export interface ImageAnnotationPrefs {
   tool: AnnoTool;
   color: string;
-  /** Stroke width slider value in SCREEN pixels (converted to image px when drawing) */
+  /** Stroke width / font size slider value in SCREEN pixels (converted to image px when placing) */
   width: number;
   /** Opacity in [0..1] */
   opacity: number;
@@ -56,6 +72,9 @@ export interface ImageAnnotationPrefs {
   shapeColor?: string;
   shapeWidth?: number;
   shapeOpacity?: number;
+  textColor?: string;
+  textSize?: number;
+  textOpacity?: number;
 }
 
 export interface ImageAnnotationDoc {
@@ -102,6 +121,12 @@ export const DEFAULT_HIGHLIGHTER_PREFS: Omit<ImageAnnotationPrefs, 'tool' | 'rec
   width: 18,
   opacity: 0.35,
 };
+
+export const DEFAULT_TEXT_PREFS = {
+  color: '#ef4444',
+  fontSize: 18,
+  opacity: 1,
+} as const;
 
 export function createDefaultAnnotationsStore(): AnnotationsStore {
   return {

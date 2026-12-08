@@ -17,6 +17,7 @@ import {
   Redo2,
   Square,
   Trash2,
+  Type,
   Undo2,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import type {
   AnnoItem,
   AnnoShapeItem,
   AnnoStrokeItem,
+  AnnoTextItem,
   AnnoTool,
   ImageAnnotationDoc,
   ImageAnnotationPrefs,
@@ -35,6 +37,7 @@ import {
   DEFAULT_ANNOTATION_COLORS,
   DEFAULT_HIGHLIGHTER_PREFS,
   DEFAULT_PEN_PREFS,
+  DEFAULT_TEXT_PREFS,
 } from '../types/annotations';
 import {
   acceptAnnotationRecoveryWithDocAsync,
@@ -45,10 +48,14 @@ import {
 } from '../services/annotationStorage';
 import { getElectronBridge } from '../services/storage';
 import {
+  ANNO_UI_FONT_FAMILY,
   appendFilteredAnnoPoint,
   applyShapeShiftConstraint,
   doesSegmentTouchAnnoItem,
+  getTextItemBounds,
   isShapeItem,
+  isStrokeItem,
+  isTextItem,
   roundAnnoCoord,
   scaleAnnotationDocToDimensions,
   screenToImagePoint,
@@ -144,7 +151,25 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     opacity: DEFAULT_PEN_PREFS.opacity,
     fill: false,
   });
-  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | 'shape' | null>(null);
+  const [textSettings, setTextSettings] = useState<{
+    color: string;
+    width: number;
+    opacity: number;
+  }>({
+    color: DEFAULT_TEXT_PREFS.color,
+    width: DEFAULT_TEXT_PREFS.fontSize,
+    opacity: DEFAULT_TEXT_PREFS.opacity,
+  });
+  const [textEditor, setTextEditor] = useState<{
+    editingId: string | null;
+    x: number;
+    y: number;
+    text: string;
+    color: string;
+    fontSize: number;
+    opacity: number;
+  } | null>(null);
+  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | 'shape' | 'text' | null>(null);
   const [showDrawings, setShowDrawings] = useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -165,6 +190,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const erasePointerIdRef = useRef<number | null>(null);
   const erasePrevPtRef = useRef<{ x: number; y: number } | null>(null);
   const eraseStartItemsRef = useRef<AnnoItem[] | null>(null);
+  const textEditorRef = useRef(textEditor);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const imgSizeRef = useRef(imgSize);
   const storedDocDimsRef = useRef<{ width: number; height: number } | null>(null);
   const fullNaturalSizeRef = useRef<{ width: number; height: number } | null>(null);
@@ -200,6 +227,23 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   useEffect(() => {
     imgSizeRef.current = imgSize;
   }, [imgSize]);
+
+  useEffect(() => {
+    textEditorRef.current = textEditor;
+  }, [textEditor]);
+
+  const isTextEditing = Boolean(textEditor);
+  const textEditorId = textEditor?.editingId ?? null;
+  const textEditorX = textEditor?.x ?? 0;
+  const textEditorY = textEditor?.y ?? 0;
+
+  useEffect(() => {
+    if (!isTextEditing) return;
+    const timer = window.setTimeout(() => {
+      textInputRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isTextEditing, textEditorId, textEditorX, textEditorY]);
 
   // Load persisted annotation doc for this card
   useEffect(() => {
@@ -239,6 +283,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             width: existing.prefs?.shapeWidth ?? (existing.prefs?.tool === 'shape' ? existing.prefs.width : prev.width),
             opacity: existing.prefs?.shapeOpacity ?? (existing.prefs?.tool === 'shape' ? existing.prefs.opacity : prev.opacity),
             fill: existing.prefs?.shapeFill ?? prev.fill,
+          }));
+          setTextSettings((prev) => ({
+            color: existing.prefs?.textColor ?? (existing.prefs?.tool === 'text' ? existing.prefs.color : prev.color),
+            width: existing.prefs?.textSize ?? (existing.prefs?.tool === 'text' ? existing.prefs.width : prev.width),
+            opacity: existing.prefs?.textOpacity ?? (existing.prefs?.tool === 'text' ? existing.prefs.opacity : prev.opacity),
           }));
         }
         if (existing.view) {
@@ -378,11 +427,90 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
   }, [storeReady, imgSize.width, imgSize.height, vpSize.width, vpSize.height]);
 
+  const syncHistoryFlags = useCallback(() => {
+    setCanUndo(undoStackRef.current.length > 0);
+    setCanRedo(redoStackRef.current.length > 0);
+  }, []);
+
+  const commitItemsWithUndo = useCallback(
+    (prevItemsSnapshot: AnnoItem[], nextItems: AnnoItem[]) => {
+      undoStackRef.current.push(prevItemsSnapshot);
+      if (undoStackRef.current.length > 100) {
+        undoStackRef.current.shift();
+      }
+      redoStackRef.current = [];
+      syncHistoryFlags();
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+      persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
+    },
+    [persistCurrentDoc, syncHistoryFlags]
+  );
+
+  const commitTextEditor = useCallback(() => {
+    const ed = textEditorRef.current;
+    if (!ed) return;
+    textEditorRef.current = null;
+    setTextEditor(null);
+    const cleaned = ed.text.replace(/\r\n/g, '\n');
+    const hasContent = cleaned.trim().length > 0;
+    const prev = itemsRef.current;
+
+    if (ed.editingId) {
+      if (!hasContent) {
+        const next = prev.filter((item) => item.id !== ed.editingId);
+        if (next.length !== prev.length) {
+          commitItemsWithUndo(prev, next);
+        }
+        return;
+      }
+      const existingItem = prev.find((item) => item.id === ed.editingId);
+      if (
+        existingItem &&
+        isTextItem(existingItem) &&
+        existingItem.text === cleaned &&
+        existingItem.color === ed.color &&
+        existingItem.fontSize === ed.fontSize &&
+        existingItem.opacity === ed.opacity
+      ) {
+        return;
+      }
+      const next = prev.map((item) => {
+        if (item.id !== ed.editingId || !isTextItem(item)) return item;
+        return {
+          ...item,
+          text: cleaned,
+          color: ed.color,
+          fontSize: ed.fontSize,
+          opacity: ed.opacity,
+          width: undefined,
+          height: undefined,
+        };
+      });
+      commitItemsWithUndo(prev, next);
+      return;
+    }
+
+    if (!hasContent) return;
+    const created: AnnoTextItem = {
+      id: createAnnotationItemId(),
+      kind: 'text',
+      x: roundAnnoCoord(ed.x),
+      y: roundAnnoCoord(ed.y),
+      text: cleaned,
+      color: ed.color,
+      fontSize: ed.fontSize,
+      opacity: ed.opacity,
+    };
+    commitItemsWithUndo(prev, [...prev, created]);
+  }, [commitItemsWithUndo]);
+
   const handleCloseAndFlush = useCallback(() => {
+    commitTextEditor();
     persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current);
     flushAnnotationsSaveSync();
     onClose();
-  }, [onClose, persistCurrentDoc]);
+  }, [commitTextEditor, onClose, persistCurrentDoc]);
 
   // Flush synchronously on unmount too
   useEffect(() => {
@@ -393,9 +521,15 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const selectTool = useCallback(
     (nextTool: AnnoTool) => {
+      if (nextTool !== 'text' && textEditorRef.current) {
+        commitTextEditor();
+      }
       const currentTool = prefsRef.current.tool;
       if (
-        (nextTool === 'pen' || nextTool === 'highlighter' || nextTool === 'shape') &&
+        (nextTool === 'pen' ||
+          nextTool === 'highlighter' ||
+          nextTool === 'shape' ||
+          nextTool === 'text') &&
         currentTool === nextTool
       ) {
         setToolPopover((prev) => (prev === nextTool ? null : nextTool));
@@ -426,7 +560,16 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
                   shapeWidth: shapeSettings.width,
                   shapeOpacity: shapeSettings.opacity,
                 }
-              : null;
+              : nextTool === 'text'
+                ? {
+                    color: textSettings.color,
+                    width: textSettings.width,
+                    opacity: textSettings.opacity,
+                    textColor: textSettings.color,
+                    textSize: textSettings.width,
+                    textOpacity: textSettings.opacity,
+                  }
+                : null;
       const nextPrefs: ImageAnnotationPrefs = {
         ...prefsRef.current,
         tool: nextTool,
@@ -435,7 +578,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       setPrefs(nextPrefs);
       persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
     },
-    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings]
+    [commitTextEditor, highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, textSettings]
   );
 
   const updateActiveBrushSetting = useCallback(
@@ -455,7 +598,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           ? 'highlighter'
           : activeTool === 'shape'
             ? 'shape'
-            : 'pen');
+            : activeTool === 'text'
+              ? 'text'
+              : 'pen');
 
       let nextPrefsPatch: Partial<ImageAnnotationPrefs> = {};
       if (targetTool === 'shape') {
@@ -470,6 +615,33 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           shapeColor: updated.color,
           shapeWidth: updated.width,
           shapeOpacity: updated.opacity,
+        };
+      } else if (targetTool === 'text') {
+        const updated = {
+          color: patch.color ?? textSettings.color,
+          width: patch.width ?? textSettings.width,
+          opacity: patch.opacity ?? textSettings.opacity,
+        };
+        setTextSettings(updated);
+        if (textEditorRef.current) {
+          setTextEditor((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  color: updated.color,
+                  fontSize: Math.max(8, roundAnnoCoord(updated.width / Math.max(0.05, viewRef.current.zoom))),
+                  opacity: updated.opacity,
+                }
+              : prev
+          );
+        }
+        nextPrefsPatch = {
+          color: updated.color,
+          width: updated.width,
+          opacity: updated.opacity,
+          textColor: updated.color,
+          textSize: updated.width,
+          textOpacity: updated.opacity,
         };
       } else if (targetTool === 'highlighter') {
         const updated = {
@@ -506,27 +678,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       setPrefs(nextPrefs);
       persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
     },
-    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, toolPopover]
-  );
-
-  const syncHistoryFlags = useCallback(() => {
-    setCanUndo(undoStackRef.current.length > 0);
-    setCanRedo(redoStackRef.current.length > 0);
-  }, []);
-
-  const commitItemsWithUndo = useCallback(
-    (prevItemsSnapshot: AnnoItem[], nextItems: AnnoItem[]) => {
-      undoStackRef.current.push(prevItemsSnapshot);
-      if (undoStackRef.current.length > 100) {
-        undoStackRef.current.shift();
-      }
-      redoStackRef.current = [];
-      syncHistoryFlags();
-      itemsRef.current = nextItems;
-      setItems(nextItems);
-      persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
-    },
-    [persistCurrentDoc, syncHistoryFlags]
+    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, textSettings, toolPopover]
   );
 
   const handleUndo = useCallback(() => {
@@ -568,6 +720,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        if (textEditorRef.current) {
+          commitTextEditor();
+          return;
+        }
         if (confirmClearOpen) {
           setConfirmClearOpen(false);
           return;
@@ -580,7 +736,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         return;
       }
 
-      if (confirmClearOpen || isInputFocused) {
+      if (confirmClearOpen || isInputFocused || textEditorRef.current) {
         e.stopPropagation();
         return;
       }
@@ -623,6 +779,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         } else if (key === 'r') {
           e.preventDefault();
           selectTool('shape');
+        } else if (key === 't') {
+          e.preventDefault();
+          selectTool('text');
         } else if (key === 'e') {
           e.preventDefault();
           selectTool('eraser');
@@ -683,7 +842,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keyup', handleKeyUp, true);
     };
-  }, [confirmClearOpen, handleCloseAndFlush, handleRedo, handleUndo, selectTool, toolPopover]);
+  }, [commitTextEditor, confirmClearOpen, handleCloseAndFlush, handleRedo, handleUndo, selectTool, toolPopover]);
 
   // Non-passive wheel zoom around pointer
   const applyZoomAroundPoint = useCallback(
@@ -742,9 +901,54 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     [applyZoomAroundPoint, vpSize.height, vpSize.width]
   );
 
+  const findTopmostTextItemAt = useCallback((imgX: number, imgY: number): AnnoTextItem | null => {
+    const ctx = penCanvasRef.current?.getContext('2d') ?? null;
+    for (let i = itemsRef.current.length - 1; i >= 0; i--) {
+      const item = itemsRef.current[i];
+      if (!isTextItem(item)) continue;
+      const b = getTextItemBounds(item, ctx);
+      const pad = 6 / Math.max(0.05, viewRef.current.zoom);
+      if (
+        imgX >= b.minX - pad &&
+        imgX <= b.maxX + pad &&
+        imgY >= b.minY - pad &&
+        imgY <= b.maxY + pad
+      ) {
+        return item;
+      }
+    }
+    return null;
+  }, []);
+
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.stopPropagation();
+      if (showDrawings) {
+        const rect = viewportRef.current?.getBoundingClientRect();
+        const sx = rect ? e.clientX - rect.left : e.clientX;
+        const sy = rect ? e.clientY - rect.top : e.clientY;
+        const imgPt = screenToImagePoint(
+          sx,
+          sy,
+          viewRef.current.panX,
+          viewRef.current.panY,
+          viewRef.current.zoom
+        );
+        const hitText = findTopmostTextItemAt(imgPt.x, imgPt.y);
+        if (hitText) {
+          setToolPopover(null);
+          setTextEditor({
+            editingId: hitText.id,
+            x: hitText.x,
+            y: hitText.y,
+            text: hitText.text,
+            color: hitText.color,
+            fontSize: hitText.fontSize,
+            opacity: hitText.opacity,
+          });
+          return;
+        }
+      }
       if (imgSize.width <= 0 || imgSize.height <= 0) return;
       const fit = computeFitView(vpSize.width, vpSize.height, imgSize.width, imgSize.height);
       const isNearFit = Math.abs(view.zoom - fit.zoom) < 0.03;
@@ -754,7 +958,17 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         handleZoomToFit();
       }
     },
-    [handleZoomTo100, handleZoomToFit, imgSize.height, imgSize.width, view.zoom, vpSize.height, vpSize.width]
+    [
+      findTopmostTextItemAt,
+      handleZoomTo100,
+      handleZoomToFit,
+      imgSize.height,
+      imgSize.width,
+      showDrawings,
+      view.zoom,
+      vpSize.height,
+      vpSize.width,
+    ]
   );
 
   // RequestAnimationFrame crisp high-DPI canvas redraw on pan / zoom / items changes
@@ -808,12 +1022,13 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             panX: view.panX,
             panY: view.panY,
             zoom: view.zoom,
+            hiddenIds: textEditor?.editingId ? new Set([textEditor.editingId]) : undefined,
           });
         }
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeStroke, items, showDrawings, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
+  }, [activeStroke, items, showDrawings, textEditor?.editingId, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
 
   const toImageCoords = useCallback((clientX: number, clientY: number) => {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -837,6 +1052,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setToolPopover(null);
+    if (textEditorRef.current) {
+      commitTextEditor();
+      return;
+    }
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     // Two-finger touch pan & pinch cancels any single-finger drawing or erasing
@@ -928,6 +1147,36 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       return;
     }
 
+    if (currentTool === 'text') {
+      if (!showDrawings) setShowDrawings(true);
+      const imgPt = toImageCoords(e.clientX, e.clientY);
+      const hitText = findTopmostTextItemAt(imgPt.x, imgPt.y);
+      if (hitText) {
+        if (e.detail >= 2) {
+          setTextEditor({
+            editingId: hitText.id,
+            x: hitText.x,
+            y: hitText.y,
+            text: hitText.text,
+            color: hitText.color,
+            fontSize: hitText.fontSize,
+            opacity: hitText.opacity,
+          });
+        }
+        return;
+      }
+      setTextEditor({
+        editingId: null,
+        x: roundAnnoCoord(imgPt.x),
+        y: roundAnnoCoord(imgPt.y),
+        text: '',
+        color: textSettings.color,
+        fontSize: Math.max(8, roundAnnoCoord(textSettings.width / Math.max(0.05, viewRef.current.zoom))),
+        opacity: textSettings.opacity,
+      });
+      return;
+    }
+
     if (currentTool === 'eraser' && showDrawings) {
       e.currentTarget.setPointerCapture(e.pointerId);
       erasePointerIdRef.current = e.pointerId;
@@ -1002,6 +1251,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         return;
       }
 
+      if (!isStrokeItem(activeStrokeRef.current)) return;
+      const strokeDraft = activeStrokeRef.current;
+
       const nativeEvt = e.nativeEvent as PointerEvent;
       const samples =
         typeof nativeEvt.getCoalescedEvents === 'function'
@@ -1009,7 +1261,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           : [nativeEvt];
       const eventList = samples.length > 0 ? samples : [nativeEvt];
 
-      let nextPoints = activeStrokeRef.current.points;
+      let nextPoints = strokeDraft.points;
       for (const sample of eventList) {
         const imgPt = toImageCoords(sample.clientX, sample.clientY);
         const pressure =
@@ -1019,9 +1271,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         nextPoints = appendFilteredAnnoPoint(nextPoints, imgPt.x, imgPt.y, pressure, 1);
       }
 
-      if (nextPoints !== activeStrokeRef.current.points) {
-        const updatedStroke: AnnoItem = {
-          ...activeStrokeRef.current,
+      if (nextPoints !== strokeDraft.points) {
+        const updatedStroke: AnnoStrokeItem = {
+          ...strokeDraft,
           points: nextPoints,
         };
         activeStrokeRef.current = updatedStroke;
@@ -1074,7 +1326,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             const prev = itemsRef.current;
             commitItemsWithUndo(prev, [...prev, finished]);
           }
-        } else if (finished.points.length > 0) {
+        } else if (isStrokeItem(finished) && finished.points.length > 0) {
           const prev = itemsRef.current;
           commitItemsWithUndo(prev, [...prev, finished]);
         }
@@ -1111,6 +1363,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (isPanning) return 'grabbing';
     if (spacePressed || prefs.tool === 'hand') return 'grab';
     if (prefs.tool === 'eraser') return 'cell';
+    if (prefs.tool === 'text') return 'text';
     return 'crosshair';
   }, [isPanning, prefs.tool, spacePressed]);
 
@@ -1119,7 +1372,26 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       ? highlighterSettings
       : toolPopover === 'shape'
         ? shapeSettings
-        : penSettings;
+        : toolPopover === 'text'
+          ? textSettings
+          : penSettings;
+
+  const textEditorStyle = useMemo(() => {
+    if (!textEditor) return null;
+    const screenFontSize = Math.max(8, textEditor.fontSize * view.zoom);
+    const lines = (textEditor.text || 'Type here').split('\n');
+    const maxCols = lines.reduce((m, l) => Math.max(m, l.length), 6);
+    return {
+      left: view.panX + textEditor.x * view.zoom,
+      top: view.panY + textEditor.y * view.zoom,
+      fontSize: screenFontSize,
+      fontFamily: ANNO_UI_FONT_FAMILY,
+      color: textEditor.color,
+      opacity: textEditor.opacity,
+      rows: Math.max(1, lines.length),
+      widthPx: Math.max(110, Math.round(maxCols * screenFontSize * 0.65 + 28)),
+    };
+  }, [textEditor, view.panX, view.panY, view.zoom]);
 
   const ActiveShapeToolbarIcon =
     shapeSettings.kind === 'line'
@@ -1360,6 +1632,43 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           style={{ width: vpSize.width, height: vpSize.height }}
           className="absolute inset-0 pointer-events-none"
         />
+
+        {/* Inline Auto-Sizing Text Annotation Editor */}
+        {textEditor && textEditorStyle && (
+          <textarea
+            ref={textInputRef}
+            value={textEditor.text}
+            rows={textEditorStyle.rows}
+            placeholder="Type note…"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            onChange={(e) =>
+              setTextEditor((prev) => (prev ? { ...prev, text: e.target.value } : prev))
+            }
+            onBlur={() => commitTextEditor()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                e.preventDefault();
+                commitTextEditor();
+              }
+            }}
+            style={{
+              left: textEditorStyle.left,
+              top: textEditorStyle.top,
+              width: textEditorStyle.widthPx,
+              fontSize: `${textEditorStyle.fontSize}px`,
+              fontFamily: textEditorStyle.fontFamily,
+              fontWeight: 600,
+              lineHeight: 1.28,
+              color: textEditorStyle.color,
+              opacity: textEditorStyle.opacity,
+            }}
+            className="absolute z-[104] px-1.5 py-0.5 rounded-lg bg-slate-950/45 backdrop-blur-xs border border-indigo-400/80 outline-none resize-none overflow-hidden shadow-lg caret-white"
+          />
+        )}
       </div>
 
       {/* Bottom Floating Annotation Toolbar */}
@@ -1375,7 +1684,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
                   ? 'Highlighter settings'
                   : toolPopover === 'shape'
                     ? 'Shapes settings'
-                    : 'Pen settings'}
+                    : toolPopover === 'text'
+                      ? 'Text settings'
+                      : 'Pen settings'}
               </span>
               <span className="tabular-nums text-slate-400">
                 {popoverBrush.width}px · {Math.round(popoverBrush.opacity * 100)}%
@@ -1482,16 +1793,16 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               </div>
             )}
 
-            {/* Width Slider (screen px converted on stroke) */}
+            {/* Width / Font Size Slider (screen px converted on commit) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[10px] text-slate-300">
-                <span>Stroke width</span>
+                <span>{toolPopover === 'text' ? 'Font size' : 'Stroke width'}</span>
                 <span className="tabular-nums">{popoverBrush.width} px</span>
               </div>
               <input
                 type="range"
-                min={toolPopover === 'highlighter' ? 6 : 1}
-                max={toolPopover === 'highlighter' ? 60 : 32}
+                min={toolPopover === 'highlighter' ? 6 : toolPopover === 'text' ? 10 : 1}
+                max={toolPopover === 'highlighter' ? 60 : toolPopover === 'text' ? 72 : 32}
                 step={1}
                 value={popoverBrush.width}
                 onChange={(e) => updateActiveBrushSetting({ width: Number(e.target.value) })}
@@ -1587,6 +1898,24 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             <span
               className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
               style={{ backgroundColor: shapeSettings.color }}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('text')}
+            className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'text'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Text (T) — Click to place text, double-click text to edit"
+            aria-label="Text tool (T)"
+          >
+            <Type className="w-4 h-4" />
+            <span
+              className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
+              style={{ backgroundColor: textSettings.color }}
             />
           </button>
 

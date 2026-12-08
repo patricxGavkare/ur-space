@@ -60,14 +60,48 @@ function normalizeAnnoItem(raw: unknown): AnnoItem | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
   const color = typeof raw.color === 'string' && raw.color.trim() ? raw.color.trim() : '#ef4444';
-  const widthNum = Number(raw.width);
   const opacityNum = Number(raw.opacity);
-  if (!id || !Number.isFinite(widthNum) || widthNum <= 0 || !Number.isFinite(opacityNum)) {
+  if (!id || !Number.isFinite(opacityNum)) {
     return null;
   }
 
-  const normalizedWidth = Math.max(0.2, Math.min(400, roundAnnoCoord(widthNum)));
   const normalizedOpacity = Math.max(0.05, Math.min(1, Math.round(opacityNum * 100) / 100));
+
+  if (raw.kind === 'text') {
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    const fontSize = Number(raw.fontSize);
+    const text = typeof raw.text === 'string' ? raw.text.replace(/\r\n/g, '\n') : '';
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(fontSize) ||
+      fontSize <= 0 ||
+      !text.trim()
+    ) {
+      return null;
+    }
+    const wNum = Number(raw.width);
+    const hNum = Number(raw.height);
+    return {
+      id,
+      kind: 'text',
+      x: roundAnnoCoord(x),
+      y: roundAnnoCoord(y),
+      text,
+      color,
+      fontSize: Math.max(6, Math.min(400, roundAnnoCoord(fontSize))),
+      opacity: normalizedOpacity,
+      ...(Number.isFinite(wNum) && wNum > 0 ? { width: roundAnnoCoord(wNum) } : {}),
+      ...(Number.isFinite(hNum) && hNum > 0 ? { height: roundAnnoCoord(hNum) } : {}),
+    };
+  }
+
+  const widthNum = Number(raw.width);
+  if (!Number.isFinite(widthNum) || widthNum <= 0) {
+    return null;
+  }
+  const normalizedWidth = Math.max(0.2, Math.min(400, roundAnnoCoord(widthNum)));
 
   if (
     raw.kind === 'line' ||
@@ -139,7 +173,7 @@ function normalizeView(raw: unknown): ImageAnnotationView | undefined {
 
 function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
   if (!isRecord(raw)) return undefined;
-  const validTools: AnnoTool[] = ['hand', 'pen', 'highlighter', 'shape', 'eraser'];
+  const validTools: AnnoTool[] = ['hand', 'pen', 'highlighter', 'shape', 'text', 'eraser'];
   const validShapes: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
   const tool = validTools.includes(raw.tool as AnnoTool) ? (raw.tool as AnnoTool) : 'pen';
   const color =
@@ -158,6 +192,8 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
     : undefined;
   const shapeWidthNum = Number(raw.shapeWidth);
   const shapeOpacityNum = Number(raw.shapeOpacity);
+  const textSizeNum = Number(raw.textSize);
+  const textOpacityNum = Number(raw.textOpacity);
   return {
     tool,
     color,
@@ -180,6 +216,15 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
       : {}),
     ...(Number.isFinite(shapeOpacityNum) && shapeOpacityNum >= 0.05 && shapeOpacityNum <= 1
       ? { shapeOpacity: Math.round(shapeOpacityNum * 100) / 100 }
+      : {}),
+    ...(typeof raw.textColor === 'string' && raw.textColor.trim()
+      ? { textColor: raw.textColor.trim() }
+      : {}),
+    ...(Number.isFinite(textSizeNum) && textSizeNum >= 10 && textSizeNum <= 96
+      ? { textSize: Math.round(textSizeNum) }
+      : {}),
+    ...(Number.isFinite(textOpacityNum) && textOpacityNum >= 0.05 && textOpacityNum <= 1
+      ? { textOpacity: Math.round(textOpacityNum * 100) / 100 }
       : {}),
   };
 }

@@ -2,9 +2,18 @@ import type {
   AnnoItem,
   AnnoPoint,
   AnnoShapeItem,
+  AnnoStrokeItem,
+  AnnoTextItem,
   ImageAnnotationDoc,
   ShapeKind,
 } from '../types/annotations';
+
+export const ANNO_UI_FONT_FAMILY =
+  'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+export function isStrokeItem(item: AnnoItem): item is AnnoStrokeItem {
+  return item.kind === 'pen' || item.kind === 'highlighter';
+}
 
 export function isShapeItem(item: AnnoItem): item is AnnoShapeItem {
   return (
@@ -13,6 +22,72 @@ export function isShapeItem(item: AnnoItem): item is AnnoShapeItem {
     item.kind === 'rect' ||
     item.kind === 'ellipse'
   );
+}
+
+export function isTextItem(item: AnnoItem): item is AnnoTextItem {
+  return item.kind === 'text';
+}
+
+export interface AnnoBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes axis-aligned text box bounds in IMAGE pixels.
+ * Uses CanvasRenderingContext2D.measureText when available, or deterministic metric fallback in Node.
+ */
+export function getTextItemBounds(
+  item: AnnoTextItem,
+  measureCtx?: CanvasRenderingContext2D | null
+): AnnoBounds & { lineHeight: number } {
+  const safeFont = Number.isFinite(item.fontSize) && item.fontSize > 0 ? item.fontSize : 18;
+  const lineHeight = safeFont * 1.28;
+  const lines = (item.text || ' ').split('\n');
+
+  let maxLineW = safeFont * 0.8;
+  if (measureCtx) {
+    measureCtx.save();
+    measureCtx.font = `600 ${safeFont}px ${ANNO_UI_FONT_FAMILY}`;
+    for (const line of lines) {
+      const m = measureCtx.measureText(line || ' ');
+      if (Number.isFinite(m.width) && m.width > maxLineW) {
+        maxLineW = m.width;
+      }
+    }
+    measureCtx.restore();
+  } else {
+    for (const line of lines) {
+      const est = Math.max(1, line.length) * safeFont * 0.56;
+      if (est > maxLineW) maxLineW = est;
+    }
+  }
+
+  const width =
+    typeof item.width === 'number' && Number.isFinite(item.width) && item.width > maxLineW
+      ? item.width
+      : maxLineW;
+  const naturalHeight = Math.max(lineHeight, lines.length * lineHeight);
+  const height =
+    typeof item.height === 'number' && Number.isFinite(item.height) && item.height > naturalHeight
+      ? item.height
+      : naturalHeight;
+
+  const minX = Number.isFinite(item.x) ? item.x : 0;
+  const minY = Number.isFinite(item.y) ? item.y : 0;
+  return {
+    minX,
+    minY,
+    maxX: minX + width,
+    maxY: minY + height,
+    width,
+    height,
+    lineHeight,
+  };
 }
 
 /**
@@ -284,9 +359,43 @@ function doesSegmentTouchShape(
   return false;
 }
 
+function doesSegmentTouchText(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  item: AnnoTextItem,
+  hitRadius: number
+): boolean {
+  const b = getTextItemBounds(item);
+  const exMin = b.minX - hitRadius;
+  const exMax = b.maxX + hitRadius;
+  const eyMin = b.minY - hitRadius;
+  const eyMax = b.maxY + hitRadius;
+
+  // Endpoint or midpoint inside expanded box
+  const midX = (ax + bx) / 2;
+  const midY = (ay + by) / 2;
+  if (
+    (ax >= exMin && ax <= exMax && ay >= eyMin && ay <= eyMax) ||
+    (bx >= exMin && bx <= exMax && by >= eyMin && by <= eyMax) ||
+    (midX >= exMin && midX <= exMax && midY >= eyMin && midY <= eyMax)
+  ) {
+    return true;
+  }
+
+  // Segment crosses any edge of expanded box
+  return (
+    segmentToSegmentDistSq(ax, ay, bx, by, exMin, eyMin, exMax, eyMin) <= 0 ||
+    segmentToSegmentDistSq(ax, ay, bx, by, exMax, eyMin, exMax, eyMax) <= 0 ||
+    segmentToSegmentDistSq(ax, ay, bx, by, exMax, eyMax, exMin, eyMax) <= 0 ||
+    segmentToSegmentDistSq(ax, ay, bx, by, exMin, eyMax, exMin, eyMin) <= 0
+  );
+}
+
 /**
  * Returns true when eraser segment `(ax, ay) -> (bx, by)` in IMAGE coordinates touches
- * any part of `item` within `eraserRadiusImagePx + item.width / 2`.
+ * any part of `item` within `eraserRadiusImagePx + item.width / 2` (or text box bounds).
  */
 export function doesSegmentTouchAnnoItem(
   ax: number,
@@ -296,6 +405,10 @@ export function doesSegmentTouchAnnoItem(
   item: AnnoItem,
   eraserRadiusImagePx: number
 ): boolean {
+  if (isTextItem(item)) {
+    return doesSegmentTouchText(ax, ay, bx, by, item, Math.max(0.5, eraserRadiusImagePx));
+  }
+
   const hitRadius = Math.max(0.5, eraserRadiusImagePx) + Math.max(0, item.width) / 2;
   if (isShapeItem(item)) {
     return doesSegmentTouchShape(ax, ay, bx, by, item, hitRadius);
@@ -361,6 +474,16 @@ export function scaleAnnotationDocToDimensions(
   const avgScale = (sx + sy) / 2;
 
   const scaledItems: AnnoItem[] = doc.items.map((item) => {
+    if (isTextItem(item)) {
+      return {
+        ...item,
+        x: roundAnnoCoord(item.x * sx),
+        y: roundAnnoCoord(item.y * sy),
+        fontSize: Math.max(6, roundAnnoCoord(item.fontSize * avgScale)),
+        ...(typeof item.width === 'number' ? { width: roundAnnoCoord(item.width * sx) } : {}),
+        ...(typeof item.height === 'number' ? { height: roundAnnoCoord(item.height * sy) } : {}),
+      };
+    }
     const nextWidth = Math.max(0.5, roundAnnoCoord(item.width * avgScale));
     if (isShapeItem(item)) {
       return {

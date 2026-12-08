@@ -1,5 +1,15 @@
-import type { AnnoItem, AnnoPoint, AnnoShapeItem, AnnoStrokeItem } from '../types/annotations';
-import { isShapeItem } from './annotationGeometry';
+import type {
+  AnnoItem,
+  AnnoPoint,
+  AnnoShapeItem,
+  AnnoStrokeItem,
+  AnnoTextItem,
+} from '../types/annotations';
+import {
+  ANNO_UI_FONT_FAMILY,
+  isShapeItem,
+  isTextItem,
+} from './annotationGeometry';
 
 function drawSingleSmoothPath(ctx: CanvasRenderingContext2D, points: AnnoPoint[]): void {
   if (points.length === 0) return;
@@ -132,6 +142,19 @@ function drawShapeItem(ctx: CanvasRenderingContext2D, item: AnnoShapeItem): void
   ctx.stroke();
 }
 
+function drawTextItem(ctx: CanvasRenderingContext2D, item: AnnoTextItem): void {
+  const safeFont = Number.isFinite(item.fontSize) && item.fontSize > 0 ? item.fontSize : 18;
+  const lineHeight = safeFont * 1.28;
+  ctx.font = `600 ${safeFont}px ${ANNO_UI_FONT_FAMILY}`;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = item.color;
+  const lines = (item.text || '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], item.x, item.y + i * lineHeight);
+  }
+}
+
 export function renderAnnoItemsToContext(args: {
   ctx: CanvasRenderingContext2D;
   items: AnnoItem[];
@@ -141,8 +164,9 @@ export function renderAnnoItemsToContext(args: {
   panX: number;
   panY: number;
   zoom: number;
+  hiddenIds?: Set<string>;
 }): void {
-  const { ctx, items, viewportWidth, viewportHeight, dpr, panX, panY, zoom } = args;
+  const { ctx, items, viewportWidth, viewportHeight, dpr, panX, panY, zoom, hiddenIds } = args;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, viewportWidth, viewportHeight);
@@ -154,12 +178,19 @@ export function renderAnnoItemsToContext(args: {
   ctx.scale(zoom, zoom);
 
   for (const item of items) {
+    if (hiddenIds && hiddenIds.has(item.id)) continue;
     ctx.save();
     ctx.strokeStyle = item.color;
     ctx.fillStyle = item.color;
     ctx.globalAlpha = item.opacity;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    if (isTextItem(item)) {
+      drawTextItem(ctx, item);
+      ctx.restore();
+      continue;
+    }
 
     if (isShapeItem(item)) {
       drawShapeItem(ctx, item);
