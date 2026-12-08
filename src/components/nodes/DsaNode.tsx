@@ -16,6 +16,7 @@ import {
   Flame,
   FolderSearch,
   History,
+  Info,
   Pencil,
   Plus,
   RefreshCw,
@@ -88,6 +89,61 @@ const APPLIED_OPTIONS: Array<{ value: DsaAppliedPrevious; label: string }> = [
   { value: 'partly', label: 'Partly' },
   { value: 'no', label: 'No' },
 ];
+
+const CONFIDENCE_HELP_STORAGE_KEY = 'ur_space_dsa_confidence_help_open_v1';
+
+const CONFIDENCE_GUIDE_LEVELS: Array<{
+  level: DsaConfidence;
+  meaning: string;
+  badgeClass: string;
+}> = [
+  {
+    level: 1,
+    meaning: "Couldn't solve it, or needed the full solution.",
+    badgeClass:
+      'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-400/50 dark:border-rose-500/45',
+  },
+  {
+    level: 2,
+    meaning: "Solved only with a lot of help or hints; I'd likely forget it.",
+    badgeClass:
+      'bg-orange-500/20 text-orange-700 dark:text-orange-300 border-orange-400/50 dark:border-orange-500/45',
+  },
+  {
+    level: 3,
+    meaning: 'Solved it, but slowly or with some doubt.',
+    badgeClass:
+      'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-400/50 dark:border-amber-500/45',
+  },
+  {
+    level: 4,
+    meaning: 'Solved it cleanly and could explain it well.',
+    badgeClass:
+      'bg-teal-500/20 text-teal-700 dark:text-teal-300 border-teal-400/50 dark:border-teal-500/45',
+  },
+  {
+    level: 5,
+    meaning: 'Solved it fast, explained it clearly, and could do it again in an interview.',
+    badgeClass:
+      'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-400/50 dark:border-emerald-500/45',
+  },
+];
+
+function loadConfidenceHelpOpen(): boolean {
+  try {
+    return localStorage.getItem(CONFIDENCE_HELP_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveConfidenceHelpOpen(open: boolean): void {
+  try {
+    localStorage.setItem(CONFIDENCE_HELP_STORAGE_KEY, open ? 'true' : 'false');
+  } catch {
+    // Ignore localStorage errors
+  }
+}
 
 function isValidHttpUrl(raw: string): boolean {
   try {
@@ -166,7 +222,16 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [confidenceHelpOpen, setConfidenceHelpOpen] = useState<boolean>(loadConfidenceHelpOpen);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+
+  const toggleConfidenceHelp = () => {
+    setConfidenceHelpOpen((prev) => {
+      const next = !prev;
+      saveConfidenceHelpOpen(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -1287,7 +1352,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </div>
 
                     {/* 6. Minutes + 7. Confidence 1-5 */}
-                    <div className="grid grid-cols-12 gap-3 items-end">
+                    <div className="grid grid-cols-12 gap-3 items-start">
                       <label className="col-span-4 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                         Minutes
                         <input
@@ -1306,19 +1371,76 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         />
                       </label>
                       <div className="col-span-8">
-                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                          Confidence (1–5)
-                        </p>
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                            Confidence (1–5)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={toggleConfidenceHelp}
+                            aria-label="How to rate confidence"
+                            aria-expanded={confidenceHelpOpen}
+                            aria-controls={`dsa-confidence-guide-${id}`}
+                            title="How to rate confidence"
+                            className={`nodrag w-[18px] h-[18px] rounded-full border flex items-center justify-center transition ${
+                              confidenceHelpOpen
+                                ? 'border-amber-500/70 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : 'border-slate-300/90 dark:border-slate-600/80 bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-300 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300'
+                            }`}
+                          >
+                            <Info className="w-2.5 h-2.5 stroke-[2.2]" />
+                          </button>
+                        </div>
+
+                        <div
+                          id={`dsa-confidence-guide-${id}`}
+                          aria-hidden={!confidenceHelpOpen}
+                          className={`nodrag nowheel grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
+                            confidenceHelpOpen
+                              ? 'grid-rows-[1fr] opacity-100 mb-2'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none mb-0'
+                          }`}
+                        >
+                          <div className="overflow-hidden min-h-0">
+                            <div className="nodrag nowheel rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-sm p-2 space-y-1">
+                              {CONFIDENCE_GUIDE_LEVELS.map((item) => {
+                                const isSelectedRow = selectedEntry.confidence === item.level;
+                                return (
+                                  <div
+                                    key={item.level}
+                                    className={`flex items-start gap-2 rounded-lg px-2 py-1 text-[11px] leading-snug transition ${
+                                      isSelectedRow
+                                        ? 'bg-amber-500/12 dark:bg-amber-500/15 ring-1 ring-amber-400/70 text-slate-900 dark:text-slate-100 font-medium'
+                                        : 'text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-4 h-4 rounded-full border text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${item.badgeClass}`}
+                                    >
+                                      {item.level}
+                                    </span>
+                                    <span>{item.meaning}</span>
+                                  </div>
+                                );
+                              })}
+                              <p className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
+                                Be honest: a lower rating brings the problem back sooner for revision. When unsure, pick the lower number.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
                         <div className="flex gap-1.5">
-                          {([1, 2, 3, 4, 5] as DsaConfidence[]).map((level) => {
-                            const active = selectedEntry.confidence === level;
+                          {CONFIDENCE_GUIDE_LEVELS.map((item) => {
+                            const active = selectedEntry.confidence === item.level;
                             return (
                               <button
-                                key={level}
+                                key={item.level}
                                 type="button"
+                                title={`${item.level} - ${item.meaning}`}
                                 onClick={() =>
                                   updateSelectedEntry({
-                                    confidence: active ? undefined : level,
+                                    confidence: active ? undefined : item.level,
                                   })
                                 }
                                 className={`w-8 h-8 rounded-lg border text-xs font-bold transition ${
@@ -1327,11 +1449,20 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                     : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
                                 }`}
                               >
-                                {level}
+                                {item.level}
                               </button>
                             );
                           })}
                         </div>
+                        {!confidenceHelpOpen && selectedEntry.confidence !== undefined && (
+                          <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                            {
+                              CONFIDENCE_GUIDE_LEVELS.find(
+                                (item) => item.level === selectedEntry.confidence
+                              )?.meaning
+                            }
+                          </p>
+                        )}
                       </div>
                     </div>
 
