@@ -40,6 +40,7 @@ import {
 import { getElectronBridge } from '../services/storage';
 import {
   appendFilteredAnnoPoint,
+  doesSegmentTouchAnnoItem,
   roundAnnoCoord,
   screenToImagePoint,
 } from '../utils/annotationGeometry';
@@ -133,6 +134,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const itemsRef = useRef(items);
   const activeStrokeRef = useRef<AnnoItem | null>(null);
   const drawPointerIdRef = useRef<number | null>(null);
+  const erasePointerIdRef = useRef<number | null>(null);
+  const erasePrevPtRef = useRef<{ x: number; y: number } | null>(null);
+  const eraseStartItemsRef = useRef<AnnoItem[] | null>(null);
   const imgSizeRef = useRef(imgSize);
   const hasRestoredInitialViewRef = useRef(false);
   const savedDocViewRef = useRef<ImageAnnotationView | undefined>(undefined);
@@ -568,12 +572,24 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     return screenToImagePoint(sx, sy, viewRef.current.panX, viewRef.current.panY, viewRef.current.zoom);
   }, []);
 
+  const eraseAlongSegment = useCallback((ax: number, ay: number, bx: number, by: number) => {
+    const radiusImgPx = 10 / Math.max(0.05, viewRef.current.zoom);
+    const current = itemsRef.current;
+    const next = current.filter(
+      (item) => !doesSegmentTouchAnnoItem(ax, ay, bx, by, item, radiusImgPx)
+    );
+    if (next.length !== current.length) {
+      itemsRef.current = next;
+      setItems(next);
+    }
+  }, []);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setToolPopover(null);
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger touch pan & pinch cancels any single-finger drawing
+    // Two-finger touch pan & pinch cancels any single-finger drawing or erasing
     if (activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
@@ -588,6 +604,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       panDragRef.current = null;
       activeStrokeRef.current = null;
       drawPointerIdRef.current = null;
+      erasePointerIdRef.current = null;
+      erasePrevPtRef.current = null;
+      eraseStartItemsRef.current = null;
       setActiveStroke(null);
       return;
     }
@@ -629,6 +648,16 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       };
       activeStrokeRef.current = stroke;
       setActiveStroke(stroke);
+      return;
+    }
+
+    if (currentTool === 'eraser' && showDrawings) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      erasePointerIdRef.current = e.pointerId;
+      const imgPt = toImageCoords(e.clientX, e.clientY);
+      erasePrevPtRef.current = imgPt;
+      eraseStartItemsRef.current = itemsRef.current;
+      eraseAlongSegment(imgPt.x, imgPt.y, imgPt.x, imgPt.y);
     }
   };
 
@@ -695,6 +724,24 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         activeStrokeRef.current = updatedStroke;
         setActiveStroke(updatedStroke);
       }
+      return;
+    }
+
+    if (erasePointerIdRef.current === e.pointerId && erasePrevPtRef.current) {
+      const nativeEvt = e.nativeEvent as PointerEvent;
+      const samples =
+        typeof nativeEvt.getCoalescedEvents === 'function'
+          ? nativeEvt.getCoalescedEvents()
+          : [nativeEvt];
+      const eventList = samples.length > 0 ? samples : [nativeEvt];
+
+      let prev = erasePrevPtRef.current;
+      for (const sample of eventList) {
+        const cur = toImageCoords(sample.clientX, sample.clientY);
+        eraseAlongSegment(prev.x, prev.y, cur.x, cur.y);
+        prev = cur;
+      }
+      erasePrevPtRef.current = prev;
     }
   };
 
@@ -721,6 +768,17 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         itemsRef.current = nextItems;
         setItems(nextItems);
         persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
+      }
+      return;
+    }
+
+    if (erasePointerIdRef.current === e.pointerId) {
+      const startItems = eraseStartItemsRef.current;
+      erasePointerIdRef.current = null;
+      erasePrevPtRef.current = null;
+      eraseStartItemsRef.current = null;
+      if (startItems && itemsRef.current.length !== startItems.length) {
+        persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current);
       }
     }
   };
