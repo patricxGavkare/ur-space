@@ -80,11 +80,79 @@ DRILL: LeetCode #167 Two Sum II`;
       assert.equal(pEmpty.improveNext, '');
     }
 
-    // 6. Invalid / out-of-range score strings never produce NaN
+    // 6. Invalid / out-of-range score strings never produce NaN, and SCORE variants clamp to 1-10
     const badScore = mod.parseDsaAiReport('SCORE: abc/10\nIMPROVE_NEXT:\n- Check bounds');
     assert.equal(badScore.aiScore, null);
     assert.ok(!Number.isNaN(badScore.aiScore));
     assert.equal(badScore.improveItems.length, 1);
+
+    assert.equal(mod.parseDsaAiReport('Score - 7 out of 10').aiScore, 7);
+    assert.equal(mod.parseDsaAiReport('SCORE: **9/10**').aiScore, 9);
+    assert.equal(mod.parseDsaAiReport('SCORE: 0').aiScore, 1);
+    assert.equal(mod.parseDsaAiReport('SCORE: 15/10').aiScore, 10);
+
+    // 6b. Exact real-world AI output fixture with inline section headers (APPROACH, COMPLEXITY, CLARITY, DRILL mid-line)
+    const realInlineReport = `SCORE: 5 APPROACH: Two-pass counting approach: count total nodes in the linked list using a traversal pointer, then advance a second pointer \`count / 2\` steps from \`head\` and return it. It is logically correct for finding the middle (second middle on even lengths), but not optimal because it makes two passes instead of a single-pass slow-and-fast pointer technique. COMPLEXITY: Claimed none; actual is $O(n)$ time (two passes) and $O(1)$ auxiliary space. MISSED:
+
+* Edge cases such as an empty list (\`nullptr\`), a single-node list, and odd vs. even node counts.
+* One-pass optimization using slow (\`+1\`) and fast (\`+2\`) pointers.
+* Exact time and space complexity analysis. CLARITY: Understandable overall, but slowed down by long mid-sentence pauses and filler words. IMPROVE_NEXT:
+* State the solution summary, time/space complexity, and the optimal one-pass slow/fast pointer alternative before or right after walking through the code.
+* Use accurate pointer terminology (e.g., \`temp\` or \`curr\` pointer traversing nodes) instead of calling pointers "linked lists."
+* Cut filler words and repeated phrasing by pausing briefly to structure the next sentence before speaking. DRILL: LeetCode #19 (Remove Nth Node From End of List)`;
+
+    const pInline = mod.parseDsaAiReport(realInlineReport);
+    assert.equal(pInline.found, true);
+    assert.equal(pInline.aiScore, 5);
+    assert.equal(pInline.improveItems.length, 3);
+    assert.ok(pInline.improveItems[0].text.startsWith('State the solution summary'));
+    assert.ok(pInline.improveItems[2].text.startsWith('Cut filler words'));
+    assert.ok(!pInline.improveItems[2].text.includes('DRILL'));
+    assert.ok(!pInline.improveItems[2].text.includes('LeetCode #19'));
+
+    // Same report with proper line breaks
+    const properLineBreaksReport = `SCORE: 5
+APPROACH: Two-pass counting approach.
+COMPLEXITY: Claimed none; actual is O(n) time and O(1) space.
+MISSED:
+* Edge cases
+* One-pass optimization
+CLARITY: Understandable overall.
+IMPROVE_NEXT:
+* State the solution summary, time/space complexity, and the optimal one-pass slow/fast pointer alternative.
+* Use accurate pointer terminology.
+* Cut filler words and repeated phrasing.
+DRILL: LeetCode #19 (Remove Nth Node From End of List)`;
+    const pProper = mod.parseDsaAiReport(properLineBreaksReport);
+    assert.equal(pProper.aiScore, 5);
+    assert.equal(pProper.improveItems.length, 3);
+    assert.ok(pProper.improveItems[0].text.startsWith('State the solution summary'));
+    assert.ok(pProper.improveItems[2].text.startsWith('Cut filler words'));
+    assert.ok(!pProper.improveItems[2].text.includes('DRILL'));
+
+    // Report with no IMPROVE_NEXT section
+    const noImprove = `SCORE: 7/10 APPROACH: Optimal sliding window COMPLEXITY: O(n) time CLARITY: Clear DRILL: #3`;
+    const pNoImprove = mod.parseDsaAiReport(noImprove);
+    assert.equal(pNoImprove.found, true);
+    assert.equal(pNoImprove.aiScore, 7);
+    assert.deepEqual(pNoImprove.improveItems, []);
+    assert.equal(pNoImprove.improveNext, '');
+
+    // Report with **bold** headers and inline bullets / emphasis
+    const boldHeaders = `**SCORE:** 8/10 **APPROACH:** Mono stack **IMPROVE NEXT:** 1. **State** edge cases first 2) _Trim_ filler pauses **DRILL:** #84`;
+    const pBold = mod.parseDsaAiReport(boldHeaders);
+    assert.equal(pBold.aiScore, 8);
+    assert.deepEqual(
+      pBold.improveItems.map((i) => i.text),
+      ['State edge cases first', 'Trim filler pauses']
+    );
+
+    // Empty string case (no NaN, no crash)
+    const pEmptyExact = mod.parseDsaAiReport('');
+    assert.equal(pEmptyExact.found, false);
+    assert.equal(pEmptyExact.aiScore, null);
+    assert.ok(!Number.isNaN(pEmptyExact.aiScore));
+    assert.deepEqual(pEmptyExact.improveItems, []);
 
     // 7. Carry-over reminder matching (lcNumber / normalized title) and most-recent fallback
     const entriesMap = {
