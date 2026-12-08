@@ -1788,6 +1788,38 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
                         />
                       )}
+                      {selectedEntry.aiReport.trim() !== '' &&
+                        (() => {
+                          const parsedPreview = parseDsaAiReport(selectedEntry.aiReport);
+                          const parts: string[] = [];
+                          if (parsedPreview.aiScore !== null) {
+                            parts.push(`score ${parsedPreview.aiScore}`);
+                          }
+                          if (parsedPreview.improveItems.length > 0) {
+                            parts.push(
+                              `${parsedPreview.improveItems.length} ${
+                                parsedPreview.improveItems.length === 1
+                                  ? 'improve point'
+                                  : 'improve points'
+                              }`
+                            );
+                          }
+                          if (parsedPreview.drillSummary) {
+                            parts.push(`drill ${parsedPreview.drillSummary}`);
+                          }
+                          if (parts.length > 0) {
+                            return (
+                              <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                Read from report: {parts.join(' · ')}
+                              </p>
+                            );
+                          }
+                          return (
+                            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                              Could not read the format. Fill the score and improve points manually.
+                            </p>
+                          );
+                        })()}
                     </div>
 
                     {/* 13. Big "What to improve next" textarea + Checklist items */}

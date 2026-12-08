@@ -18,6 +18,7 @@ export interface ParsedDsaAiReport {
   aiScore: number | null;
   improveItems: DsaImproveItem[];
   improveNext: string;
+  drillSummary: string | null;
   found: boolean;
 }
 
@@ -201,6 +202,16 @@ function parseScoreValue(scoreSection: string): number | null {
   return Math.max(1, Math.min(10, rounded));
 }
 
+function parseDrillSummary(drillSection: string): string | null {
+  const cleaned = stripMarkdownEmphasis(drillSection).replace(/[`~]/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || /^(?:none|n\/a|-|nil)$/i.test(cleaned)) return null;
+  const hashNum = /#(\d+)/.exec(cleaned);
+  if (hashNum) return `#${hashNum[1]}`;
+  const leadingNum = /^(\d+)\b/.exec(cleaned);
+  if (leadingNum) return `#${leadingNum[1]}`;
+  return cleaned.length > 36 ? `${cleaned.slice(0, 35)}…` : cleaned;
+}
+
 /**
  * Parses an AI interviewer analysis report into editable `aiScore`, `improveItems`,
  * and `improveNext` fields. Case-insensitive and tolerant of markdown and inline
@@ -208,7 +219,7 @@ function parseScoreValue(scoreSection: string): number | null {
  */
 export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
   if (!reportText || !reportText.trim()) {
-    return { aiScore: null, improveItems: [], improveNext: '', found: false };
+    return { aiScore: null, improveItems: [], improveNext: '', drillSummary: null, found: false };
   }
 
   const sections = splitDsaReportSections(reportText);
@@ -226,11 +237,13 @@ export function parseDsaAiReport(reportText: string): ParsedDsaAiReport {
   }));
 
   const improveNext = improveItems.map((item) => `- ${item.text}`).join('\n');
+  const drillSummary = sections.DRILL ? parseDrillSummary(sections.DRILL) : null;
 
   return {
     aiScore,
     improveItems,
     improveNext,
+    drillSummary,
     found: aiScore !== null || improveItems.length > 0,
   };
 }
