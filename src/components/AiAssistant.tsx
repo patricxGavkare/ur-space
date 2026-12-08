@@ -11,6 +11,7 @@ import {
   loadUserName,
   saveGeminiApiKeyAsync,
   saveUserName,
+  type CanvasWheelMode,
 } from '../services/storage';
 
 interface AiAssistantProps {
@@ -19,6 +20,8 @@ interface AiAssistantProps {
   onNavigateToNode: (nodeId: string) => void;
   onGenerateWorkspaceFromPrompt: (prompt: string, apiKey: string) => Promise<{ zoneTitle: string; usedGemini: boolean }>;
   onAutoArrange: () => void;
+  wheelMode?: CanvasWheelMode;
+  onChangeWheelMode?: (mode: CanvasWheelMode) => void;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -97,6 +100,8 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
   onNavigateToNode,
   onGenerateWorkspaceFromPrompt,
   onAutoArrange,
+  wheelMode = 'zoom',
+  onChangeWheelMode,
   isOpen,
   onClose,
 }) => {
@@ -110,6 +115,7 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
   const [tempKey, setTempKey] = useState('');
   const [userName, setUserName] = useState(() => loadUserName());
   const [tempName, setTempName] = useState(userName);
+  const [tempWheelMode, setTempWheelMode] = useState<CanvasWheelMode>(wheelMode);
 
   const [messages, setMessages] = useState<Message[]>([]);
 
@@ -131,6 +137,7 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
     saveUserName(tempName);
     setApiKey(tempKey.trim());
     setUserName(tempName.trim());
+    onChangeWheelMode?.(tempWheelMode);
     setShowSettingsModal(false);
   };
 
@@ -264,6 +271,7 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
               onClick={() => {
                 setTempKey(apiKey);
                 setTempName(userName);
+                setTempWheelMode(wheelMode);
                 setShowSettingsModal(true);
               }}
               className={`p-1.5 rounded-lg transition text-xs ${
@@ -554,6 +562,38 @@ export const AiAssistant: React.FC<AiAssistantProps> = ({
                   onChange={(e) => setTempKey(e.target.value)}
                   className="w-full p-2.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-xs focus:border-indigo-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Mouse wheel on canvas
+                </label>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
+                  Choose whether mouse wheel zooms or pans over empty canvas. Pan mode still uses Ctrl+wheel for zoom.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: 'zoom', label: 'Zoom (default)' },
+                      { value: 'pan', label: 'Pan' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = tempWheelMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setTempWheelMode(opt.value)}
+                        className={`px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                          active
+                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

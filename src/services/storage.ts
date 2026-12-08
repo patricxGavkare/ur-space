@@ -11,7 +11,10 @@ const STORAGE_KEY_WORKSPACES = 'ur_space_workspaces_v1';
 const STORAGE_KEY_THEME = 'ur_space_dark_mode';
 const STORAGE_KEY_GEMINI_KEY = 'ur_space_gemini_key';
 const STORAGE_KEY_USER_NAME = 'ur_space_user_name';
+const STORAGE_KEY_CANVAS_WHEEL_MODE = 'ur_space_canvas_wheel_mode_v1';
 const SECRET_GEMINI_KEY_NAME = 'gemini_api_key';
+
+export type CanvasWheelMode = 'zoom' | 'pan';
 
 // Legacy v1/v2 keys for seamless one-time migration
 const LEGACY_NODES_KEY = 'ur_space_nodes_v2';
@@ -327,6 +330,22 @@ export function loadUserName(): string {
 
 export function saveUserName(name: string): void {
   localStorage.setItem(STORAGE_KEY_USER_NAME, name.trim());
+}
+
+export function loadCanvasWheelMode(): CanvasWheelMode {
+  try {
+    return localStorage.getItem(STORAGE_KEY_CANVAS_WHEEL_MODE) === 'pan' ? 'pan' : 'zoom';
+  } catch {
+    return 'zoom';
+  }
+}
+
+export function saveCanvasWheelMode(mode: CanvasWheelMode): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_CANVAS_WHEEL_MODE, mode);
+  } catch {
+    // Ignore localStorage failures
+  }
 }
 
 export function exportWorkspaceStoreJson(store: WorkspaceStore): string {

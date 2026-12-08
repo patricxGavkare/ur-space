@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { Node as FlowNode } from '@xyflow/react';
 import type { NodeType, Workspace } from '../types/canvas';
+import type { CanvasWheelMode } from '../services/storage';
 import { BrandMark } from './BrandMark';
 
 interface TopBarProps {
@@ -29,6 +30,8 @@ interface TopBarProps {
   saveStatus: 'saved' | 'saving' | 'error' | 'recovered';
   snapToGrid: boolean;
   onToggleSnapToGrid: () => void;
+  wheelMode?: CanvasWheelMode;
+  onChangeWheelMode?: (mode: CanvasWheelMode) => void;
   nodes: FlowNode[];
   onJumpToNode: (nodeId: string) => void;
   onOpenLogsFolder?: () => void;
@@ -55,6 +58,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   saveStatus,
   snapToGrid,
   onToggleSnapToGrid,
+  wheelMode = 'zoom',
+  onChangeWheelMode,
   nodes,
   onJumpToNode,
   onOpenLogsFolder,
@@ -342,6 +347,40 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className="hidden"
               />
             </div>
+
+            {onChangeWheelMode && (
+              <div className="border-t border-slate-200/80 dark:border-white/[0.08] mt-2 pt-2">
+                <div className="flex items-center justify-between gap-2 px-1 mb-1">
+                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                    Mouse wheel on canvas
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { value: 'zoom', label: 'Zoom' },
+                      { value: 'pan', label: 'Pan' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = wheelMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => onChangeWheelMode(opt.value)}
+                        className={`h-7 rounded-lg text-[11px] font-semibold transition ${
+                          active
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {onOpenLogsFolder && (
               <div className="mt-1.5">

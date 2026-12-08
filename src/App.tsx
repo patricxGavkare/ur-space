@@ -49,12 +49,15 @@ import {
   acceptWorkspaceRecoveryAsync,
   createWorkspace,
   getElectronBridge,
+  loadCanvasWheelMode,
   loadThemePreference,
   loadWorkspaceStoreAsync,
+  saveCanvasWheelMode,
   saveThemePreference,
   saveWorkspaceStoreAsync,
   saveWorkspaceStoreDetailedAsync,
   saveWorkspaceStoreSync,
+  type CanvasWheelMode,
 } from './services/storage';
 import {
   acceptJournalRecoveryAsync,
@@ -196,6 +199,7 @@ function CanvasApp({
   const [editingSketchId, setEditingSketchId] = useState<string | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
+  const [wheelMode, setWheelMode] = useState<CanvasWheelMode>(() => loadCanvasWheelMode());
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [toast, setToast] = useState<string | null>(() =>
     recoveredFrom ? `Recovered from backup (${recoveredFrom}) — not saved yet` : null
@@ -1388,6 +1392,11 @@ function CanvasApp({
     [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
   );
 
+  const handleChangeWheelMode = useCallback((mode: CanvasWheelMode) => {
+    setWheelMode(mode);
+    saveCanvasWheelMode(mode);
+  }, []);
+
   useEffect(() => {
     const preventBrowserCtrlZoom = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
@@ -1474,6 +1483,8 @@ function CanvasApp({
         saveStatus={saveStatus}
         snapToGrid={snapToGrid}
         onToggleSnapToGrid={() => setSnapToGrid((s) => !s)}
+        wheelMode={wheelMode}
+        onChangeWheelMode={handleChangeWheelMode}
         nodes={nodes}
         onJumpToNode={handleNavigateToNode}
         onOpenLogsFolder={() => {
@@ -1506,6 +1517,9 @@ function CanvasApp({
         fitView={!activeWorkspace.viewport}
         minZoom={0.05}
         maxZoom={2}
+        panOnScroll={wheelMode === 'pan'}
+        zoomOnScroll={wheelMode === 'zoom'}
+        zoomOnPinch={true}
         defaultEdgeOptions={{ animated: true }}
         proOptions={{ hideAttribution: true }}
       >
@@ -1762,6 +1776,8 @@ function CanvasApp({
         onNavigateToNode={handleNavigateToNode}
         onGenerateWorkspaceFromPrompt={handleGenerateWorkspaceFromPrompt}
         onAutoArrange={handleAutoArrange}
+        wheelMode={wheelMode}
+        onChangeWheelMode={handleChangeWheelMode}
         isOpen={isAiOpen}
         onClose={() => setIsAiOpen(false)}
       />
