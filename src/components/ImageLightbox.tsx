@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  ArrowUpRight,
+  Circle,
   Eraser,
   ExternalLink,
   Eye,
@@ -13,16 +15,20 @@ import {
   Pen,
   Plus,
   Redo2,
+  Square,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
 import type {
   AnnoItem,
+  AnnoShapeItem,
+  AnnoStrokeItem,
   AnnoTool,
   ImageAnnotationDoc,
   ImageAnnotationPrefs,
   ImageAnnotationView,
+  ShapeKind,
 } from '../types/annotations';
 import {
   createAnnotationItemId,
@@ -40,7 +46,9 @@ import {
 import { getElectronBridge } from '../services/storage';
 import {
   appendFilteredAnnoPoint,
+  applyShapeShiftConstraint,
   doesSegmentTouchAnnoItem,
+  isShapeItem,
   roundAnnoCoord,
   scaleAnnotationDocToDimensions,
   screenToImagePoint,
@@ -123,7 +131,20 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     width: DEFAULT_HIGHLIGHTER_PREFS.width,
     opacity: DEFAULT_HIGHLIGHTER_PREFS.opacity,
   });
-  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | null>(null);
+  const [shapeSettings, setShapeSettings] = useState<{
+    kind: ShapeKind;
+    color: string;
+    width: number;
+    opacity: number;
+    fill: boolean;
+  }>({
+    kind: 'rect',
+    color: DEFAULT_PEN_PREFS.color,
+    width: DEFAULT_PEN_PREFS.width,
+    opacity: DEFAULT_PEN_PREFS.opacity,
+    fill: false,
+  });
+  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | 'shape' | null>(null);
   const [showDrawings, setShowDrawings] = useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -139,6 +160,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const undoStackRef = useRef<AnnoItem[][]>([]);
   const redoStackRef = useRef<AnnoItem[][]>([]);
   const activeStrokeRef = useRef<AnnoItem | null>(null);
+  const rawShapeEndRef = useRef<{ x: number; y: number } | null>(null);
   const drawPointerIdRef = useRef<number | null>(null);
   const erasePointerIdRef = useRef<number | null>(null);
   const erasePrevPtRef = useRef<{ x: number; y: number } | null>(null);
@@ -211,6 +233,13 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
               opacity: existing.prefs.opacity,
             });
           }
+          setShapeSettings((prev) => ({
+            kind: existing.prefs?.shapeKind ?? prev.kind,
+            color: existing.prefs?.shapeColor ?? (existing.prefs?.tool === 'shape' ? existing.prefs.color : prev.color),
+            width: existing.prefs?.shapeWidth ?? (existing.prefs?.tool === 'shape' ? existing.prefs.width : prev.width),
+            opacity: existing.prefs?.shapeOpacity ?? (existing.prefs?.tool === 'shape' ? existing.prefs.opacity : prev.opacity),
+            fill: existing.prefs?.shapeFill ?? prev.fill,
+          }));
         }
         if (existing.view) {
           savedDocViewRef.current = existing.view;
@@ -365,17 +394,39 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const selectTool = useCallback(
     (nextTool: AnnoTool) => {
       const currentTool = prefsRef.current.tool;
-      if ((nextTool === 'pen' || nextTool === 'highlighter') && currentTool === nextTool) {
+      if (
+        (nextTool === 'pen' || nextTool === 'highlighter' || nextTool === 'shape') &&
+        currentTool === nextTool
+      ) {
         setToolPopover((prev) => (prev === nextTool ? null : nextTool));
         return;
       }
       setToolPopover(null);
       const nextSettings =
         nextTool === 'highlighter'
-          ? highlighterSettings
+          ? {
+              color: highlighterSettings.color,
+              width: highlighterSettings.width,
+              opacity: highlighterSettings.opacity,
+            }
           : nextTool === 'pen'
-            ? penSettings
-            : null;
+            ? {
+                color: penSettings.color,
+                width: penSettings.width,
+                opacity: penSettings.opacity,
+              }
+            : nextTool === 'shape'
+              ? {
+                  color: shapeSettings.color,
+                  width: shapeSettings.width,
+                  opacity: shapeSettings.opacity,
+                  shapeKind: shapeSettings.kind,
+                  shapeFill: shapeSettings.fill,
+                  shapeColor: shapeSettings.color,
+                  shapeWidth: shapeSettings.width,
+                  shapeOpacity: shapeSettings.opacity,
+                }
+              : null;
       const nextPrefs: ImageAnnotationPrefs = {
         ...prefsRef.current,
         tool: nextTool,
@@ -384,19 +435,60 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       setPrefs(nextPrefs);
       persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
     },
-    [highlighterSettings, penSettings, persistCurrentDoc]
+    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings]
   );
 
   const updateActiveBrushSetting = useCallback(
-    (patch: Partial<{ color: string; width: number; opacity: number }>) => {
-      const targetTool = toolPopover ?? (prefsRef.current.tool === 'highlighter' ? 'highlighter' : 'pen');
-      const curSettings = targetTool === 'highlighter' ? highlighterSettings : penSettings;
-      const updated = { ...curSettings, ...patch };
-      if (targetTool === 'highlighter') {
+    (
+      patch: Partial<{
+        color: string;
+        width: number;
+        opacity: number;
+        kind: ShapeKind;
+        fill: boolean;
+      }>
+    ) => {
+      const activeTool = prefsRef.current.tool;
+      const targetTool =
+        toolPopover ??
+        (activeTool === 'highlighter'
+          ? 'highlighter'
+          : activeTool === 'shape'
+            ? 'shape'
+            : 'pen');
+
+      let nextPrefsPatch: Partial<ImageAnnotationPrefs> = {};
+      if (targetTool === 'shape') {
+        const updated = { ...shapeSettings, ...patch };
+        setShapeSettings(updated);
+        nextPrefsPatch = {
+          color: updated.color,
+          width: updated.width,
+          opacity: updated.opacity,
+          shapeKind: updated.kind,
+          shapeFill: updated.fill,
+          shapeColor: updated.color,
+          shapeWidth: updated.width,
+          shapeOpacity: updated.opacity,
+        };
+      } else if (targetTool === 'highlighter') {
+        const updated = {
+          color: patch.color ?? highlighterSettings.color,
+          width: patch.width ?? highlighterSettings.width,
+          opacity: patch.opacity ?? highlighterSettings.opacity,
+        };
         setHighlighterSettings(updated);
+        nextPrefsPatch = updated;
       } else {
+        const updated = {
+          color: patch.color ?? penSettings.color,
+          width: patch.width ?? penSettings.width,
+          opacity: patch.opacity ?? penSettings.opacity,
+        };
         setPenSettings(updated);
+        nextPrefsPatch = updated;
       }
+
       let nextRecent = prefsRef.current.recentColors;
       if (patch.color) {
         const lower = patch.color.toLowerCase();
@@ -408,13 +500,13 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       const nextPrefs: ImageAnnotationPrefs = {
         ...prefsRef.current,
         tool: targetTool,
-        ...updated,
+        ...nextPrefsPatch,
         recentColors: nextRecent,
       };
       setPrefs(nextPrefs);
       persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
     },
-    [highlighterSettings, penSettings, persistCurrentDoc, toolPopover]
+    [highlighterSettings, penSettings, persistCurrentDoc, shapeSettings, toolPopover]
   );
 
   const syncHistoryFlags = useCallback(() => {
@@ -528,10 +620,33 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         } else if (key === 'h') {
           e.preventDefault();
           selectTool('highlighter');
+        } else if (key === 'r') {
+          e.preventDefault();
+          selectTool('shape');
         } else if (key === 'e') {
           e.preventDefault();
           selectTool('eraser');
         }
+      }
+
+      if (
+        (e.key === 'Shift') &&
+        activeStrokeRef.current &&
+        isShapeItem(activeStrokeRef.current) &&
+        rawShapeEndRef.current
+      ) {
+        const draft = activeStrokeRef.current;
+        const constrained = applyShapeShiftConstraint(
+          draft.kind,
+          draft.x1,
+          draft.y1,
+          rawShapeEndRef.current.x,
+          rawShapeEndRef.current.y,
+          true
+        );
+        const updated: AnnoShapeItem = { ...draft, x2: constrained.x2, y2: constrained.y2 };
+        activeStrokeRef.current = updated;
+        setActiveStroke(updated);
       }
       e.stopPropagation();
     };
@@ -539,6 +654,25 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         setSpacePressed(false);
+      }
+      if (
+        e.key === 'Shift' &&
+        activeStrokeRef.current &&
+        isShapeItem(activeStrokeRef.current) &&
+        rawShapeEndRef.current
+      ) {
+        const draft = activeStrokeRef.current;
+        const unconstrained = applyShapeShiftConstraint(
+          draft.kind,
+          draft.x1,
+          draft.y1,
+          rawShapeEndRef.current.x,
+          rawShapeEndRef.current.y,
+          false
+        );
+        const updated: AnnoShapeItem = { ...draft, x2: unconstrained.x2, y2: unconstrained.y2 };
+        activeStrokeRef.current = updated;
+        setActiveStroke(updated);
       }
       e.stopPropagation();
     };
@@ -629,7 +763,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
       const combinedItems = activeStroke ? [...items, activeStroke] : items;
       const visibleItems = showDrawings ? combinedItems : [];
-      const penItems = visibleItems.filter((i) => i.kind === 'pen');
+      const penItems = visibleItems.filter((i) => i.kind !== 'highlighter');
       const hiItems = visibleItems.filter((i) => i.kind === 'highlighter');
 
       const hiCanvas = highlighterCanvasRef.current;
@@ -754,7 +888,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         e.pointerType === 'pen' && e.pressure > 0
           ? Math.max(0.1, Math.min(1, e.pressure))
           : undefined;
-      const stroke: AnnoItem = {
+      const stroke: AnnoStrokeItem = {
         id: createAnnotationItemId(),
         kind: currentTool,
         color: brush.color,
@@ -764,6 +898,33 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       };
       activeStrokeRef.current = stroke;
       setActiveStroke(stroke);
+      return;
+    }
+
+    if (currentTool === 'shape') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drawPointerIdRef.current = e.pointerId;
+      if (!showDrawings) setShowDrawings(true);
+      const imgPt = toImageCoords(e.clientX, e.clientY);
+      const rx = roundAnnoCoord(imgPt.x);
+      const ry = roundAnnoCoord(imgPt.y);
+      rawShapeEndRef.current = { x: rx, y: ry };
+      const shape: AnnoShapeItem = {
+        id: createAnnotationItemId(),
+        kind: shapeSettings.kind,
+        x1: rx,
+        y1: ry,
+        x2: rx,
+        y2: ry,
+        color: shapeSettings.color,
+        width: Math.max(0.5, roundAnnoCoord(shapeSettings.width / Math.max(0.05, viewRef.current.zoom))),
+        opacity: shapeSettings.opacity,
+        ...(shapeSettings.kind === 'rect' || shapeSettings.kind === 'ellipse'
+          ? { fill: shapeSettings.fill }
+          : {}),
+      };
+      activeStrokeRef.current = shape;
+      setActiveStroke(shape);
       return;
     }
 
@@ -815,6 +976,32 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     }
 
     if (activeStrokeRef.current && drawPointerIdRef.current === e.pointerId) {
+      if (isShapeItem(activeStrokeRef.current)) {
+        const curPt = toImageCoords(e.clientX, e.clientY);
+        rawShapeEndRef.current = curPt;
+        const constrained = applyShapeShiftConstraint(
+          activeStrokeRef.current.kind,
+          activeStrokeRef.current.x1,
+          activeStrokeRef.current.y1,
+          curPt.x,
+          curPt.y,
+          e.shiftKey
+        );
+        if (
+          constrained.x2 !== activeStrokeRef.current.x2 ||
+          constrained.y2 !== activeStrokeRef.current.y2
+        ) {
+          const updatedShape: AnnoShapeItem = {
+            ...activeStrokeRef.current,
+            x2: constrained.x2,
+            y2: constrained.y2,
+          };
+          activeStrokeRef.current = updatedShape;
+          setActiveStroke(updatedShape);
+        }
+        return;
+      }
+
       const nativeEvt = e.nativeEvent as PointerEvent;
       const samples =
         typeof nativeEvt.getCoalescedEvents === 'function'
@@ -877,11 +1064,20 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (drawPointerIdRef.current === e.pointerId) {
       const finished = activeStrokeRef.current;
       activeStrokeRef.current = null;
+      rawShapeEndRef.current = null;
       drawPointerIdRef.current = null;
       setActiveStroke(null);
-      if (e.type !== 'pointercancel' && finished && finished.points.length > 0) {
-        const prev = itemsRef.current;
-        commitItemsWithUndo(prev, [...prev, finished]);
+      if (e.type !== 'pointercancel' && finished) {
+        if (isShapeItem(finished)) {
+          const dragLen = Math.hypot(finished.x2 - finished.x1, finished.y2 - finished.y1);
+          if (dragLen >= Math.max(2, 2 / Math.max(0.05, viewRef.current.zoom))) {
+            const prev = itemsRef.current;
+            commitItemsWithUndo(prev, [...prev, finished]);
+          }
+        } else if (finished.points.length > 0) {
+          const prev = itemsRef.current;
+          commitItemsWithUndo(prev, [...prev, finished]);
+        }
       }
       return;
     }
@@ -918,7 +1114,21 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     return 'crosshair';
   }, [isPanning, prefs.tool, spacePressed]);
 
-  const popoverBrush = toolPopover === 'highlighter' ? highlighterSettings : penSettings;
+  const popoverBrush =
+    toolPopover === 'highlighter'
+      ? highlighterSettings
+      : toolPopover === 'shape'
+        ? shapeSettings
+        : penSettings;
+
+  const ActiveShapeToolbarIcon =
+    shapeSettings.kind === 'line'
+      ? Minus
+      : shapeSettings.kind === 'arrow'
+        ? ArrowUpRight
+        : shapeSettings.kind === 'ellipse'
+          ? Circle
+          : Square;
 
   return createPortal(
     <div
@@ -1160,11 +1370,64 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             className="pointer-events-auto w-64 p-3 rounded-2xl bg-slate-900/92 backdrop-blur-xl border border-white/15 text-slate-100 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-              <span>{toolPopover === 'highlighter' ? 'Highlighter settings' : 'Pen settings'}</span>
+              <span>
+                {toolPopover === 'highlighter'
+                  ? 'Highlighter settings'
+                  : toolPopover === 'shape'
+                    ? 'Shapes settings'
+                    : 'Pen settings'}
+              </span>
               <span className="tabular-nums text-slate-400">
                 {popoverBrush.width}px · {Math.round(popoverBrush.opacity * 100)}%
               </span>
             </div>
+
+            {toolPopover === 'shape' && (
+              <div className="space-y-2 pb-1 border-b border-white/10">
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { kind: 'line', label: 'Line', Icon: Minus },
+                      { kind: 'arrow', label: 'Arrow', Icon: ArrowUpRight },
+                      { kind: 'rect', label: 'Rectangle', Icon: Square },
+                      { kind: 'ellipse', label: 'Ellipse', Icon: Circle },
+                    ] as const
+                  ).map(({ kind, label, Icon }) => {
+                    const active = shapeSettings.kind === kind;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => updateActiveBrushSetting({ kind })}
+                        className={`h-8 rounded-xl flex items-center justify-center border transition ${
+                          active
+                            ? 'bg-indigo-500 border-indigo-400 text-white'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                        title={label}
+                        aria-label={label}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+                {(shapeSettings.kind === 'rect' || shapeSettings.kind === 'ellipse') && (
+                  <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+                    <span>Fill interior (30% opacity)</span>
+                    <input
+                      type="checkbox"
+                      checked={shapeSettings.fill}
+                      onChange={(e) => updateActiveBrushSetting({ fill: e.target.checked })}
+                      className="accent-indigo-400 rounded cursor-pointer"
+                    />
+                  </label>
+                )}
+                <p className="text-[10px] text-slate-400">
+                  Hold Shift while dragging for square / circle / 45°.
+                </p>
+              </div>
+            )}
 
             {/* Preset Colors + Custom Picker */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1306,6 +1569,24 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             <span
               className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
               style={{ backgroundColor: highlighterSettings.color }}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('shape')}
+            className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'shape'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Shapes (R) — Click again for Line / Arrow / Rect / Ellipse"
+            aria-label="Shapes tool (R)"
+          >
+            <ActiveShapeToolbarIcon className="w-4 h-4" />
+            <span
+              className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
+              style={{ backgroundColor: shapeSettings.color }}
             />
           </button>
 

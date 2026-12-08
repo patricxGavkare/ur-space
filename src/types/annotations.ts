@@ -1,5 +1,6 @@
-export type AnnoTool = 'hand' | 'pen' | 'highlighter' | 'eraser';
-export type AnnoItemKind = 'pen' | 'highlighter';
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
+export type AnnoTool = 'hand' | 'pen' | 'highlighter' | 'shape' | 'eraser';
+export type AnnoItemKind = 'pen' | 'highlighter' | ShapeKind;
 
 /**
  * Coordinates in IMAGE pixel space, rounded to 1 decimal place.
@@ -7,9 +8,9 @@ export type AnnoItemKind = 'pen' | 'highlighter';
  */
 export type AnnoPoint = [number, number] | [number, number, number];
 
-export interface AnnoItem {
+export interface AnnoStrokeItem {
   id: string;
-  kind: AnnoItemKind;
+  kind: 'pen' | 'highlighter';
   color: string;
   /** Stroke base width in IMAGE pixels */
   width: number;
@@ -17,6 +18,24 @@ export interface AnnoItem {
   opacity: number;
   points: AnnoPoint[];
 }
+
+export interface AnnoShapeItem {
+  id: string;
+  kind: ShapeKind;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  /** Stroke width in IMAGE pixels */
+  width: number;
+  /** Opacity in [0..1] */
+  opacity: number;
+  /** Optional interior fill rendered at 30% of item opacity (rect & ellipse) */
+  fill?: boolean;
+}
+
+export type AnnoItem = AnnoStrokeItem | AnnoShapeItem;
 
 export interface ImageAnnotationView {
   zoom: number;
@@ -32,6 +51,11 @@ export interface ImageAnnotationPrefs {
   /** Opacity in [0..1] */
   opacity: number;
   recentColors: string[];
+  shapeKind?: ShapeKind;
+  shapeFill?: boolean;
+  shapeColor?: string;
+  shapeWidth?: number;
+  shapeOpacity?: number;
 }
 
 export interface ImageAnnotationDoc {

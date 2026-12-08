@@ -6,6 +6,7 @@ import type {
   ImageAnnotationDoc,
   ImageAnnotationPrefs,
   ImageAnnotationView,
+  ShapeKind,
 } from '../types/annotations';
 import { createDefaultAnnotationsStore, DEFAULT_PEN_PREFS } from '../types/annotations';
 import type { IpcSaveResult } from '../types/canvas';
@@ -58,13 +59,50 @@ function normalizeAnnoPoint(raw: unknown): AnnoPoint | null {
 function normalizeAnnoItem(raw: unknown): AnnoItem | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
-  const kind = raw.kind === 'highlighter' ? 'highlighter' : raw.kind === 'pen' ? 'pen' : null;
   const color = typeof raw.color === 'string' && raw.color.trim() ? raw.color.trim() : '#ef4444';
   const widthNum = Number(raw.width);
   const opacityNum = Number(raw.opacity);
-  if (!id || !kind || !Number.isFinite(widthNum) || widthNum <= 0 || !Number.isFinite(opacityNum)) {
+  if (!id || !Number.isFinite(widthNum) || widthNum <= 0 || !Number.isFinite(opacityNum)) {
     return null;
   }
+
+  const normalizedWidth = Math.max(0.2, Math.min(400, roundAnnoCoord(widthNum)));
+  const normalizedOpacity = Math.max(0.05, Math.min(1, Math.round(opacityNum * 100) / 100));
+
+  if (
+    raw.kind === 'line' ||
+    raw.kind === 'arrow' ||
+    raw.kind === 'rect' ||
+    raw.kind === 'ellipse'
+  ) {
+    const x1 = Number(raw.x1);
+    const y1 = Number(raw.y1);
+    const x2 = Number(raw.x2);
+    const y2 = Number(raw.y2);
+    if (
+      !Number.isFinite(x1) ||
+      !Number.isFinite(y1) ||
+      !Number.isFinite(x2) ||
+      !Number.isFinite(y2)
+    ) {
+      return null;
+    }
+    return {
+      id,
+      kind: raw.kind,
+      x1: roundAnnoCoord(x1),
+      y1: roundAnnoCoord(y1),
+      x2: roundAnnoCoord(x2),
+      y2: roundAnnoCoord(y2),
+      color,
+      width: normalizedWidth,
+      opacity: normalizedOpacity,
+      ...(typeof raw.fill === 'boolean' ? { fill: raw.fill } : {}),
+    };
+  }
+
+  const kind = raw.kind === 'highlighter' ? 'highlighter' : raw.kind === 'pen' ? 'pen' : null;
+  if (!kind) return null;
 
   const rawPoints = Array.isArray(raw.points) ? raw.points : [];
   const points: AnnoPoint[] = [];
@@ -78,8 +116,8 @@ function normalizeAnnoItem(raw: unknown): AnnoItem | null {
     id,
     kind,
     color,
-    width: Math.max(0.2, Math.min(400, roundAnnoCoord(widthNum))),
-    opacity: Math.max(0.05, Math.min(1, Math.round(opacityNum * 100) / 100)),
+    width: normalizedWidth,
+    opacity: normalizedOpacity,
     points,
   };
 }
@@ -101,7 +139,8 @@ function normalizeView(raw: unknown): ImageAnnotationView | undefined {
 
 function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
   if (!isRecord(raw)) return undefined;
-  const validTools: AnnoTool[] = ['hand', 'pen', 'highlighter', 'eraser'];
+  const validTools: AnnoTool[] = ['hand', 'pen', 'highlighter', 'shape', 'eraser'];
+  const validShapes: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
   const tool = validTools.includes(raw.tool as AnnoTool) ? (raw.tool as AnnoTool) : 'pen';
   const color =
     typeof raw.color === 'string' && raw.color.trim() ? raw.color.trim() : DEFAULT_PEN_PREFS.color;
@@ -114,6 +153,11 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
       recentColors.push(c.trim());
     }
   }
+  const shapeKind = validShapes.includes(raw.shapeKind as ShapeKind)
+    ? (raw.shapeKind as ShapeKind)
+    : undefined;
+  const shapeWidthNum = Number(raw.shapeWidth);
+  const shapeOpacityNum = Number(raw.shapeOpacity);
   return {
     tool,
     color,
@@ -126,6 +170,17 @@ function normalizePrefs(raw: unknown): ImageAnnotationPrefs | undefined {
         ? Math.round(opacityNum * 100) / 100
         : DEFAULT_PEN_PREFS.opacity,
     recentColors: recentColors.slice(0, 8),
+    ...(shapeKind ? { shapeKind } : {}),
+    ...(typeof raw.shapeFill === 'boolean' ? { shapeFill: raw.shapeFill } : {}),
+    ...(typeof raw.shapeColor === 'string' && raw.shapeColor.trim()
+      ? { shapeColor: raw.shapeColor.trim() }
+      : {}),
+    ...(Number.isFinite(shapeWidthNum) && shapeWidthNum >= 1 && shapeWidthNum <= 80
+      ? { shapeWidth: Math.round(shapeWidthNum) }
+      : {}),
+    ...(Number.isFinite(shapeOpacityNum) && shapeOpacityNum >= 0.05 && shapeOpacityNum <= 1
+      ? { shapeOpacity: Math.round(shapeOpacityNum * 100) / 100 }
+      : {}),
   };
 }
 

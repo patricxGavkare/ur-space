@@ -1,4 +1,62 @@
-import type { AnnoItem, AnnoPoint, ImageAnnotationDoc } from '../types/annotations';
+import type {
+  AnnoItem,
+  AnnoPoint,
+  AnnoShapeItem,
+  ImageAnnotationDoc,
+  ShapeKind,
+} from '../types/annotations';
+
+export function isShapeItem(item: AnnoItem): item is AnnoShapeItem {
+  return (
+    item.kind === 'line' ||
+    item.kind === 'arrow' ||
+    item.kind === 'rect' ||
+    item.kind === 'ellipse'
+  );
+}
+
+/**
+ * Applies Shift constraint in IMAGE coordinates while dragging a shape:
+ * - rect / ellipse -> equal width and height (square / circle)
+ * - line / arrow -> angle snapped to nearest 45 degrees
+ */
+export function applyShapeShiftConstraint(
+  kind: ShapeKind,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  shiftKey: boolean
+): { x2: number; y2: number } {
+  if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+    return { x2: roundAnnoCoord(x1), y2: roundAnnoCoord(y1) };
+  }
+  if (!shiftKey) {
+    return { x2: roundAnnoCoord(x2), y2: roundAnnoCoord(y2) };
+  }
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  if (kind === 'rect' || kind === 'ellipse') {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    const sx = dx >= 0 ? 1 : -1;
+    const sy = dy >= 0 ? 1 : -1;
+    return {
+      x2: roundAnnoCoord(x1 + sx * side),
+      y2: roundAnnoCoord(y1 + sy * side),
+    };
+  }
+
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-6) {
+    return { x2: roundAnnoCoord(x1), y2: roundAnnoCoord(y1) };
+  }
+  const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x2: roundAnnoCoord(x1 + Math.cos(snappedAngle) * len),
+    y2: roundAnnoCoord(y1 + Math.sin(snappedAngle) * len),
+  };
+}
 
 export function roundAnnoCoord(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -150,6 +208,82 @@ export function segmentToSegmentDistSq(
   );
 }
 
+function doesSegmentTouchShape(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  item: AnnoShapeItem,
+  hitRadius: number
+): boolean {
+  const hitRadiusSq = hitRadius * hitRadius;
+  const { x1, y1, x2, y2 } = item;
+
+  if (item.kind === 'line' || item.kind === 'arrow') {
+    return segmentToSegmentDistSq(ax, ay, bx, by, x1, y1, x2, y2) <= hitRadiusSq;
+  }
+
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+
+  if (item.kind === 'rect') {
+    if (item.fill) {
+      const exMin = minX - hitRadius;
+      const exMax = maxX + hitRadius;
+      const eyMin = minY - hitRadius;
+      const eyMax = maxY + hitRadius;
+      if (
+        (ax >= exMin && ax <= exMax && ay >= eyMin && ay <= eyMax) ||
+        (bx >= exMin && bx <= exMax && by >= eyMin && by <= eyMax)
+      ) {
+        return true;
+      }
+    }
+    return (
+      segmentToSegmentDistSq(ax, ay, bx, by, minX, minY, maxX, minY) <= hitRadiusSq ||
+      segmentToSegmentDistSq(ax, ay, bx, by, maxX, minY, maxX, maxY) <= hitRadiusSq ||
+      segmentToSegmentDistSq(ax, ay, bx, by, maxX, maxY, minX, maxY) <= hitRadiusSq ||
+      segmentToSegmentDistSq(ax, ay, bx, by, minX, maxY, minX, minY) <= hitRadiusSq
+    );
+  }
+
+  // Ellipse: check interior (if filled) or perimeter polygon edges (24 segments)
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const rx = (maxX - minX) / 2;
+  const ry = (maxY - minY) / 2;
+  if (rx <= 0.5 && ry <= 0.5) {
+    return pointToSegmentDistSq(cx, cy, ax, ay, bx, by) <= hitRadiusSq;
+  }
+  if (item.fill) {
+    const erx = Math.max(0.5, rx + hitRadius);
+    const ery = Math.max(0.5, ry + hitRadius);
+    for (let s = 0; s <= 4; s++) {
+      const t = s / 4;
+      const px = ax + (bx - ax) * t;
+      const py = ay + (by - ay) * t;
+      const nx = (px - cx) / erx;
+      const ny = (py - cy) / ery;
+      if (nx * nx + ny * ny <= 1) return true;
+    }
+  }
+  const steps = 24;
+  for (let i = 0; i < steps; i++) {
+    const t0 = (i / steps) * Math.PI * 2;
+    const t1 = ((i + 1) / steps) * Math.PI * 2;
+    const p0x = cx + Math.cos(t0) * rx;
+    const p0y = cy + Math.sin(t0) * ry;
+    const p1x = cx + Math.cos(t1) * rx;
+    const p1y = cy + Math.sin(t1) * ry;
+    if (segmentToSegmentDistSq(ax, ay, bx, by, p0x, p0y, p1x, p1y) <= hitRadiusSq) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Returns true when eraser segment `(ax, ay) -> (bx, by)` in IMAGE coordinates touches
  * any part of `item` within `eraserRadiusImagePx + item.width / 2`.
@@ -162,9 +296,13 @@ export function doesSegmentTouchAnnoItem(
   item: AnnoItem,
   eraserRadiusImagePx: number
 ): boolean {
+  const hitRadius = Math.max(0.5, eraserRadiusImagePx) + Math.max(0, item.width) / 2;
+  if (isShapeItem(item)) {
+    return doesSegmentTouchShape(ax, ay, bx, by, item, hitRadius);
+  }
+
   const pts = item.points;
   if (!Array.isArray(pts) || pts.length === 0) return false;
-  const hitRadius = Math.max(0.5, eraserRadiusImagePx) + Math.max(0, item.width) / 2;
   const hitRadiusSq = hitRadius * hitRadius;
 
   if (pts.length === 1) {
@@ -222,15 +360,28 @@ export function scaleAnnotationDocToDimensions(
   const sy = newHeight / doc.imageHeight;
   const avgScale = (sx + sy) / 2;
 
-  const scaledItems: AnnoItem[] = doc.items.map((item) => ({
-    ...item,
-    width: Math.max(0.5, roundAnnoCoord(item.width * avgScale)),
-    points: item.points.map((pt) =>
-      pt.length === 3
-        ? [roundAnnoCoord(pt[0] * sx), roundAnnoCoord(pt[1] * sy), pt[2]]
-        : [roundAnnoCoord(pt[0] * sx), roundAnnoCoord(pt[1] * sy)]
-    ),
-  }));
+  const scaledItems: AnnoItem[] = doc.items.map((item) => {
+    const nextWidth = Math.max(0.5, roundAnnoCoord(item.width * avgScale));
+    if (isShapeItem(item)) {
+      return {
+        ...item,
+        width: nextWidth,
+        x1: roundAnnoCoord(item.x1 * sx),
+        y1: roundAnnoCoord(item.y1 * sy),
+        x2: roundAnnoCoord(item.x2 * sx),
+        y2: roundAnnoCoord(item.y2 * sy),
+      };
+    }
+    return {
+      ...item,
+      width: nextWidth,
+      points: item.points.map((pt) =>
+        pt.length === 3
+          ? [roundAnnoCoord(pt[0] * sx), roundAnnoCoord(pt[1] * sy), pt[2]]
+          : [roundAnnoCoord(pt[0] * sx), roundAnnoCoord(pt[1] * sy)]
+      ),
+    };
+  });
 
   return {
     ...doc,

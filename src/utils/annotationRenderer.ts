@@ -1,4 +1,5 @@
-import type { AnnoItem, AnnoPoint } from '../types/annotations';
+import type { AnnoItem, AnnoPoint, AnnoShapeItem, AnnoStrokeItem } from '../types/annotations';
+import { isShapeItem } from './annotationGeometry';
 
 function drawSingleSmoothPath(ctx: CanvasRenderingContext2D, points: AnnoPoint[]): void {
   if (points.length === 0) return;
@@ -24,7 +25,7 @@ function drawSingleSmoothPath(ctx: CanvasRenderingContext2D, points: AnnoPoint[]
   ctx.stroke();
 }
 
-function drawVariablePressurePen(ctx: CanvasRenderingContext2D, item: AnnoItem): void {
+function drawVariablePressurePen(ctx: CanvasRenderingContext2D, item: AnnoStrokeItem): void {
   const pts = item.points;
   if (pts.length === 0) return;
   if (pts.length === 1) {
@@ -62,6 +63,75 @@ function drawVariablePressurePen(ctx: CanvasRenderingContext2D, item: AnnoItem):
   }
 }
 
+function drawShapeItem(ctx: CanvasRenderingContext2D, item: AnnoShapeItem): void {
+  const { x1, y1, x2, y2, kind, fill, opacity, width } = item;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (kind === 'line') {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    return;
+  }
+
+  if (kind === 'arrow') {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    if (len > 1) {
+      const headLen = Math.min(len * 0.45, Math.max(10, width * 3.5));
+      const angle = Math.atan2(dy, dx);
+      const wingAngle = Math.PI / 6;
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle - wingAngle), y2 - headLen * Math.sin(angle - wingAngle));
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle + wingAngle), y2 - headLen * Math.sin(angle + wingAngle));
+      ctx.stroke();
+    }
+    return;
+  }
+
+  const rx = Math.min(x1, x2);
+  const ry = Math.min(y1, y2);
+  const rw = Math.abs(x2 - x1);
+  const rh = Math.abs(y2 - y1);
+
+  if (kind === 'rect') {
+    if (fill && rw > 0.1 && rh > 0.1) {
+      ctx.save();
+      ctx.globalAlpha = opacity * 0.3;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.restore();
+    }
+    ctx.strokeRect(rx, ry, rw, rh);
+    return;
+  }
+
+  // ellipse
+  const cx = rx + rw / 2;
+  const cy = ry + rh / 2;
+  const radX = Math.max(0.2, rw / 2);
+  const radY = Math.max(0.2, rh / 2);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, radX, radY, 0, 0, Math.PI * 2);
+  if (fill && rw > 0.1 && rh > 0.1) {
+    ctx.save();
+    ctx.globalAlpha = opacity * 0.3;
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.stroke();
+}
+
 export function renderAnnoItemsToContext(args: {
   ctx: CanvasRenderingContext2D;
   items: AnnoItem[];
@@ -84,13 +154,23 @@ export function renderAnnoItemsToContext(args: {
   ctx.scale(zoom, zoom);
 
   for (const item of items) {
-    if (!item.points || item.points.length === 0) continue;
     ctx.save();
     ctx.strokeStyle = item.color;
     ctx.fillStyle = item.color;
     ctx.globalAlpha = item.opacity;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    if (isShapeItem(item)) {
+      drawShapeItem(ctx, item);
+      ctx.restore();
+      continue;
+    }
+
+    if (!item.points || item.points.length === 0) {
+      ctx.restore();
+      continue;
+    }
 
     const hasPressure =
       item.kind === 'pen' &&
