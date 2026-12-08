@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
@@ -16,12 +16,15 @@ import {
   Pencil,
 } from 'lucide-react';
 import type { FileLinkData, NodeCallbacks } from '../../types/canvas';
+import type { ImageAnnotationDoc } from '../../types/annotations';
 import {
   ANNOTATIONS_UPDATED_EVENT,
   getCachedAnnotationCount,
+  getCachedAnnotationDoc,
   loadAnnotationsStoreAsync,
 } from '../../services/annotationStorage';
 import { getElectronBridge } from '../../services/storage';
+import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
 import { ImageLightbox } from '../ImageLightbox';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
@@ -44,22 +47,147 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [annotationCount, setAnnotationCount] = useState<number>(() =>
     isImageCard ? getCachedAnnotationCount(id) : 0
   );
+  const [annotationDoc, setAnnotationDoc] = useState<ImageAnnotationDoc | null>(() =>
+    isImageCard ? getCachedAnnotationDoc(id) : null
+  );
+  const [thumbNaturalSize, setThumbNaturalSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [previewBoxSize, setPreviewBoxSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [previewRenderFailed, setPreviewRenderFailed] = useState(false);
+
+  const previewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previewHiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (!isImageCard) return;
     let cancelled = false;
-    const syncCount = () => {
+    const syncAnnotations = () => {
       if (!cancelled) {
         setAnnotationCount(getCachedAnnotationCount(id));
+        setAnnotationDoc(getCachedAnnotationDoc(id));
+        setPreviewRenderFailed(false);
       }
     };
-    void loadAnnotationsStoreAsync().then(syncCount);
-    window.addEventListener(ANNOTATIONS_UPDATED_EVENT, syncCount);
+    void loadAnnotationsStoreAsync().then(syncAnnotations);
+    window.addEventListener(ANNOTATIONS_UPDATED_EVENT, syncAnnotations);
     return () => {
       cancelled = true;
-      window.removeEventListener(ANNOTATIONS_UPDATED_EVENT, syncCount);
+      window.removeEventListener(ANNOTATIONS_UPDATED_EVENT, syncAnnotations);
     };
   }, [id, isImageCard]);
+
+  // Track preview box dimensions for read-only scaled annotation overlay
+  useEffect(() => {
+    const el = previewButtonRef.current;
+    if (!el || !isImageCard) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      setPreviewBoxSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isImageCard, isEditing, thumbnailUrl, isMissing]);
+
+  // Render read-only scaled annotations over the card thumbnail
+  useEffect(() => {
+    if (
+      !isImageCard ||
+      previewRenderFailed ||
+      !annotationDoc ||
+      annotationDoc.items.length === 0 ||
+      previewBoxSize.width <= 0 ||
+      previewBoxSize.height <= 0
+    ) {
+      return;
+    }
+
+    const srcW =
+      annotationDoc.imageWidth > 0 ? annotationDoc.imageWidth : thumbNaturalSize.width;
+    const srcH =
+      annotationDoc.imageHeight > 0 ? annotationDoc.imageHeight : thumbNaturalSize.height;
+    if (srcW <= 0 || srcH <= 0) return;
+
+    try {
+      const boxW = previewBoxSize.width;
+      const boxH = previewBoxSize.height;
+      const scale = Math.min(boxW / srcW, boxH / srcH);
+      const renW = srcW * scale;
+      const renH = srcH * scale;
+      const offsetX = (boxW - renW) / 2;
+      const offsetY = (boxH - renH) / 2;
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+
+      const hiItems = annotationDoc.items.filter((i) => i.kind === 'highlighter');
+      const topItems = annotationDoc.items.filter((i) => i.kind !== 'highlighter');
+
+      const hiCanvas = previewHiCanvasRef.current;
+      if (hiCanvas) {
+        const tw = Math.max(1, Math.round(boxW * dpr));
+        const th = Math.max(1, Math.round(boxH * dpr));
+        if (hiCanvas.width !== tw || hiCanvas.height !== th) {
+          hiCanvas.width = tw;
+          hiCanvas.height = th;
+        }
+        const ctx = hiCanvas.getContext('2d');
+        if (ctx) {
+          renderAnnoItemsToContext({
+            ctx,
+            items: hiItems,
+            viewportWidth: boxW,
+            viewportHeight: boxH,
+            dpr,
+            panX: offsetX,
+            panY: offsetY,
+            zoom: scale,
+          });
+        }
+      }
+
+      const penCanvas = previewPenCanvasRef.current;
+      if (penCanvas) {
+        const tw = Math.max(1, Math.round(boxW * dpr));
+        const th = Math.max(1, Math.round(boxH * dpr));
+        if (penCanvas.width !== tw || penCanvas.height !== th) {
+          penCanvas.width = tw;
+          penCanvas.height = th;
+        }
+        const ctx = penCanvas.getContext('2d');
+        if (ctx) {
+          renderAnnoItemsToContext({
+            ctx,
+            items: topItems,
+            viewportWidth: boxW,
+            viewportHeight: boxH,
+            dpr,
+            panX: offsetX,
+            panY: offsetY,
+            zoom: scale,
+          });
+        }
+      }
+    } catch {
+      const timer = window.setTimeout(() => setPreviewRenderFailed(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    annotationDoc,
+    isImageCard,
+    previewBoxSize.height,
+    previewBoxSize.width,
+    previewRenderFailed,
+    thumbNaturalSize.height,
+    thumbNaturalSize.width,
+  ]);
   const displayTitle =
     fileName ||
     (filePath ? filePath.split(/[/\\]/).pop() || filePath : 'Untitled File');
@@ -307,6 +435,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
             fileType === 'image' ? (
               <button
+                ref={previewButtonRef}
                 type="button"
                 onClick={() => setIsLightboxOpen(true)}
                 title="Click to view full size"
@@ -316,9 +445,31 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   src={thumbnailUrl}
                   alt={fileName || 'Image preview'}
                   draggable={false}
+                  onLoad={(e) => {
+                    const nw = e.currentTarget.naturalWidth;
+                    const nh = e.currentTarget.naturalHeight;
+                    if (nw > 0 && nh > 0) {
+                      setThumbNaturalSize((prev) =>
+                        prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }
+                      );
+                    }
+                  }}
                   onError={() => setFailedThumbUrl(thumbnailUrl)}
                   className="w-full h-full object-contain block select-none"
                 />
+                {!previewRenderFailed && annotationCount > 0 && (
+                  <>
+                    <canvas
+                      ref={previewHiCanvasRef}
+                      style={{ mixBlendMode: 'multiply' }}
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                    />
+                    <canvas
+                      ref={previewPenCanvasRef}
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                    />
+                  </>
+                )}
                 {annotationCount > 0 && (
                   <span
                     title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
