@@ -2,19 +2,33 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  Eraser,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Hand,
+  Highlighter,
   Maximize2,
   Minus,
+  Pen,
   Plus,
+  Redo2,
+  Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import type {
   AnnoItem,
+  AnnoTool,
   ImageAnnotationDoc,
   ImageAnnotationPrefs,
   ImageAnnotationView,
 } from '../types/annotations';
-import { DEFAULT_PEN_PREFS } from '../types/annotations';
+import {
+  DEFAULT_ANNOTATION_COLORS,
+  DEFAULT_HIGHLIGHTER_PREFS,
+  DEFAULT_PEN_PREFS,
+} from '../types/annotations';
 import {
   acceptAnnotationRecoveryWithDocAsync,
   flushAnnotationsSaveSync,
@@ -87,6 +101,19 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const [items, setItems] = useState<AnnoItem[]>([]);
   const [view, setView] = useState<ImageAnnotationView>({ zoom: 1, panX: 0, panY: 0 });
   const [prefs, setPrefs] = useState<ImageAnnotationPrefs>({ ...DEFAULT_PEN_PREFS });
+  const [penSettings, setPenSettings] = useState({
+    color: DEFAULT_PEN_PREFS.color,
+    width: DEFAULT_PEN_PREFS.width,
+    opacity: DEFAULT_PEN_PREFS.opacity,
+  });
+  const [highlighterSettings, setHighlighterSettings] = useState({
+    color: DEFAULT_HIGHLIGHTER_PREFS.color,
+    width: DEFAULT_HIGHLIGHTER_PREFS.width,
+    opacity: DEFAULT_HIGHLIGHTER_PREFS.opacity,
+  });
+  const [toolPopover, setToolPopover] = useState<'pen' | 'highlighter' | null>(null);
+  const [showDrawings, setShowDrawings] = useState(true);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
 
@@ -147,7 +174,22 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       const existing = res.store.docs[cardId] ?? getCachedAnnotationDoc(cardId);
       if (existing) {
         setItems(existing.items);
-        if (existing.prefs) setPrefs(existing.prefs);
+        if (existing.prefs) {
+          setPrefs(existing.prefs);
+          if (existing.prefs.tool === 'highlighter') {
+            setHighlighterSettings({
+              color: existing.prefs.color,
+              width: existing.prefs.width,
+              opacity: existing.prefs.opacity,
+            });
+          } else if (existing.prefs.tool === 'pen') {
+            setPenSettings({
+              color: existing.prefs.color,
+              width: existing.prefs.width,
+              opacity: existing.prefs.opacity,
+            });
+          }
+        }
         if (existing.view) {
           savedDocViewRef.current = existing.view;
           hasRestoredInitialViewRef.current = true;
@@ -250,20 +292,116 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     };
   }, []);
 
-  // Capture Esc & Space key handling while blocking background canvas shortcuts
+  const selectTool = useCallback(
+    (nextTool: AnnoTool) => {
+      const currentTool = prefsRef.current.tool;
+      if ((nextTool === 'pen' || nextTool === 'highlighter') && currentTool === nextTool) {
+        setToolPopover((prev) => (prev === nextTool ? null : nextTool));
+        return;
+      }
+      setToolPopover(null);
+      const nextSettings =
+        nextTool === 'highlighter'
+          ? highlighterSettings
+          : nextTool === 'pen'
+            ? penSettings
+            : null;
+      const nextPrefs: ImageAnnotationPrefs = {
+        ...prefsRef.current,
+        tool: nextTool,
+        ...(nextSettings ?? {}),
+      };
+      setPrefs(nextPrefs);
+      persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
+    },
+    [highlighterSettings, penSettings, persistCurrentDoc]
+  );
+
+  const updateActiveBrushSetting = useCallback(
+    (patch: Partial<{ color: string; width: number; opacity: number }>) => {
+      const targetTool = toolPopover ?? (prefsRef.current.tool === 'highlighter' ? 'highlighter' : 'pen');
+      const curSettings = targetTool === 'highlighter' ? highlighterSettings : penSettings;
+      const updated = { ...curSettings, ...patch };
+      if (targetTool === 'highlighter') {
+        setHighlighterSettings(updated);
+      } else {
+        setPenSettings(updated);
+      }
+      let nextRecent = prefsRef.current.recentColors;
+      if (patch.color) {
+        const lower = patch.color.toLowerCase();
+        nextRecent = [
+          lower,
+          ...prefsRef.current.recentColors.filter((c) => c.toLowerCase() !== lower),
+        ].slice(0, 6);
+      }
+      const nextPrefs: ImageAnnotationPrefs = {
+        ...prefsRef.current,
+        tool: targetTool,
+        ...updated,
+        recentColors: nextRecent,
+      };
+      setPrefs(nextPrefs);
+      persistCurrentDoc(viewRef.current, itemsRef.current, nextPrefs);
+    },
+    [highlighterSettings, penSettings, persistCurrentDoc, toolPopover]
+  );
+
+  const handleConfirmClearAll = useCallback(() => {
+    setItems([]);
+    itemsRef.current = [];
+    setConfirmClearOpen(false);
+    persistCurrentDoc(viewRef.current, [], prefsRef.current);
+  }, [persistCurrentDoc]);
+
+  // Capture Esc, Space, & tool shortcuts while blocking background canvas shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInputFocused =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
+
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        if (confirmClearOpen) {
+          setConfirmClearOpen(false);
+          return;
+        }
+        if (toolPopover) {
+          setToolPopover(null);
+          return;
+        }
         handleCloseAndFlush();
         return;
       }
+
+      if (confirmClearOpen || isInputFocused) {
+        e.stopPropagation();
+        return;
+      }
+
       if (e.code === 'Space' && !e.repeat) {
-        const target = e.target as HTMLElement | null;
-        if (target?.tagName !== 'INPUT' && target?.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        setSpacePressed(true);
+        e.stopPropagation();
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'v') {
           e.preventDefault();
-          setSpacePressed(true);
+          selectTool('hand');
+        } else if (key === 'p') {
+          e.preventDefault();
+          selectTool('pen');
+        } else if (key === 'h') {
+          e.preventDefault();
+          selectTool('highlighter');
+        } else if (key === 'e') {
+          e.preventDefault();
+          selectTool('eraser');
         }
       }
       e.stopPropagation();
@@ -282,7 +420,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keyup', handleKeyUp, true);
     };
-  }, [handleCloseAndFlush]);
+  }, [confirmClearOpen, handleCloseAndFlush, selectTool, toolPopover]);
 
   // Non-passive wheel zoom around pointer
   const applyZoomAroundPoint = useCallback(
@@ -360,8 +498,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      const penItems = items.filter((i) => i.kind === 'pen');
-      const hiItems = items.filter((i) => i.kind === 'highlighter');
+      const visibleItems = showDrawings ? items : [];
+      const penItems = visibleItems.filter((i) => i.kind === 'pen');
+      const hiItems = visibleItems.filter((i) => i.kind === 'highlighter');
 
       const hiCanvas = highlighterCanvasRef.current;
       if (hiCanvas) {
@@ -410,10 +549,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [items, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
+  }, [items, showDrawings, view.panX, view.panY, view.zoom, vpSize.height, vpSize.width]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    setToolPopover(null);
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     // Two-finger touch pan & pinch
@@ -432,7 +572,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       return;
     }
 
-    const shouldPan = e.button === 1 || spacePressed || prefs.tool === 'hand' || e.button === 0;
+    const shouldPan = e.button === 1 || spacePressed || prefs.tool === 'hand';
     if (shouldPan) {
       if (e.button === 1) e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -509,6 +649,15 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     if (saveStatus === 'error') return 'Save error';
     return null;
   }, [saveStatus]);
+
+  const viewerCursor = useMemo(() => {
+    if (isPanning) return 'grabbing';
+    if (spacePressed || prefs.tool === 'hand') return 'grab';
+    if (prefs.tool === 'eraser') return 'cell';
+    return 'crosshair';
+  }, [isPanning, prefs.tool, spacePressed]);
+
+  const popoverBrush = toolPopover === 'highlighter' ? highlighterSettings : penSettings;
 
   return createPortal(
     <div
@@ -646,7 +795,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         onAuxClick={(e) => {
           if (e.button === 1) e.preventDefault();
         }}
-        style={{ cursor: isPanning ? 'grabbing' : 'grab', touchAction: 'none' }}
+        style={{ cursor: viewerCursor, touchAction: 'none' }}
         className="absolute inset-0 overflow-hidden"
       >
         <div
@@ -695,6 +844,261 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           className="absolute inset-0 pointer-events-none"
         />
       </div>
+
+      {/* Bottom Floating Annotation Toolbar */}
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[103] flex flex-col items-center gap-2.5 pointer-events-none">
+        {toolPopover && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto w-64 p-3 rounded-2xl bg-slate-900/92 backdrop-blur-xl border border-white/15 text-slate-100 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+              <span>{toolPopover === 'highlighter' ? 'Highlighter settings' : 'Pen settings'}</span>
+              <span className="tabular-nums text-slate-400">
+                {popoverBrush.width}px · {Math.round(popoverBrush.opacity * 100)}%
+              </span>
+            </div>
+
+            {/* Preset Colors + Custom Picker */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DEFAULT_ANNOTATION_COLORS.map((hex) => {
+                const active = popoverBrush.color.toLowerCase() === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => updateActiveBrushSetting({ color: hex })}
+                    style={{ backgroundColor: hex }}
+                    className={`w-6 h-6 rounded-full border transition ${
+                      active ? 'border-white scale-110 ring-2 ring-white/40' : 'border-white/25 hover:scale-105'
+                    }`}
+                    aria-label={`Color ${hex}`}
+                  />
+                );
+              })}
+              <label
+                className="w-6 h-6 rounded-full border border-dashed border-white/40 flex items-center justify-center cursor-pointer hover:border-white text-[10px] font-bold overflow-hidden"
+                title="Custom color"
+              >
+                <span style={{ color: popoverBrush.color }}>+</span>
+                <input
+                  type="color"
+                  value={popoverBrush.color}
+                  onChange={(e) => updateActiveBrushSetting({ color: e.target.value })}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            {/* Recent Colors */}
+            {prefs.recentColors.length > 0 && (
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <span className="text-[10px] text-slate-400 mr-1">Recent</span>
+                {prefs.recentColors.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => updateActiveBrushSetting({ color: hex })}
+                    style={{ backgroundColor: hex }}
+                    className={`w-4 h-4 rounded-full border transition ${
+                      popoverBrush.color.toLowerCase() === hex.toLowerCase()
+                        ? 'border-white scale-110'
+                        : 'border-white/25 hover:scale-105'
+                    }`}
+                    title={hex}
+                    aria-label={`Recent color ${hex}`}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Width Slider (screen px converted on stroke) */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] text-slate-300">
+                <span>Stroke width</span>
+                <span className="tabular-nums">{popoverBrush.width} px</span>
+              </div>
+              <input
+                type="range"
+                min={toolPopover === 'highlighter' ? 6 : 1}
+                max={toolPopover === 'highlighter' ? 60 : 32}
+                step={1}
+                value={popoverBrush.width}
+                onChange={(e) => updateActiveBrushSetting({ width: Number(e.target.value) })}
+                className="w-full accent-indigo-400 cursor-pointer"
+              />
+            </div>
+
+            {/* Opacity Slider */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] text-slate-300">
+                <span>Opacity</span>
+                <span className="tabular-nums">{Math.round(popoverBrush.opacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.15}
+                max={1}
+                step={0.05}
+                value={popoverBrush.opacity}
+                onChange={(e) => updateActiveBrushSetting({ opacity: Number(e.target.value) })}
+                className="w-full accent-indigo-400 cursor-pointer"
+              />
+            </div>
+          </div>
+        )}
+
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/15 text-slate-100 shadow-2xl"
+        >
+          <button
+            type="button"
+            onClick={() => selectTool('hand')}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'hand'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Hand / Pan (V) — Hold Space anywhere to pan"
+            aria-label="Hand tool (V)"
+          >
+            <Hand className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('pen')}
+            className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'pen'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Pen (P) — Click again for color & size"
+            aria-label="Pen tool (P)"
+          >
+            <Pen className="w-4 h-4" />
+            <span
+              className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
+              style={{ backgroundColor: penSettings.color }}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('highlighter')}
+            className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'highlighter'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Highlighter (H) — Click again for color & size"
+            aria-label="Highlighter tool (H)"
+          >
+            <Highlighter className="w-4 h-4" />
+            <span
+              className="absolute bottom-1 right-1 w-2 h-2 rounded-full border border-slate-900"
+              style={{ backgroundColor: highlighterSettings.color }}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTool('eraser')}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              prefs.tool === 'eraser'
+                ? 'bg-indigo-500 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Stroke Eraser (E)"
+            aria-label="Eraser tool (E)"
+          >
+            <Eraser className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-white/15 mx-1" />
+
+          <button
+            type="button"
+            disabled
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            disabled
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
+            title="Redo (Ctrl+Y)"
+            aria-label="Redo"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-white/15 mx-1" />
+
+          <button
+            type="button"
+            onClick={() => setShowDrawings((prev) => !prev)}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+              showDrawings
+                ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+            }`}
+            title={showDrawings ? 'Hide drawings' : 'Show drawings'}
+            aria-label={showDrawings ? 'Hide drawings' : 'Show drawings'}
+          >
+            {showDrawings ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            disabled={items.length === 0}
+            onClick={() => setConfirmClearOpen(true)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none transition"
+            title="Clear all drawings"
+            aria-label="Clear all drawings"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearOpen && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[105] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-white/15 p-5 text-slate-100 shadow-2xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">Clear all drawings?</h3>
+              <p className="text-xs text-slate-400">
+                This removes all {items.length} annotation{items.length === 1 ? '' : 's'} on this image.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClearOpen(false)}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClearAll}
+                className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition"
+              >
+                Clear all
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );
