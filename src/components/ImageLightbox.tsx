@@ -107,6 +107,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const [items, setItems] = useState<AnnoItem[]>([]);
   const [activeStroke, setActiveStroke] = useState<AnnoItem | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const [view, setView] = useState<ImageAnnotationView>({ zoom: 1, panX: 0, panY: 0 });
   const [prefs, setPrefs] = useState<ImageAnnotationPrefs>({ ...DEFAULT_PEN_PREFS });
   const [penSettings, setPenSettings] = useState({
@@ -132,6 +134,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const viewRef = useRef(view);
   const prefsRef = useRef(prefs);
   const itemsRef = useRef(items);
+  const undoStackRef = useRef<AnnoItem[][]>([]);
+  const redoStackRef = useRef<AnnoItem[][]>([]);
   const activeStrokeRef = useRef<AnnoItem | null>(null);
   const drawPointerIdRef = useRef<number | null>(null);
   const erasePointerIdRef = useRef<number | null>(null);
@@ -360,12 +364,54 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     [highlighterSettings, penSettings, persistCurrentDoc, toolPopover]
   );
 
+  const syncHistoryFlags = useCallback(() => {
+    setCanUndo(undoStackRef.current.length > 0);
+    setCanRedo(redoStackRef.current.length > 0);
+  }, []);
+
+  const commitItemsWithUndo = useCallback(
+    (prevItemsSnapshot: AnnoItem[], nextItems: AnnoItem[]) => {
+      undoStackRef.current.push(prevItemsSnapshot);
+      if (undoStackRef.current.length > 100) {
+        undoStackRef.current.shift();
+      }
+      redoStackRef.current = [];
+      syncHistoryFlags();
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+      persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
+    },
+    [persistCurrentDoc, syncHistoryFlags]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (undoStackRef.current.length === 0) return;
+    const prevSnapshot = undoStackRef.current.pop()!;
+    redoStackRef.current.push(itemsRef.current);
+    syncHistoryFlags();
+    if (!showDrawings) setShowDrawings(true);
+    itemsRef.current = prevSnapshot;
+    setItems(prevSnapshot);
+    persistCurrentDoc(viewRef.current, prevSnapshot, prefsRef.current);
+  }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStackRef.current.length === 0) return;
+    const nextSnapshot = redoStackRef.current.pop()!;
+    undoStackRef.current.push(itemsRef.current);
+    syncHistoryFlags();
+    if (!showDrawings) setShowDrawings(true);
+    itemsRef.current = nextSnapshot;
+    setItems(nextSnapshot);
+    persistCurrentDoc(viewRef.current, nextSnapshot, prefsRef.current);
+  }, [persistCurrentDoc, showDrawings, syncHistoryFlags]);
+
   const handleConfirmClearAll = useCallback(() => {
-    setItems([]);
-    itemsRef.current = [];
+    const prev = itemsRef.current;
     setConfirmClearOpen(false);
-    persistCurrentDoc(viewRef.current, [], prefsRef.current);
-  }, [persistCurrentDoc]);
+    if (prev.length === 0) return;
+    commitItemsWithUndo(prev, []);
+  }, [commitItemsWithUndo]);
 
   // Capture Esc, Space, & tool shortcuts while blocking background canvas shortcuts
   useEffect(() => {
@@ -401,6 +447,23 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         return;
       }
 
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+          e.stopPropagation();
+          return;
+        }
+        if (lower === 'y' || (lower === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+          e.stopPropagation();
+          return;
+        }
+      }
+
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const key = e.key.toLowerCase();
         if (key === 'v') {
@@ -433,7 +496,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('keyup', handleKeyUp, true);
     };
-  }, [confirmClearOpen, handleCloseAndFlush, selectTool, toolPopover]);
+  }, [confirmClearOpen, handleCloseAndFlush, handleRedo, handleUndo, selectTool, toolPopover]);
 
   // Non-passive wheel zoom around pointer
   const applyZoomAroundPoint = useCallback(
@@ -764,10 +827,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       drawPointerIdRef.current = null;
       setActiveStroke(null);
       if (e.type !== 'pointercancel' && finished && finished.points.length > 0) {
-        const nextItems = [...itemsRef.current, finished];
-        itemsRef.current = nextItems;
-        setItems(nextItems);
-        persistCurrentDoc(viewRef.current, nextItems, prefsRef.current);
+        const prev = itemsRef.current;
+        commitItemsWithUndo(prev, [...prev, finished]);
       }
       return;
     }
@@ -778,7 +839,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       erasePrevPtRef.current = null;
       eraseStartItemsRef.current = null;
       if (startItems && itemsRef.current.length !== startItems.length) {
-        persistCurrentDoc(viewRef.current, itemsRef.current, prefsRef.current);
+        commitItemsWithUndo(startItems, itemsRef.current);
       }
     }
   };
@@ -1167,7 +1228,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
           <button
             type="button"
-            disabled
+            disabled={!canUndo}
+            onClick={handleUndo}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
@@ -1177,7 +1239,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
           <button
             type="button"
-            disabled
+            disabled={!canRedo}
+            onClick={handleRedo}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-300 hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none transition"
             title="Redo (Ctrl+Y)"
             aria-label="Redo"
