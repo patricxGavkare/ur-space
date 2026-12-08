@@ -1467,7 +1467,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+              <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
                 {(showAllInsights ? metrics.suggestions : metrics.suggestions.slice(0, 3)).map((item) => {
                   const style = SUGGESTION_STYLES[item.severity];
                   const isExpanded = Boolean(expandedInsightIds[item.id]);

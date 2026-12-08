@@ -101,7 +101,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       </div>
 
-      <div className="nodrag space-y-1.5 flex-1 overflow-y-auto pr-1 mb-3 min-h-[60px]">
+      <div className="nodrag nowheel space-y-1.5 flex-1 overflow-y-auto pr-1 mb-3 min-h-[60px]">
         {items.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-3">
             No tasks yet. Add one below.

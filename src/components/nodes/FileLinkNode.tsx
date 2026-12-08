@@ -207,7 +207,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       </div>
 
       {isEditing ? (
-        <div className="nodrag space-y-2 text-xs flex-1 overflow-y-auto pr-0.5">
+        <div className="nodrag nowheel space-y-2 text-xs flex-1 overflow-y-auto pr-0.5">
           <div>
             <label className="text-[11px] text-slate-500 dark:text-slate-300">File Name</label>
             <input

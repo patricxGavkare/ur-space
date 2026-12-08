@@ -970,7 +970,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
 
               {/* Editor Panel (Scrollable internally) */}
-              <div className="nodrag flex-1 min-h-0 overflow-y-auto pr-1">
+              <div className="nodrag nowheel flex-1 min-h-0 overflow-y-auto pr-1">
                 {!selectedEntry ? (
                   <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2.5">
                     <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -1580,7 +1580,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         </div>
                       </div>
                       {reportViewMode === 'preview' ? (
-                        <div className="nodrag select-text min-h-[152px] max-h-64 overflow-y-auto px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 text-xs leading-relaxed space-y-2">
+                        <div className="nodrag nowheel select-text min-h-[152px] max-h-64 overflow-y-auto px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 text-xs leading-relaxed space-y-2">
                           {selectedEntry.aiReport.trim() === '' ? (
                             <p className="text-slate-400 dark:text-slate-500 italic">
                               No AI analysis report to preview yet.
@@ -1613,7 +1613,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                 return (
                                   <pre
                                     key={bIdx}
-                                    className="p-2 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto"
+                                    className="nowheel p-2 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto"
                                   >
                                     <code>{block.code}</code>
                                   </pre>
@@ -1650,7 +1650,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             updateSelectedEntry(patch);
                           }}
                           placeholder="Paste the AI interview critique here..."
-                          className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                          className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
                         />
                       )}
                     </div>
@@ -1701,7 +1701,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         value={selectedEntry.improveNext}
                         onChange={(e) => updateSelectedEntry({ improveNext: e.target.value })}
                         placeholder="Key action items to apply before your next solve or revision..."
-                        className="nodrag w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                        className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
                       />
                     </div>
 
@@ -1745,7 +1745,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </section>
 
             {/* Right Column (4 cols): Today Summary + Phase 2 Placeholders */}
-            <div className="nodrag col-span-4 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+            <div className="nodrag nowheel col-span-4 min-h-0 overflow-y-auto space-y-3 pr-0.5">
               {/* Today Summary */}
               <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2.5">
                 <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
@@ -1815,7 +1815,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     Nothing due. Nice.
                   </p>
                 ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                  <div className="nowheel space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
                     {dueItems.map((item) => {
                       const overdueText =
                         item.daysOverdue > 0 ? `${item.daysOverdue}d overdue` : 'Due today';
@@ -1923,7 +1923,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         Every preset topic attempted!
                       </p>
                     ) : (
-                      <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto pr-0.5">
+                      <div className="nowheel flex flex-wrap gap-1 max-h-20 overflow-y-auto pr-0.5">
                         {weakTopics.neverPractisedPreset.map((topic) => (
                           <span
                             key={topic}

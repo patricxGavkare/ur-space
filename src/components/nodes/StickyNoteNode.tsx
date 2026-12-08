@@ -115,7 +115,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         value={content}
         onChange={(e) => nodeData.onUpdate?.(id, { content: e.target.value }, true)}
         placeholder="Type notes, formulas, ideas..."
-        className={`nodrag flex-1 w-full bg-transparent resize-none outline-none placeholder:opacity-40 ${
+        className={`nodrag nowheel flex-1 w-full bg-transparent resize-none outline-none placeholder:opacity-40 ${
           isHand
             ? 'sticky-ruled-lines font-hand text-xl leading-7'
             : 'font-sans text-xs leading-relaxed'

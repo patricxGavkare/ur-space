@@ -1007,7 +1007,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+              <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
                 {journalStore.config.questions.map((q, idx) => {
                   const value = activeDraft.answers[q.id] ?? '';
                   const trimmed = value.trim();
@@ -1122,7 +1122,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         onKeyDown={(e) => handleQuestionTextareaKeyDown(e, idx, textareaRefs.current)}
                         placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
                         style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
-                        className={`nodrag w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
+                        className={`nodrag nowheel w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
                           isLocked
                             ? 'opacity-90 cursor-default'
                             : 'focus:border-indigo-400 dark:focus:border-indigo-400'
@@ -1172,7 +1172,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </span>
                   </div>
 
-                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                  <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
                     {habitsForDate.map((habit) => {
                       const checked = Boolean(activeDraft.habits[habit.id]);
                       return (
@@ -1329,7 +1329,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </div>
 
                   {/* Pillar Checklist */}
-                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                  <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
                     {journalStore.config.pillars.map((pillar) => {
                       const checked = Boolean(activeDraft.pillars[pillar.id]);
                       const isAuto = checked && Boolean(activeDraft.autoPillars[pillar.id]);
@@ -1493,7 +1493,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         Save an entry to see recent logs here.
                       </div>
                     ) : (
-                      <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+                      <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
                         {recentEntries.map((item) => {
                           const isSelectedItem = item.dateKey === selectedDate;
                           return (
@@ -1998,7 +1998,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     }
                     placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
                     style={{ fontSize: '16px', lineHeight: 1.6 }}
-                    className={`w-full min-h-[280px] max-h-[50vh] resize-y bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-4 py-3 text-[16px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
+                    className={`nowheel w-full min-h-[280px] max-h-[50vh] resize-y bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-4 py-3 text-[16px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
                       isLocked
                         ? 'opacity-90 cursor-default'
                         : 'focus:border-indigo-400 dark:focus:border-indigo-400'
