@@ -77,6 +77,13 @@ import {
   loadDsaStoreAsync,
   saveDsaStoreDetailedAsync,
 } from './services/dsaStorage';
+import {
+  acceptAnnotationsRecoveryAsync,
+  ANNOTATIONS_UPDATED_EVENT,
+  flushAnnotationsSaveSync,
+  loadAnnotationsStoreAsync,
+  saveAnnotationsStoreDetailedAsync,
+} from './services/annotationStorage';
 import { exportAllDataJson, parseAndValidateFullBackup } from './services/fullBackup';
 import { generateWorkspacePlan } from './services/gemini';
 import {
@@ -337,6 +344,7 @@ function CanvasApp({
       flushJournalSaveSync();
       flushSleepSaveSync();
       flushDsaSaveSync();
+      flushAnnotationsSaveSync();
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1144,16 +1152,18 @@ function CanvasApp({
         nodesRef.current,
         edgesRef.current
       );
-      const [journalRes, sleepRes, dsaRes] = await Promise.all([
+      const [journalRes, sleepRes, dsaRes, annotationsRes] = await Promise.all([
         loadJournalStoreAsync(),
         loadSleepStoreAsync(),
         loadDsaStoreAsync(),
+        loadAnnotationsStoreAsync(),
       ]);
       const journalStore = 'store' in journalRes ? journalRes.store : null;
       const sleepStore = 'store' in sleepRes ? sleepRes.store : null;
       const dsaStore = 'store' in dsaRes ? dsaRes.store : null;
+      const annotationsStore = 'store' in annotationsRes ? annotationsRes.store : null;
 
-      const json = exportAllDataJson(synced, journalStore, sleepStore, dsaStore);
+      const json = exportAllDataJson(synced, journalStore, sleepStore, dsaStore, annotationsStore);
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1161,7 +1171,7 @@ function CanvasApp({
       link.download = `ur-space-all-data-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      showToast('Exported ALL data (workspaces, journal, sleep, dsa, habits)');
+      showToast('Exported ALL data (workspaces, journal, sleep, dsa, annotations, habits)');
     })();
   }, [showToast]);
 
@@ -1212,6 +1222,18 @@ function CanvasApp({
               if (!dSave.ok) {
                 throw new Error('Failed to write restored DSA store to disk.');
               }
+            }
+
+            if (validated.annotations) {
+              await loadAnnotationsStoreAsync();
+              await acceptAnnotationsRecoveryAsync(validated.annotations);
+              const aSave = await saveAnnotationsStoreDetailedAsync(validated.annotations, {
+                force: true,
+              });
+              if (!aSave.ok) {
+                throw new Error('Failed to write restored annotations store to disk.');
+              }
+              window.dispatchEvent(new Event(ANNOTATIONS_UPDATED_EVENT));
             }
 
             // 4. Update React canvas state and preserve active workspace viewport

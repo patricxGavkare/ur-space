@@ -344,8 +344,72 @@ async function main() {
       assert.equal(syncOk, true);
     }
 
+    // 7. Annotations Store (annotations.json) resilience: load/save, corrupt quarantine + accept gate, sync save
+    {
+      const dir = path.join(rootDir, 'case-annotations-store');
+      fs.mkdirSync(dir, { recursive: true });
+      const isValidAnnotations = (parsed) =>
+        Boolean(
+          parsed &&
+            typeof parsed === 'object' &&
+            parsed.docs &&
+            typeof parsed.docs === 'object' &&
+            !Array.isArray(parsed.docs)
+        );
+
+      const annoFile = path.join(dir, 'annotations.json');
+      const backupAnno = {
+        version: 1,
+        docs: {
+          'fileLink-1': {
+            cardId: 'fileLink-1',
+            imageWidth: 800,
+            imageHeight: 600,
+            items: [
+              {
+                id: 'a1',
+                kind: 'pen',
+                color: '#ef4444',
+                width: 3,
+                opacity: 1,
+                points: [[10, 20], [30, 40]],
+              },
+            ],
+            updatedAt: '2026-12-08T10:00:00Z',
+          },
+        },
+      };
+      fs.writeFileSync(path.join(dir, 'annotations.bak1.json'), JSON.stringify(backupAnno), 'utf8');
+      fs.writeFileSync(annoFile, '{ corrupt annotations json', 'utf8');
+
+      const ipc = createFakeIpcMain();
+      registerJsonFileStore({
+        ipcMain: ipc,
+        getUserDataDir: () => dir,
+        channelPrefix: 'annotations',
+        filePrefix: 'annotations',
+        isValid: isValidAnnotations,
+        retryDelayMs: 5,
+      });
+
+      const loaded = await ipc.invoke('annotations:load');
+      assert.equal(loaded.recoveredFrom, 'annotations.bak1.json');
+      assert.equal(loaded.docs['fileLink-1'].items.length, 1);
+
+      const blocked = await ipc.invoke('annotations:save', backupAnno);
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.reason, 'recovery-pending');
+
+      await ipc.invoke('annotations:accept-recovery');
+      const savedOk = await ipc.invoke('annotations:save', backupAnno);
+      assert.equal(savedOk.ok, true);
+
+      const syncOk = ipc.sendSync('annotations:save-sync', backupAnno);
+      assert.equal(syncOk, true);
+    }
+
     console.log(
-      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning, dsa.json).'
+      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning, dsa.json, annotations.json).'
     );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });

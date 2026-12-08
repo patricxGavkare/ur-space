@@ -1,3 +1,4 @@
+import type { AnnotationsStore } from '../types/annotations';
 import type { HabitItem, Workspace, WorkspaceStore } from '../types/canvas';
 import type { DsaStore } from '../types/dsa';
 import type { JournalStore } from '../types/journal';
@@ -20,6 +21,7 @@ export interface FullBackupPayload {
   journal: JournalStore | null;
   sleep: SleepStore | null;
   dsa?: DsaStore | null;
+  annotations?: AnnotationsStore | null;
   habitData: ExportedHabitTrackerEntry[];
 }
 
@@ -30,6 +32,8 @@ export interface FullBackupRestoreSummary {
   journalEntryCount: number;
   sleepEntryCount: number;
   dsaEntryCount: number;
+  annotationDocCount: number;
+  annotationItemCount: number;
   habitTrackerCount: number;
   totalHabits: number;
 }
@@ -39,6 +43,7 @@ export interface ValidatedFullBackup {
   journal: JournalStore | null;
   sleep: SleepStore | null;
   dsa: DsaStore | null;
+  annotations: AnnotationsStore | null;
   summary: FullBackupRestoreSummary;
 }
 
@@ -81,7 +86,8 @@ export function exportAllDataJson(
   workspaceStore: WorkspaceStore,
   journalStore: JournalStore | null,
   sleepStore: SleepStore | null,
-  dsaStore: DsaStore | null = null
+  dsaStore: DsaStore | null = null,
+  annotationsStore: AnnotationsStore | null = null
 ): string {
   const payload: FullBackupPayload = {
     app: 'UR_SPACE',
@@ -91,6 +97,7 @@ export function exportAllDataJson(
     journal: journalStore,
     sleep: sleepStore,
     dsa: dsaStore,
+    annotations: annotationsStore,
     habitData: extractHabitDataFromWorkspaces(workspaceStore),
   };
   return JSON.stringify(payload, null, 2);
@@ -172,6 +179,13 @@ function validateDsaStore(raw: unknown): DsaStore {
   return raw as unknown as DsaStore;
 }
 
+function validateAnnotationsStore(raw: unknown): AnnotationsStore {
+  if (!isRecord(raw) || !isRecord(raw.docs)) {
+    throw new Error('Invalid backup: annotations section is malformed.');
+  }
+  return raw as unknown as AnnotationsStore;
+}
+
 export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBackup {
   let parsed: unknown;
   try {
@@ -203,6 +217,11 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
     dsa = validateDsaStore(parsed.dsa);
   }
 
+  let annotations: AnnotationsStore | null = null;
+  if (parsed.annotations !== undefined && parsed.annotations !== null) {
+    annotations = validateAnnotationsStore(parsed.annotations);
+  }
+
   if (parsed.habitData !== undefined && parsed.habitData !== null) {
     if (!Array.isArray(parsed.habitData)) {
       throw new Error('Invalid backup: habitData must be an array.');
@@ -221,12 +240,20 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
   const dsaEntryCount = dsa
     ? Object.values(dsa.entries).reduce((acc, list) => acc + (Array.isArray(list) ? list.length : 0), 0)
     : 0;
+  const annotationDocCount = annotations ? Object.keys(annotations.docs).length : 0;
+  const annotationItemCount = annotations
+    ? Object.values(annotations.docs).reduce(
+        (acc, doc) => acc + (Array.isArray(doc?.items) ? doc.items.length : 0),
+        0
+      )
+    : 0;
 
   return {
     workspaces,
     journal,
     sleep,
     dsa,
+    annotations,
     summary: {
       workspaceCount: workspaces.workspaces.length,
       nodeCount: totalNodes,
@@ -234,6 +261,8 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
       journalEntryCount: journal ? Object.keys(journal.entries).length : 0,
       sleepEntryCount: sleep ? Object.keys(sleep.entries).length : 0,
       dsaEntryCount,
+      annotationDocCount,
+      annotationItemCount,
       habitTrackerCount: extractedHabits.length,
       totalHabits,
     },

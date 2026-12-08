@@ -295,7 +295,17 @@ function isValidDsaStoreObject(parsed) {
   );
 }
 
-// 4. File-based Workspace, Journal, Sleep & DSA Stores
+function isValidAnnotationsStoreObject(parsed) {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      parsed.docs &&
+      typeof parsed.docs === 'object' &&
+      !Array.isArray(parsed.docs)
+  );
+}
+
+// 4. File-based Workspace, Journal, Sleep, DSA & Annotations Stores
 const storeHandles = [
   registerJsonFileStore({
     ipcMain,
@@ -327,6 +337,14 @@ const storeHandles = [
     channelPrefix: 'dsa',
     filePrefix: 'dsa',
     isValid: isValidDsaStoreObject,
+    logger,
+  }),
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'annotations',
+    filePrefix: 'annotations',
+    isValid: isValidAnnotationsStoreObject,
     logger,
   }),
 ];

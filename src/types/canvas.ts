@@ -1,4 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
+import type { AnnotationsLoadResponse, AnnotationsStore } from './annotations';
 import type { DsaLoadResponse, DsaStore } from './dsa';
 import type { JournalLoadResponse, JournalStore } from './journal';
 import type { SleepLoadResponse, SleepStore } from './sleep';
@@ -196,6 +197,13 @@ export interface ElectronBridge {
   dsaSave?: (data: DsaStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
   dsaSaveSync?: (data: DsaStore, options?: { force?: boolean }) => boolean;
   dsaAcceptRecovery?: () => Promise<boolean>;
+  annotationsLoad?: () => Promise<AnnotationsLoadResponse>;
+  annotationsSave?: (
+    data: AnnotationsStore,
+    options?: { force?: boolean }
+  ) => Promise<boolean | IpcSaveResult>;
+  annotationsSaveSync?: (data: AnnotationsStore, options?: { force?: boolean }) => boolean;
+  annotationsAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;
