@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import { Handle, Position, NodeResizer, useViewportStore, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import {
   FileText,
@@ -45,6 +45,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
   const isImageCard = fileType === 'image';
+  const isLowZoom = useViewportStore((s) => s.transform[2] < 0.5);
+  const isUltraLowZoom = useViewportStore((s) => s.transform[2] < 0.15);
   const [annotationCount, setAnnotationCount] = useState<number>(() =>
     isImageCard ? getCachedAnnotationCount(id) : 0
   );
@@ -91,7 +93,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   // Track preview box dimensions for read-only scaled annotation overlay
   useEffect(() => {
     const el = previewButtonRef.current;
-    if (!el || !isImageCard) return;
+    if (!el || !isImageCard || isUltraLowZoom) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
       const w = Math.round(rect.width);
@@ -102,12 +104,13 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [isImageCard, isEditing, thumbnailUrl, isMissing]);
+  }, [isImageCard, isEditing, thumbnailUrl, isMissing, isUltraLowZoom]);
 
   // Render read-only scaled annotations over the card thumbnail
   useEffect(() => {
     if (
       !isImageCard ||
+      isUltraLowZoom ||
       previewRenderFailed ||
       !annotationDoc ||
       annotationDoc.items.length === 0 ||
@@ -188,6 +191,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, [
     annotationDoc,
     isImageCard,
+    isUltraLowZoom,
     previewBoxSize.height,
     previewBoxSize.width,
     previewRenderFailed,
@@ -458,154 +462,170 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       ) : (
         isImageCard ? (
-          <div className="relative flex-1 min-h-0 w-full h-full">
-            {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
-              <button
-                ref={previewButtonRef}
-                type="button"
-                onClick={() => setIsLightboxOpen(true)}
-                title={filePath || displayTitle}
-                className="nodrag relative w-full h-full flex items-center justify-center overflow-hidden cursor-zoom-in focus:outline-none"
-              >
-                <img
-                  src={thumbnailUrl}
-                  alt={fileName || 'Image preview'}
-                  draggable={false}
-                  onLoad={(e) => {
-                    const nw = e.currentTarget.naturalWidth;
-                    const nh = e.currentTarget.naturalHeight;
-                    if (nw > 0 && nh > 0) {
-                      setThumbNaturalSize((prev) =>
-                        prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }
-                      );
-                      if (nodeData.imageAspect === undefined) {
-                        const aspect = Math.round((nw / nh) * 10000) / 10000;
-                        const targetSize = computeImageCardSize(aspect);
-                        nodeData.onImageMetrics?.(id, aspect, targetSize.width, targetSize.height);
-                      }
-                    }
-                  }}
-                  onError={() => setFailedThumbUrl(thumbnailUrl)}
-                  className="w-full h-full object-contain block select-none"
-                />
-                {!previewRenderFailed && annotationCount > 0 && (
-                  <>
-                    <canvas
-                      ref={previewHiCanvasRef}
-                      style={{ mixBlendMode: 'multiply' }}
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                    />
-                    <canvas
-                      ref={previewPenCanvasRef}
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                    />
-                  </>
-                )}
-              </button>
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-100/90 dark:bg-slate-900/90">
-                <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
-                  {getFileIcon('w-8 h-8')}
-                </div>
-                {isMissing && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-600 dark:text-red-300 text-[11px] font-semibold">
-                    <AlertCircle className="w-3 h-3" />
-                    File missing
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Top-left title label & annotation count (path in tooltip only) */}
-            <div className="absolute top-2 left-2 right-16 flex items-center gap-1.5 pointer-events-none">
-              <span
-                title={filePath || displayTitle}
-                className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-[11px] font-semibold truncate border border-white/15 shadow-sm"
-              >
-                {displayTitle}
-              </span>
-              {annotationCount > 0 && (
-                <span
-                  title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm shrink-0"
-                >
-                  <Pencil className="w-2.5 h-2.5" />
-                  {annotationCount}
-                </span>
-              )}
-            </div>
-
-            {/* Top-right Edit & Delete overlay (hover or selected) */}
+          isUltraLowZoom ? (
             <div
-              className={`nodrag absolute top-2 right-2 flex items-center gap-1 transition-opacity ${
-                selected
-                  ? 'opacity-100 pointer-events-auto'
-                  : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
+              title={filePath || displayTitle}
+              className={`w-full h-full flex-1 min-h-0 rounded-xl ${
+                isMissing
+                  ? 'bg-red-200/80 dark:bg-red-950/70'
+                  : 'bg-indigo-200/75 dark:bg-slate-800'
               }`}
-            >
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-slate-900/88 backdrop-blur-md text-white border border-white/15 shadow-sm transition"
-                title="Edit file details"
-                aria-label="Edit file details"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => nodeData.onDelete?.(id)}
-                className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-rose-600 backdrop-blur-md text-rose-300 hover:text-white border border-white/15 shadow-sm transition"
-                title="Remove pin"
-                aria-label="Remove pin"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Bottom glass actions bar (hover or selected; always accessible when missing for Relink) */}
-            <div
-              className={`nodrag absolute bottom-2 inset-x-2 flex items-center gap-1.5 px-1.5 py-1 rounded-xl bg-slate-900/72 backdrop-blur-md border border-white/15 shadow-lg transition-opacity ${
-                selected || isMissing
-                  ? 'opacity-100 pointer-events-auto'
-                  : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
-              }`}
-            >
-              {isMissing && electronApi?.selectFile ? (
+            />
+          ) : (
+            <div className="relative flex-1 min-h-0 w-full h-full">
+              {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
                 <button
+                  ref={previewButtonRef}
                   type="button"
-                  onClick={handleRelink}
-                  className="flex-1 py-1 px-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                  onClick={() => setIsLightboxOpen(true)}
+                  title={filePath || displayTitle}
+                  className="nodrag relative w-full h-full flex items-center justify-center overflow-hidden cursor-zoom-in focus:outline-none"
                 >
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  Relink
+                  <img
+                    src={thumbnailUrl}
+                    alt={fileName || 'Image preview'}
+                    draggable={false}
+                    onLoad={(e) => {
+                      const nw = e.currentTarget.naturalWidth;
+                      const nh = e.currentTarget.naturalHeight;
+                      if (nw > 0 && nh > 0) {
+                        setThumbNaturalSize((prev) =>
+                          prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }
+                        );
+                        if (nodeData.imageAspect === undefined) {
+                          const aspect = Math.round((nw / nh) * 10000) / 10000;
+                          const targetSize = computeImageCardSize(aspect);
+                          nodeData.onImageMetrics?.(id, aspect, targetSize.width, targetSize.height);
+                        }
+                      }
+                    }}
+                    onError={() => setFailedThumbUrl(thumbnailUrl)}
+                    className="w-full h-full object-contain block select-none"
+                  />
+                  {!previewRenderFailed && annotationCount > 0 && (
+                    <>
+                      <canvas
+                        ref={previewHiCanvasRef}
+                        style={{ mixBlendMode: 'multiply' }}
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      />
+                      <canvas
+                        ref={previewPenCanvasRef}
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      />
+                    </>
+                  )}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleOpen}
-                  className="flex-1 min-w-0 py-1 px-2 bg-white/12 hover:bg-white/20 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
-                >
-                  <ExternalLink className="w-3 h-3 shrink-0" />
-                  <span className="truncate">
-                    {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
-                  </span>
-                </button>
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-100/90 dark:bg-slate-900/90">
+                  <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
+                    {getFileIcon('w-8 h-8')}
+                  </div>
+                  {isMissing && !isLowZoom && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-600 dark:text-red-300 text-[11px] font-semibold">
+                      <AlertCircle className="w-3 h-3" />
+                      File missing
+                    </span>
+                  )}
+                </div>
               )}
-              {!isMissing && electronApi?.showItemInFolder && filePath && (
-                <button
-                  type="button"
-                  onClick={handleRevealInFolder}
-                  className="py-1 px-2 bg-white/12 hover:bg-white/20 text-slate-100 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap shrink-0"
-                  title="Show in Folder"
-                  aria-label="Show in Folder"
-                >
-                  <FolderOpen className="w-3 h-3 shrink-0" />
-                  <span>Show in Folder</span>
-                </button>
+
+              {/* Hide labels and buttons below 50% canvas zoom so only the clean image shows */}
+              {!isLowZoom && (
+                <>
+                  {/* Top-left title label & annotation count (path in tooltip only) */}
+                  <div className="absolute top-2 left-2 right-16 flex items-center gap-1.5 pointer-events-none">
+                    <span
+                      title={filePath || displayTitle}
+                      className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-[11px] font-semibold truncate border border-white/15 shadow-sm"
+                    >
+                      {displayTitle}
+                    </span>
+                    {annotationCount > 0 && (
+                      <span
+                        title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm shrink-0"
+                      >
+                        <Pencil className="w-2.5 h-2.5" />
+                        {annotationCount}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Top-right Edit & Delete overlay (hover or selected) */}
+                  <div
+                    className={`nodrag absolute top-2 right-2 flex items-center gap-1 transition-opacity ${
+                      selected
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(true)}
+                      className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-slate-900/88 backdrop-blur-md text-white border border-white/15 shadow-sm transition"
+                      title="Edit file details"
+                      aria-label="Edit file details"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => nodeData.onDelete?.(id)}
+                      className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-rose-600 backdrop-blur-md text-rose-300 hover:text-white border border-white/15 shadow-sm transition"
+                      title="Remove pin"
+                      aria-label="Remove pin"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Bottom glass actions bar (hover or selected; always accessible when missing for Relink) */}
+                  <div
+                    className={`nodrag absolute bottom-2 inset-x-2 flex items-center gap-1.5 px-1.5 py-1 rounded-xl bg-slate-900/72 backdrop-blur-md border border-white/15 shadow-lg transition-opacity ${
+                      selected || isMissing
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
+                    }`}
+                  >
+                    {isMissing && electronApi?.selectFile ? (
+                      <button
+                        type="button"
+                        onClick={handleRelink}
+                        className="flex-1 py-1 px-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        Relink
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleOpen}
+                        className="flex-1 min-w-0 py-1 px-2 bg-white/12 hover:bg-white/20 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+                        </span>
+                      </button>
+                    )}
+                    {!isMissing && electronApi?.showItemInFolder && filePath && (
+                      <button
+                        type="button"
+                        onClick={handleRevealInFolder}
+                        className="py-1 px-2 bg-white/12 hover:bg-white/20 text-slate-100 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap shrink-0"
+                        title="Show in Folder"
+                        aria-label="Show in Folder"
+                      >
+                        <FolderOpen className="w-3 h-3 shrink-0" />
+                        <span>Show in Folder</span>
+                      </button>
+                    )}
+                  </div>
+                </>
               )}
             </div>
-          </div>
+          )
         ) : (
           <>
             {/* 2. Preview for non-image files (unchanged) */}
