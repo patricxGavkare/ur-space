@@ -173,6 +173,12 @@ export interface SelectedFileInfo extends Record<string, unknown> {
   fileType: FileLinkData['fileType'];
 }
 
+export interface FileThumbnailResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+}
+
 export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   openExternalUrl?: (url: string) => Promise<{ success: boolean; error?: string }>;
@@ -207,7 +213,7 @@ export interface ElectronBridge {
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileExists?: (filePath: string) => Promise<boolean>;
-  fileThumbnail?: (filePath: string, size?: number) => Promise<string | null>;
+  fileThumbnail?: (filePath: string, size?: number) => Promise<FileThumbnailResult | string | null>;
   fileReadImage?: (filePath: string) => Promise<string | null>;
   openLogsFolder?: () => Promise<{ success: boolean; logsDir?: string; error?: string }>;
   backupAllNow?: () => Promise<{ ok: boolean; backups: string[] }>;

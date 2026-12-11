@@ -216,11 +216,17 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         fileType === 'image' || fileType === 'pdf' || fileType === 'word';
 
       if (exists && supportsThumbnail && electronApi.fileThumbnail) {
-        const requestedSize = fileType === 'image' ? 800 : 256;
-        const thumb = await electronApi.fileThumbnail(filePath, requestedSize);
+        const requestedSize = fileType === 'image' ? 1024 : 256;
+        const thumbRes = await electronApi.fileThumbnail(filePath, requestedSize);
         if (!cancelled) {
+          const resolvedUrl =
+            typeof thumbRes === 'string'
+              ? thumbRes
+              : thumbRes && typeof thumbRes.dataUrl === 'string'
+                ? thumbRes.dataUrl
+                : null;
           setFailedThumbUrl(null);
-          setThumbnailUrl(thumb);
+          setThumbnailUrl(resolvedUrl);
         }
       } else {
         setFailedThumbUrl(null);

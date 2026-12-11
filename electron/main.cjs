@@ -632,29 +632,96 @@ ipcMain.handle('file:read-image', async (_event, filePath) => {
   return readImageAsDataUrl(filePath);
 });
 
-ipcMain.handle('file:thumbnail', async (_event, filePath, size = 256) => {
+const DIRECT_IMAGE_THUMB_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
+
+function hasImageTransparency(img, ext) {
+  if (ext === '.jpg' || ext === '.jpeg' || ext === '.bmp') return false;
+  try {
+    const bitmap = img.toBitmap();
+    for (let i = 3; i < bitmap.length; i += 4) {
+      if (bitmap[i] < 255) return true;
+    }
+  } catch {
+    // Ignore bitmap inspection failure and treat as opaque
+  }
+  return false;
+}
+
+ipcMain.handle('file:thumbnail', async (_event, filePath, size) => {
   if (!filePath || typeof filePath !== 'string') return null;
-  const targetSize = typeof size === 'number' && Number.isFinite(size) && size > 0
-    ? Math.round(size)
-    : 256;
+  const ext = path.extname(filePath).toLowerCase();
+  const isDirectImage = DIRECT_IMAGE_THUMB_EXTS.has(ext);
+  const targetSize =
+    typeof size === 'number' && Number.isFinite(size) && size > 0
+      ? Math.round(size)
+      : isDirectImage
+        ? 1024
+        : 256;
 
   try {
     const stat = await fs.promises.stat(filePath);
     const hash = crypto
       .createHash('sha256')
-      .update(`${filePath}|${stat.mtimeMs}|${targetSize}`)
+      .update(`${filePath}|${stat.mtimeMs}|${stat.size}|${targetSize}`)
       .digest('hex');
 
     const paths = getUserDataPaths();
-    const cachedPngPath = path.join(paths.thumbsDir, `${hash}.png`);
+    const cachedMetaPath = path.join(paths.thumbsDir, `${hash}.meta.json`);
 
     try {
-      const cachedBuf = await fs.promises.readFile(cachedPngPath);
-      if (cachedBuf.length > 0) {
-        return `data:image/png;base64,${cachedBuf.toString('base64')}`;
+      const metaRaw = await fs.promises.readFile(cachedMetaPath, 'utf8');
+      const meta = JSON.parse(metaRaw);
+      const cachedImgPath = path.join(paths.thumbsDir, `${hash}.${meta.ext === 'jpg' ? 'jpg' : 'png'}`);
+      const cachedBuf = await fs.promises.readFile(cachedImgPath);
+      if (cachedBuf.length > 0 && typeof meta.width === 'number' && typeof meta.height === 'number') {
+        const mime = meta.ext === 'jpg' ? 'image/jpeg' : 'image/png';
+        return {
+          dataUrl: `data:${mime};base64,${cachedBuf.toString('base64')}`,
+          width: meta.width,
+          height: meta.height,
+        };
       }
     } catch {
       // Cache miss; generate below
+    }
+
+    if (isDirectImage) {
+      try {
+        const image = nativeImage.createFromPath(filePath);
+        if (image && !image.isEmpty()) {
+          const origSize = image.getSize();
+          const origW = origSize.width || 0;
+          const origH = origSize.height || 0;
+          const longest = Math.max(origW, origH);
+          let resized = image;
+          if (longest > targetSize && origW > 0 && origH > 0) {
+            resized =
+              origW >= origH
+                ? image.resize({ width: targetSize, quality: 'better' })
+                : image.resize({ height: targetSize, quality: 'better' });
+          }
+          const transparent = hasImageTransparency(resized, ext);
+          const thumbExt = transparent ? 'png' : 'jpg';
+          const mime = transparent ? 'image/png' : 'image/jpeg';
+          const outBuf = transparent ? resized.toPNG() : resized.toJPEG(85);
+          if (outBuf && outBuf.length > 0) {
+            const cachedImgPath = path.join(paths.thumbsDir, `${hash}.${thumbExt}`);
+            await fs.promises.mkdir(paths.thumbsDir, { recursive: true });
+            await fs.promises.writeFile(cachedImgPath, outBuf);
+            await fs.promises.writeFile(
+              cachedMetaPath,
+              JSON.stringify({ ext: thumbExt, width: origW, height: origH })
+            );
+            return {
+              dataUrl: `data:${mime};base64,${outBuf.toString('base64')}`,
+              width: origW,
+              height: origH,
+            };
+          }
+        }
+      } catch {
+        // Fall through to OS thumbnail or raw data URL fallback
+      }
     }
 
     try {
@@ -663,18 +730,46 @@ ipcMain.handle('file:thumbnail', async (_event, filePath, size = 256) => {
         height: targetSize,
       });
       if (image && !image.isEmpty()) {
+        const thumbSize = image.getSize();
         const pngBuf = image.toPNG();
         if (pngBuf && pngBuf.length > 0) {
+          const cachedPngPath = path.join(paths.thumbsDir, `${hash}.png`);
           await fs.promises.mkdir(paths.thumbsDir, { recursive: true });
           await fs.promises.writeFile(cachedPngPath, pngBuf);
-          return `data:image/png;base64,${pngBuf.toString('base64')}`;
+          await fs.promises.writeFile(
+            cachedMetaPath,
+            JSON.stringify({ ext: 'png', width: thumbSize.width || 0, height: thumbSize.height || 0 })
+          );
+          return {
+            dataUrl: `data:image/png;base64,${pngBuf.toString('base64')}`,
+            width: thumbSize.width || 0,
+            height: thumbSize.height || 0,
+          };
         }
       }
     } catch {
       // Fall through to raw image data URL fallback if eligible
     }
 
-    return await readImageAsDataUrl(filePath);
+    const fallbackUrl = await readImageAsDataUrl(filePath);
+    if (!fallbackUrl) return null;
+    let fbWidth = 0;
+    let fbHeight = 0;
+    try {
+      const fbImg = nativeImage.createFromDataURL(fallbackUrl);
+      if (fbImg && !fbImg.isEmpty()) {
+        const sz = fbImg.getSize();
+        fbWidth = sz.width || 0;
+        fbHeight = sz.height || 0;
+      }
+    } catch {
+      // Ignore dimension probe errors on SVG/unsupported formats
+    }
+    return {
+      dataUrl: fallbackUrl,
+      width: fbWidth,
+      height: fbHeight,
+    };
   } catch {
     return null;
   }
