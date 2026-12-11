@@ -38,6 +38,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [isMissing, setIsMissing] = useState(false);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
+  const [resolvedThumbKey, setResolvedThumbKey] = useState<string>('');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   const fileName = nodeData.fileName ?? '';
@@ -45,6 +46,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
   const isImageCard = fileType === 'image';
+  const currentThumbKey = `${filePath}|${fileType}`;
+  const isThumbLoading = Boolean(isImageCard && filePath && resolvedThumbKey !== currentThumbKey);
   const isLowZoom = useViewportStore((s) => s.transform[2] < 0.5);
   const isUltraLowZoom = useViewportStore((s) => s.transform[2] < 0.15);
   const [annotationCount, setAnnotationCount] = useState<number>(() =>
@@ -213,6 +216,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         if (!cancelled) {
           setIsMissing(false);
           setThumbnailUrl(null);
+          setResolvedThumbKey(`${filePath}|${fileType}`);
         }
         return;
       }
@@ -239,6 +243,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           const origH = typeof thumbRes === 'object' && thumbRes ? thumbRes.height : 0;
           setFailedThumbUrl(null);
           setThumbnailUrl(resolvedUrl);
+          setResolvedThumbKey(`${filePath}|${fileType}`);
           if (fileType === 'image' && origW > 0 && origH > 0) {
             const aspect = Math.round((origW / origH) * 10000) / 10000;
             const targetSize = computeImageCardSize(aspect);
@@ -248,6 +253,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       } else {
         setFailedThumbUrl(null);
         setThumbnailUrl(null);
+        setResolvedThumbKey(`${filePath}|${fileType}`);
       }
     };
 
@@ -473,7 +479,16 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             />
           ) : (
             <div className="relative flex-1 min-h-0 w-full h-full">
-              {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
+              {isThumbLoading ? (
+                <div
+                  aria-label="Loading image thumbnail"
+                  className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-200 via-slate-100 to-slate-200 dark:from-slate-800 dark:via-slate-800/60 dark:to-slate-900 animate-pulse"
+                >
+                  <div className="p-3 rounded-xl bg-white/75 dark:bg-slate-900/70 shadow-sm">
+                    <Image className="w-7 h-7 text-slate-400 dark:text-slate-500" />
+                  </div>
+                </div>
+              ) : !isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
                 <button
                   ref={previewButtonRef}
                   type="button"
