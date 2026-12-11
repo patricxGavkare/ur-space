@@ -313,10 +313,11 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
-      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-full h-full flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      title={isImageCard ? filePath || displayTitle : undefined}
+      className={`group/card relative rounded-2xl border-2 shadow-xl w-full h-full flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         isImageCard
-          ? 'p-3 min-w-[160px] min-h-[120px] gap-1.5'
-          : 'p-3.5 min-w-[240px] min-h-[220px] gap-2'
+          ? 'p-0 min-w-[160px] min-h-[120px] bg-slate-100/95 dark:bg-slate-900/90'
+          : 'p-3.5 min-w-[240px] min-h-[220px] gap-2 bg-white dark:bg-slate-900'
       } ${
         isMissing
           ? 'border-red-400/80 dark:border-red-500/70'
@@ -340,50 +341,56 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         }`}
       />
 
-      {/* 1. Header: File-type icon + File name title + actions */}
-      <div
-        className={`flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0 ${
-          isImageCard ? 'pb-1' : 'pb-1.5'
-        }`}
-      >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          {getFileIcon('w-4 h-4')}
-          <h4
-            className="font-semibold tracking-[-0.02em] text-sm truncate"
-            title={displayTitle}
-          >
-            {displayTitle}
-          </h4>
-        </div>
+      {/* 1. Header: shown permanently only for non-image cards or when editing */}
+      {(!isImageCard || isEditing) && (
+        <div
+          className={`flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 shrink-0 min-w-0 ${
+            isImageCard ? 'px-3 pt-3 pb-1.5 bg-white dark:bg-slate-900' : 'pb-1.5'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {getFileIcon('w-4 h-4')}
+            <h4
+              className="font-semibold tracking-[-0.02em] text-sm truncate"
+              title={displayTitle}
+            >
+              {displayTitle}
+            </h4>
+          </div>
 
-        <div className="flex items-center gap-1 nodrag shrink-0">
-          {isMissing && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[11px] font-semibold">
-              <AlertCircle className="w-3 h-3" />
-              File missing
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsEditing((prev) => !prev)}
-            className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-500 dark:text-slate-300 transition"
-            title="Edit file details"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => nodeData.onDelete?.(id)}
-            className="p-1 hover:bg-red-500/10 text-red-500 rounded transition"
-            title="Remove pin"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1 nodrag shrink-0">
+            {isMissing && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[11px] font-semibold">
+                <AlertCircle className="w-3 h-3" />
+                File missing
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsEditing((prev) => !prev)}
+              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-500 dark:text-slate-300 transition"
+              title="Edit file details"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => nodeData.onDelete?.(id)}
+              className="p-1 hover:bg-red-500/10 text-red-500 rounded transition"
+              title="Remove pin"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {isEditing ? (
-        <div className="nodrag nowheel space-y-2 text-xs flex-1 overflow-y-auto pr-0.5">
+        <div
+          className={`nodrag nowheel space-y-2 text-xs flex-1 overflow-y-auto ${
+            isImageCard ? 'p-3 bg-white dark:bg-slate-900' : 'pr-0.5'
+          }`}
+        >
           <div>
             <label className="text-[11px] text-slate-500 dark:text-slate-300">File Name</label>
             <input
@@ -450,16 +457,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
       ) : (
-        <>
-          {/* 2. Preview: large fill for image cards, 16:9 max-45% for other types, fallback icon on error/missing */}
-          {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
-            fileType === 'image' ? (
+        isImageCard ? (
+          <div className="relative flex-1 min-h-0 w-full h-full">
+            {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
               <button
                 ref={previewButtonRef}
                 type="button"
                 onClick={() => setIsLightboxOpen(true)}
-                title="Click to view full size"
-                className="nodrag relative flex-1 min-h-[140px] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center cursor-zoom-in hover:border-indigo-400/70 transition"
+                title={filePath || displayTitle}
+                className="nodrag relative w-full h-full flex items-center justify-center overflow-hidden cursor-zoom-in focus:outline-none"
               >
                 <img
                   src={thumbnailUrl}
@@ -495,17 +501,103 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     />
                   </>
                 )}
-                {annotationCount > 0 && (
-                  <span
-                    title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
-                    className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm pointer-events-none"
-                  >
-                    <Pencil className="w-2.5 h-2.5" />
-                    {annotationCount}
-                  </span>
-                )}
               </button>
             ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-100/90 dark:bg-slate-900/90">
+                <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
+                  {getFileIcon('w-8 h-8')}
+                </div>
+                {isMissing && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-600 dark:text-red-300 text-[11px] font-semibold">
+                    <AlertCircle className="w-3 h-3" />
+                    File missing
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Top-left title label & annotation count (path in tooltip only) */}
+            <div className="absolute top-2 left-2 right-16 flex items-center gap-1.5 pointer-events-none">
+              <span
+                title={filePath || displayTitle}
+                className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-[11px] font-semibold truncate border border-white/15 shadow-sm"
+              >
+                {displayTitle}
+              </span>
+              {annotationCount > 0 && (
+                <span
+                  title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm shrink-0"
+                >
+                  <Pencil className="w-2.5 h-2.5" />
+                  {annotationCount}
+                </span>
+              )}
+            </div>
+
+            {/* Top-right Edit & Delete overlay */}
+            <div className="nodrag absolute top-2 right-2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setIsEditing(true)}
+                className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-slate-900/88 backdrop-blur-md text-white border border-white/15 shadow-sm transition"
+                title="Edit file details"
+                aria-label="Edit file details"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => nodeData.onDelete?.(id)}
+                className="p-1.5 rounded-lg bg-slate-900/68 hover:bg-rose-600 backdrop-blur-md text-rose-300 hover:text-white border border-white/15 shadow-sm transition"
+                title="Remove pin"
+                aria-label="Remove pin"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Bottom glass actions bar (Relink / Open File / Show in Folder) */}
+            <div className="nodrag absolute bottom-2 inset-x-2 flex items-center gap-1.5 px-1.5 py-1 rounded-xl bg-slate-900/72 backdrop-blur-md border border-white/15 shadow-lg">
+              {isMissing && electronApi?.selectFile ? (
+                <button
+                  type="button"
+                  onClick={handleRelink}
+                  className="flex-1 py-1 px-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  Relink
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpen}
+                  className="flex-1 min-w-0 py-1 px-2 bg-white/12 hover:bg-white/20 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+                  </span>
+                </button>
+              )}
+              {!isMissing && electronApi?.showItemInFolder && filePath && (
+                <button
+                  type="button"
+                  onClick={handleRevealInFolder}
+                  className="py-1 px-2 bg-white/12 hover:bg-white/20 text-slate-100 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap shrink-0"
+                  title="Show in Folder"
+                  aria-label="Show in Folder"
+                >
+                  <FolderOpen className="w-3 h-3 shrink-0" />
+                  <span>Show in Folder</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* 2. Preview for non-image files (unchanged) */}
+            {!isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
               <div className="w-full aspect-video max-h-[45%] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 flex items-center justify-center shrink-0">
                 <img
                   src={thumbnailUrl}
@@ -515,85 +607,69 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   className="w-full h-full object-contain block select-none"
                 />
               </div>
-            )
-          ) : (
-            <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
-              <div className="p-3 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
-                {getFileIcon('w-8 h-8')}
+            ) : (
+              <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800/80">
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
+                  {getFileIcon('w-8 h-8')}
+                </div>
               </div>
-              {isImageCard && annotationCount > 0 && (
-                <span
-                  title={`${annotationCount} annotation${annotationCount === 1 ? '' : 's'}`}
-                  className="absolute top-2 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-600/90 text-white text-[10px] font-semibold shadow-sm border border-white/20 backdrop-blur-sm pointer-events-none"
-                >
-                  <Pencil className="w-2.5 h-2.5" />
-                  {annotationCount}
-                </span>
+            )}
+
+            {/* 3. Path & Note */}
+            <div className="min-w-0 shrink-0">
+              <p
+                className="text-[11px] text-slate-500 dark:text-slate-300 font-mono truncate"
+                title={filePath || 'Click edit to set file path'}
+              >
+                {filePath || 'Click edit to set file path'}
+              </p>
+              {note && (
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate" title={note}>
+                  {note}
+                </p>
               )}
             </div>
-          )}
-
-          {/* 3. Path & Note */}
-          <div className="min-w-0 shrink-0">
-            <p
-              className="text-[11px] text-slate-500 dark:text-slate-300 font-mono truncate"
-              title={filePath || 'Click edit to set file path'}
-            >
-              {filePath || 'Click edit to set file path'}
-            </p>
-            {note && (
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate" title={note}>
-                {note}
-              </p>
-            )}
-          </div>
-        </>
+          </>
+        )
       )}
 
-      {/* 4. Action Buttons INSIDE the card */}
-      <div
-        className={`nodrag flex items-center gap-1.5 shrink-0 mt-auto min-w-0 ${
-          isImageCard ? '' : 'pt-1'
-        }`}
-      >
-        {isMissing && electronApi?.selectFile ? (
-          <button
-            type="button"
-            onClick={handleRelink}
-            className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
-          >
-            <Link2 className="w-3.5 h-3.5 shrink-0" />
-            Relink
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleOpen}
-            className="flex-1 min-w-0 py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
-          >
-            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
-            </span>
-          </button>
-        )}
-        {!isMissing && electronApi?.showItemInFolder && filePath && (
-          <button
-            type="button"
-            onClick={handleRevealInFolder}
-            className={`bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition shrink-0 flex items-center justify-center ${
-              isImageCard
-                ? 'py-1.5 px-2.5 text-xs font-semibold gap-1.5 whitespace-nowrap'
-                : 'p-1.5'
-            }`}
-            title={isImageCard ? 'Show in Folder' : 'Show in Explorer'}
-            aria-label="Show in Folder"
-          >
-            <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-            {isImageCard && <span>Show in Folder</span>}
-          </button>
-        )}
-      </div>
+      {/* 4. Action Buttons INSIDE non-image cards */}
+      {!isImageCard && (
+        <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto min-w-0 pt-1">
+          {isMissing && electronApi?.selectFile ? (
+            <button
+              type="button"
+              onClick={handleRelink}
+              className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+            >
+              <Link2 className="w-3.5 h-3.5 shrink-0" />
+              Relink
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleOpen}
+              className="flex-1 min-w-0 py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {copied ? 'Path Copied!' : electronApi?.openPath ? 'Open File' : 'Copy Path'}
+              </span>
+            </button>
+          )}
+          {!isMissing && electronApi?.showItemInFolder && filePath && (
+            <button
+              type="button"
+              onClick={handleRevealInFolder}
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition shrink-0 flex items-center justify-center p-1.5"
+              title="Show in Explorer"
+              aria-label="Show in Folder"
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          )}
+        </div>
+      )}
 
       <Handle
         type="source"
