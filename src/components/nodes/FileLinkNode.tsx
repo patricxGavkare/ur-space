@@ -535,8 +535,14 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               )}
             </div>
 
-            {/* Top-right Edit & Delete overlay */}
-            <div className="nodrag absolute top-2 right-2 flex items-center gap-1">
+            {/* Top-right Edit & Delete overlay (hover or selected) */}
+            <div
+              className={`nodrag absolute top-2 right-2 flex items-center gap-1 transition-opacity ${
+                selected
+                  ? 'opacity-100 pointer-events-auto'
+                  : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsEditing(true)}
@@ -557,8 +563,14 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </button>
             </div>
 
-            {/* Bottom glass actions bar (Relink / Open File / Show in Folder) */}
-            <div className="nodrag absolute bottom-2 inset-x-2 flex items-center gap-1.5 px-1.5 py-1 rounded-xl bg-slate-900/72 backdrop-blur-md border border-white/15 shadow-lg">
+            {/* Bottom glass actions bar (hover or selected; always accessible when missing for Relink) */}
+            <div
+              className={`nodrag absolute bottom-2 inset-x-2 flex items-center gap-1.5 px-1.5 py-1 rounded-xl bg-slate-900/72 backdrop-blur-md border border-white/15 shadow-lg transition-opacity ${
+                selected || isMissing
+                  ? 'opacity-100 pointer-events-auto'
+                  : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
+              }`}
+            >
               {isMissing && electronApi?.selectFile ? (
                 <button
                   type="button"
