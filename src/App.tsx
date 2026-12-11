@@ -585,6 +585,78 @@ function CanvasApp({
     [pushSnapshot, setNodes]
   );
 
+  const handleImageMetrics = useCallback(
+    (nodeId: string, aspect: number, computedWidth: number, computedHeight: number) => {
+      if (!Number.isFinite(aspect) || aspect <= 0) return;
+      setNodes((nds) => {
+        let changed = false;
+        const next = nds.map((n) => {
+          if (n.id !== nodeId || n.type !== 'fileLink') return n;
+          const prevData = n.data as FileLinkData;
+          const curW =
+            typeof n.style?.width === 'number'
+              ? n.style.width
+              : n.measured?.width ?? n.width;
+          const curH =
+            typeof n.style?.height === 'number'
+              ? n.style.height
+              : n.measured?.height ?? n.height;
+
+          const isLegacyDefault =
+            curW === undefined ||
+            curH === undefined ||
+            (Math.round(curW) === 280 && Math.round(curH) === 260) ||
+            (Math.round(curW) === 260 && Math.round(curH) === 230) ||
+            (Math.round(curW) === 320 && Math.round(curH) === 240);
+
+          const alreadyResized =
+            prevData.manuallyResized === true ||
+            (prevData.imageAspect === undefined && !isLegacyDefault);
+
+          const aspectSame =
+            typeof prevData.imageAspect === 'number' &&
+            Math.abs(prevData.imageAspect - aspect) < 0.001;
+
+          if (alreadyResized) {
+            if (aspectSame && prevData.manuallyResized === true) return n;
+            changed = true;
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                imageAspect: aspect,
+                manuallyResized: true,
+              },
+            };
+          }
+
+          const sizeSame =
+            curW !== undefined &&
+            curH !== undefined &&
+            Math.round(curW) === computedWidth &&
+            Math.round(curH) === computedHeight;
+
+          if (aspectSame && sizeSame) return n;
+          changed = true;
+          return {
+            ...n,
+            style: {
+              ...n.style,
+              width: computedWidth,
+              height: computedHeight,
+            },
+            data: {
+              ...n.data,
+              imageAspect: aspect,
+            },
+          };
+        });
+        return changed ? next : nds;
+      });
+    },
+    [setNodes]
+  );
+
   const handleAddSubZone = useCallback(
     (parentZoneId: string) => {
       flushPendingEditSnapshot();
@@ -689,6 +761,7 @@ function CanvasApp({
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
             onActivity: logActivity,
+            onImageMetrics: handleImageMetrics,
           }}
         />
       ),
@@ -753,23 +826,54 @@ function CanvasApp({
         />
       ),
     }),
-    [requestDeleteNode, handleUpdateNode, logActivity, handleEditSketch, showToast, handleAddSubZone]
+    [
+      requestDeleteNode,
+      handleUpdateNode,
+      logActivity,
+      handleImageMetrics,
+      handleEditSketch,
+      showToast,
+      handleAddSubZone,
+    ]
   );
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
     (changes) => {
       const dimensionChanges = changes.getByType('dimensions');
+      const finishedFileResizeIds = new Set<string>();
       for (const change of dimensionChanges) {
         if (change.resizing === true && !resizeSnapshotRef.current) {
           resizeSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
-        } else if (change.resizing === false && resizeSnapshotRef.current) {
-          pushSnapshot(resizeSnapshotRef.current);
-          resizeSnapshotRef.current = null;
+        } else if (change.resizing === false) {
+          finishedFileResizeIds.add(change.id);
+          if (resizeSnapshotRef.current) {
+            pushSnapshot(resizeSnapshotRef.current);
+            resizeSnapshotRef.current = null;
+          }
         }
       }
       onNodesChangeBase(changes);
+      if (finishedFileResizeIds.size > 0) {
+        setNodes((nds) => {
+          let touched = false;
+          const next = nds.map((n) => {
+            if (!finishedFileResizeIds.has(n.id) || n.type !== 'fileLink') return n;
+            const d = n.data as FileLinkData;
+            if (d.fileType !== 'image' || d.manuallyResized === true) return n;
+            touched = true;
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                manuallyResized: true,
+              },
+            };
+          });
+          return touched ? next : nds;
+        });
+      }
     },
-    [onNodesChangeBase, pushSnapshot]
+    [onNodesChangeBase, pushSnapshot, setNodes]
   );
 
   const onNodeDragStart: OnNodeDrag<Node> = useCallback(() => {
@@ -867,8 +971,8 @@ function CanvasApp({
 
           const createdFileNodes: Node[] = pickedFiles.map((fileData, idx) => {
             const isImage = fileData.fileType === 'image';
-            const defaultWidth = isImage ? 280 : 260;
-            const defaultHeight = isImage ? 260 : 230;
+            const defaultWidth = isImage ? 320 : 260;
+            const defaultHeight = isImage ? 240 : 230;
             const col = idx % cols;
             const row = Math.floor(idx / cols);
             const offsetX = pickedFiles.length === 1 ? jitter() : 0;
@@ -1378,8 +1482,8 @@ function CanvasApp({
           file.name;
         const fileType = inferFileType(file.name);
         const isImage = fileType === 'image';
-        const defaultWidth = isImage ? 280 : 260;
-        const defaultHeight = isImage ? 260 : 230;
+        const defaultWidth = isImage ? 320 : 260;
+        const defaultHeight = isImage ? 240 : 230;
 
         return {
           id: `fileLink-drop-${stamp}-${idx}`,

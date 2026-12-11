@@ -25,6 +25,7 @@ import {
 } from '../../services/annotationStorage';
 import { getElectronBridge } from '../../services/storage';
 import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
+import { computeImageCardSize } from '../../utils/canvasLayout';
 import { ImageLightbox } from '../ImageLightbox';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
@@ -63,6 +64,11 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const previewButtonRef = useRef<HTMLButtonElement | null>(null);
   const previewHiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onImageMetricsRef = useRef(nodeData.onImageMetrics);
+
+  useEffect(() => {
+    onImageMetricsRef.current = nodeData.onImageMetrics;
+  }, [nodeData.onImageMetrics]);
 
   useEffect(() => {
     if (!isImageCard) return;
@@ -225,8 +231,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               : thumbRes && typeof thumbRes.dataUrl === 'string'
                 ? thumbRes.dataUrl
                 : null;
+          const origW = typeof thumbRes === 'object' && thumbRes ? thumbRes.width : 0;
+          const origH = typeof thumbRes === 'object' && thumbRes ? thumbRes.height : 0;
           setFailedThumbUrl(null);
           setThumbnailUrl(resolvedUrl);
+          if (fileType === 'image' && origW > 0 && origH > 0) {
+            const aspect = Math.round((origW / origH) * 10000) / 10000;
+            const targetSize = computeImageCardSize(aspect);
+            onImageMetricsRef.current?.(id, aspect, targetSize.width, targetSize.height);
+          }
         }
       } else {
         setFailedThumbUrl(null);
@@ -239,7 +252,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return () => {
       cancelled = true;
     };
-  }, [filePath, fileType, electronApi]);
+  }, [filePath, fileType, electronApi, id]);
 
   const getFileIcon = (sizeClass = 'w-4 h-4') => {
     switch (fileType) {
@@ -302,7 +315,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-full h-full flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         isImageCard
-          ? 'p-3 min-w-[260px] min-h-[260px] gap-1.5'
+          ? 'p-3 min-w-[160px] min-h-[120px] gap-1.5'
           : 'p-3.5 min-w-[240px] min-h-[220px] gap-2'
       } ${
         isMissing
@@ -311,8 +324,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
     >
       <NodeResizer
-        minWidth={isImageCard ? 260 : 240}
-        minHeight={isImageCard ? 260 : 220}
+        minWidth={isImageCard ? 160 : 240}
+        minHeight={isImageCard ? 120 : 220}
+        keepAspectRatio={isImageCard}
         isVisible={selected}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
@@ -458,6 +472,11 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       setThumbNaturalSize((prev) =>
                         prev.width === nw && prev.height === nh ? prev : { width: nw, height: nh }
                       );
+                      if (nodeData.imageAspect === undefined) {
+                        const aspect = Math.round((nw / nh) * 10000) / 10000;
+                        const targetSize = computeImageCardSize(aspect);
+                        nodeData.onImageMetrics?.(id, aspect, targetSize.width, targetSize.height);
+                      }
                     }
                   }}
                   onError={() => setFailedThumbUrl(thumbnailUrl)}

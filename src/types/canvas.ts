@@ -24,6 +24,7 @@ export interface NodeCallbacks {
   onEditSketch?: (id: string) => void;
   onToast?: (message: string) => void;
   onAddSubZone?: (parentZoneId: string) => void;
+  onImageMetrics?: (id: string, aspect: number, width: number, height: number) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {
@@ -75,6 +76,8 @@ export interface FileLinkData extends Record<string, unknown> {
   filePath: string;
   fileType: 'pdf' | 'word' | 'code' | 'image' | 'generic';
   note?: string;
+  imageAspect?: number;
+  manuallyResized?: boolean;
   updatedAt?: string;
 }
 

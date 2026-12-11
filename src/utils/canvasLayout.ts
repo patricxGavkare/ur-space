@@ -18,6 +18,18 @@ const DEFAULT_SIZES: Record<string, Size> = {
   groupZone: { width: 620, height: 440 },
 };
 
+/**
+ * Computes default image card dimensions from image aspect ratio (w / h):
+ * width 320, height = clamp(320 / aspect + footerPx, 200, 520).
+ */
+export function computeImageCardSize(aspect: number, footerPx = 0): Size {
+  const safeAspect =
+    Number.isFinite(aspect) && aspect > 0 ? Math.max(0.2, Math.min(5, aspect)) : 1;
+  const width = 320;
+  const height = Math.max(200, Math.min(520, Math.round(width / safeAspect + footerPx)));
+  return { width, height };
+}
+
 export function getNodeDimensions(node: Node): Size {
   const measuredW = node.measured?.width;
   const measuredH = node.measured?.height;
