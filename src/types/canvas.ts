@@ -25,6 +25,7 @@ export interface NodeCallbacks {
   onToast?: (message: string) => void;
   onAddSubZone?: (parentZoneId: string) => void;
   onImageMetrics?: (id: string, aspect: number, width: number, height: number) => void;
+  onTidyImages?: (zoneId: string) => void;
 }
 
 export interface StickyData extends Record<string, unknown> {

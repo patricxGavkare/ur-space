@@ -408,3 +408,110 @@ export function autoArrangeNodes(nodes: Node[]): Node[] {
 
   return sortZonesFirst(Array.from(updatedMap.values()));
 }
+
+/**
+ * Arranges direct image file cards inside a GroupZone into an evenly spaced grid
+ * using each card's current dimensions, expanding parent zones if needed.
+ */
+export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
+  const zone = nodes.find((n) => n.id === zoneId && n.type === 'groupZone');
+  if (!zone) return nodes;
+
+  const isImageCard = (n: Node) =>
+    n.parentId === zoneId &&
+    n.type === 'fileLink' &&
+    (n.data as Record<string, unknown> | undefined)?.fileType === 'image';
+
+  const imageChildren = nodes.filter(isImageCard);
+  if (imageChildren.length < 2) return nodes;
+
+  const otherChildren = nodes.filter((n) => n.parentId === zoneId && !isImageCard(n));
+
+  const GAP = 16;
+  const PAD = 24;
+  const zFont = Number((zone.data as Record<string, unknown> | undefined)?.fontSize ?? 14);
+  const headerInset = Math.max(66, Math.round(zFont + 46));
+
+  let startY = headerInset;
+  let minOtherWidth = 0;
+  for (const other of otherChildren) {
+    const size = getNodeDimensions(other);
+    startY = Math.max(startY, Math.round(other.position.y + size.height + GAP));
+    minOtherWidth = Math.max(minOtherWidth, Math.round(other.position.x + size.width + PAD));
+  }
+
+  const ordered = [...imageChildren].sort(
+    (a, b) =>
+      Math.round(a.position.y / 80) - Math.round(b.position.y / 80) ||
+      a.position.x - b.position.x
+  );
+
+  const cols = Math.max(2, Math.min(ordered.length, Math.ceil(Math.sqrt(ordered.length))));
+  const updatedMap = new Map(nodes.map((n) => [n.id, n]));
+
+  let curX = PAD;
+  let curY = startY;
+  let rowMaxH = 0;
+  let maxRight = 0;
+
+  ordered.forEach((child, idx) => {
+    if (idx > 0 && idx % cols === 0) {
+      curX = PAD;
+      curY += rowMaxH + GAP;
+      rowMaxH = 0;
+    }
+
+    const size = getNodeDimensions(child);
+    updatedMap.set(child.id, {
+      ...child,
+      position: { x: Math.round(curX), y: Math.round(curY) },
+    });
+
+    const cardRight = curX + size.width;
+    maxRight = Math.max(maxRight, cardRight);
+    curX = cardRight + GAP;
+    rowMaxH = Math.max(rowMaxH, size.height);
+  });
+
+  const zSize = getNodeDimensions(zone);
+  const reqW = Math.max(zSize.width, Math.round(maxRight + PAD), minOtherWidth);
+  const reqH = Math.max(zSize.height, Math.round(curY + rowMaxH + PAD));
+
+  updatedMap.set(zone.id, {
+    ...zone,
+    style: {
+      ...zone.style,
+      width: reqW,
+      height: reqH,
+    },
+  });
+
+  // Expand any enclosing ancestor zones if this zone grew beyond them
+  let childNode = updatedMap.get(zone.id);
+  const visited = new Set<string>([zone.id]);
+  while (childNode?.parentId && !visited.has(childNode.parentId)) {
+    visited.add(childNode.parentId);
+    const parent = updatedMap.get(childNode.parentId);
+    if (!parent || parent.type !== 'groupZone') break;
+    const pSize = getNodeDimensions(parent);
+    const cSize = getNodeDimensions(childNode);
+    const neededW = Math.max(pSize.width, Math.round(childNode.position.x + cSize.width + PAD));
+    const neededH = Math.max(pSize.height, Math.round(childNode.position.y + cSize.height + PAD));
+    if (neededW > pSize.width || neededH > pSize.height) {
+      const nextParent = {
+        ...parent,
+        style: {
+          ...parent.style,
+          width: neededW,
+          height: neededH,
+        },
+      };
+      updatedMap.set(parent.id, nextParent);
+      childNode = nextParent;
+    } else {
+      break;
+    }
+  }
+
+  return sortZonesFirst(Array.from(updatedMap.values()));
+}

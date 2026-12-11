@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
-import { ChevronRight, Layers, Palette, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Layers, LayoutGrid, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
 
 type GroupZoneNodeData = GroupZoneData & NodeCallbacks;
@@ -61,6 +61,15 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   };
 
   const hasChildren = useNodesStore((state) => state.nodes.some((n) => n.parentId === id));
+  const imageChildCount = useNodesStore(
+    (state) =>
+      state.nodes.filter(
+        (n) =>
+          n.parentId === id &&
+          n.type === 'fileLink' &&
+          (n.data as Record<string, unknown> | undefined)?.fileType === 'image'
+      ).length
+  );
   const isSubZone = useNodesStore((state) =>
     Boolean(state.nodes.find((n) => n.id === id)?.parentId)
   );
@@ -158,6 +167,21 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
         {/* Zone Action Toolbar (collapsible via chevron toggle so zone name keeps full width) */}
         <div className="nodrag flex items-center gap-1 shrink-0 pt-0.5">
+          {imageChildCount >= 2 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                nodeData.onTidyImages?.(id);
+              }}
+              title="Tidy images into a grid"
+              aria-label="Tidy images into a grid"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+            >
+              <LayoutGrid className="w-3 h-3" style={{ color: zoneColor }} />
+              <span>Tidy images</span>
+            </button>
+          )}
           <div
             aria-hidden={!isToolbarOpen}
             className={`grid transition-[grid-template-columns,opacity] duration-200 ease-out ${

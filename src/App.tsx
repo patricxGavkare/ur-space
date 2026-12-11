@@ -94,6 +94,7 @@ import {
   getAbsolutePosition,
   getNodeDimensions,
   sortZonesFirst,
+  tidyImagesInZone,
 } from './utils/canvasLayout';
 
 function cloneSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
@@ -117,6 +118,8 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onEditSketch;
     delete data.onToast;
     delete data.onAddSubZone;
+    delete data.onImageMetrics;
+    delete data.onTidyImages;
     return { ...n, data };
   });
 }
@@ -717,6 +720,17 @@ function CanvasApp({
     [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
   );
 
+  const handleTidyImages = useCallback(
+    (zoneId: string) => {
+      flushPendingEditSnapshot();
+      pushSnapshot();
+      setNodes((nds) => tidyImagesInZone(nds, zoneId));
+      logActivity('Tidied images in zone', zoneId);
+      showToast('Images arranged in grid');
+    },
+    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
+  );
+
   // nodeTypes memoized cleanly with stable callbacks so nodes never remount while typing
   const nodeTypes = useMemo(
     () => ({
@@ -774,6 +788,7 @@ function CanvasApp({
             onUpdate: handleUpdateNode,
             onActivity: logActivity,
             onAddSubZone: handleAddSubZone,
+            onTidyImages: handleTidyImages,
           }}
         />
       ),
@@ -834,6 +849,7 @@ function CanvasApp({
       handleEditSketch,
       showToast,
       handleAddSubZone,
+      handleTidyImages,
     ]
   );
 
