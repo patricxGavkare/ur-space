@@ -46,6 +46,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
   const isImageCard = fileType === 'image';
+  const canOpenPreview = !isMissing && Boolean(thumbnailUrl) && failedThumbUrl !== thumbnailUrl;
   const currentThumbKey = `${filePath}|${fileType}`;
   const isThumbLoading = Boolean(isImageCard && filePath && resolvedThumbKey !== currentThumbKey);
   const isLowZoom = useViewportStore((s) => s.transform[2] < 0.5);
@@ -66,7 +67,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   });
   const [previewRenderFailed, setPreviewRenderFailed] = useState(false);
 
-  const previewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewHiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const onImageMetricsRef = useRef(nodeData.onImageMetrics);
@@ -95,7 +96,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   // Track preview box dimensions for read-only scaled annotation overlay
   useEffect(() => {
-    const el = previewButtonRef.current;
+    const el = previewContainerRef.current;
     if (!el || !isImageCard || isUltraLowZoom) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
@@ -320,6 +321,12 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
   };
 
+  const handlePreviewDoubleClick = (e: React.MouseEvent) => {
+    if (!canOpenPreview) return;
+    e.stopPropagation();
+    setIsLightboxOpen(true);
+  };
+
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
@@ -471,6 +478,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           isUltraLowZoom ? (
             <div
               title={filePath || displayTitle}
+              onDoubleClick={handlePreviewDoubleClick}
               className={`w-full h-full flex-1 min-h-0 rounded-xl ${
                 isMissing
                   ? 'bg-red-200/80 dark:bg-red-950/70'
@@ -488,13 +496,21 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <Image className="w-7 h-7 text-slate-400 dark:text-slate-500" />
                   </div>
                 </div>
-              ) : !isMissing && thumbnailUrl && failedThumbUrl !== thumbnailUrl ? (
-                <button
-                  ref={previewButtonRef}
-                  type="button"
-                  onClick={() => setIsLightboxOpen(true)}
+              ) : canOpenPreview && thumbnailUrl ? (
+                <div
+                  ref={previewContainerRef}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${displayTitle} (double-click)`}
+                  onDoubleClick={handlePreviewDoubleClick}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setIsLightboxOpen(true);
+                    }
+                  }}
                   title={filePath || displayTitle}
-                  className="nodrag relative w-full h-full flex items-center justify-center overflow-hidden cursor-zoom-in focus:outline-none"
+                  className="relative w-full h-full flex items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing focus:outline-none"
                 >
                   <img
                     src={thumbnailUrl}
@@ -530,7 +546,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       />
                     </>
                   )}
-                </button>
+                </div>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-100/90 dark:bg-slate-900/90">
                   <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
@@ -552,6 +568,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <div className="absolute top-2 left-2 right-16 flex items-center gap-1.5 pointer-events-none">
                     <span
                       title={filePath || displayTitle}
+                      onDoubleClick={handlePreviewDoubleClick}
                       className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-[11px] font-semibold truncate border border-white/15 shadow-sm"
                     >
                       {displayTitle}
