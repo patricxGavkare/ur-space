@@ -65,12 +65,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenLogsFolder,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [newSpaceName, setNewSpaceName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const addMenuRef = useRef<HTMLDivElement | null>(null);
   const findRef = useRef<HTMLDivElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -83,6 +85,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         setMenuOpen(false);
         setEditingId(null);
       }
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
       if (findRef.current && !findRef.current.contains(e.target as Node)) {
         setFindOpen(false);
       }
@@ -90,6 +95,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     const handleShortcut = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setAddMenuOpen(false);
         setFindOpen((prev) => {
           const next = !prev;
           if (next) {
@@ -98,6 +104,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           return next;
         });
       } else if (e.key === 'Escape') {
+        setAddMenuOpen(false);
         setFindOpen(false);
       }
     };
@@ -401,16 +408,17 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Center Toolbox & Undo/Redo */}
-      <div className={`h-11 flex items-center gap-0.5 px-1.5 rounded-xl pointer-events-auto overflow-x-auto max-w-full ${surfaceBarClass}`}>
+      <div className={`h-11 flex items-center gap-0.5 px-1.5 rounded-xl pointer-events-auto shrink-0 ${surfaceBarClass}`}>
         <button
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
           className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none text-xs font-medium transition-colors"
           title="Undo (Ctrl+Z)"
+          aria-label="Undo"
         >
           <Undo2 className="w-3.5 h-3.5 stroke-[1.75]" />
-          <span className="hidden xl:inline">Undo</span>
+          <span className="hidden min-[1400px]:inline">Undo</span>
         </button>
 
         <button
@@ -419,65 +427,69 @@ export const TopBar: React.FC<TopBarProps> = ({
           disabled={!canRedo}
           className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white disabled:opacity-30 disabled:pointer-events-none text-xs font-medium transition-colors"
           title="Redo (Ctrl+Y)"
+          aria-label="Redo"
         >
           <Redo2 className="w-3.5 h-3.5 stroke-[1.75]" />
-          <span className="hidden xl:inline">Redo</span>
+          <span className="hidden min-[1400px]:inline">Redo</span>
         </button>
 
         <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-1 shrink-0" />
 
-        <button
-          type="button"
-          onClick={() => onAddNode('sticky')}
-          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
-          title="Add Sticky Note"
-        >
-          <StickyNote className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-          <span>Sticky</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-        </button>
+        {/* + Add Dropdown (Sticky, To-Do, Habit, Pin File, Zone) */}
+        <div className="relative" ref={addMenuRef}>
+          <button
+            type="button"
+            onClick={() => setAddMenuOpen((prev) => !prev)}
+            aria-expanded={addMenuOpen}
+            aria-haspopup="menu"
+            aria-label="Add card or zone"
+            title="Add Sticky, To-Do, Habit, Pin File, or Zone"
+            className={`h-8 px-2 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              addMenuOpen
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                : 'hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2]" />
+            <span className="hidden min-[1400px]:inline">Add</span>
+            <ChevronDown className="w-3 h-3 opacity-75" />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onAddNode('todo')}
-          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
-          title="Add To-Do List"
-        >
-          <CheckSquare className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-          <span>To-Do</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onAddNode('habit')}
-          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
-          title="Add Habit Tracker"
-        >
-          <Flame className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-          <span>Habit</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-orange-400 shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onAddNode('fileLink')}
-          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
-          title="Link Local PDF or Word Document"
-        >
-          <FileUp className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-          <span>Pin File</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onAddNode('groupZone')}
-          className="h-8 px-2 rounded-lg flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors whitespace-nowrap"
-          title="Add Group Zone"
-        >
-          <Layers className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-          <span>Zone</span>
-        </button>
+          {addMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Add items to canvas"
+              className="absolute left-0 mt-2 w-48 bg-white/98 dark:bg-[#0f1628]/98 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-xl shadow-2xl p-1.5 text-slate-800 dark:text-slate-100 z-50 space-y-0.5"
+            >
+              {(
+                [
+                  { type: 'sticky' as const, label: 'Sticky Note', icon: StickyNote, dotClass: 'bg-amber-400' },
+                  { type: 'todo' as const, label: 'To-Do List', icon: CheckSquare, dotClass: 'bg-blue-400' },
+                  { type: 'habit' as const, label: 'Habit Tracker', icon: Flame, dotClass: 'bg-orange-400' },
+                  { type: 'fileLink' as const, label: 'Pin File', icon: FileUp, dotClass: '' },
+                  { type: 'groupZone' as const, label: 'Group Zone', icon: Layers, dotClass: '' },
+                ]
+              ).map(({ type, label, icon: Icon, dotClass }) => (
+                <button
+                  key={type}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onAddNode(type);
+                    setAddMenuOpen(false);
+                  }}
+                  className="w-full h-8 px-2.5 rounded-lg flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium transition-colors text-left"
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-300 shrink-0" />
+                    <span>{label}</span>
+                  </span>
+                  {dotClass && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-1 shrink-0" />
 
@@ -490,6 +502,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               : 'hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-600 dark:text-slate-300'
           }`}
           title={snapToGrid ? 'Snap to Grid (20×20): On' : 'Snap to Grid (20×20): Off'}
+          aria-label={snapToGrid ? 'Snap to Grid: On' : 'Snap to Grid: Off'}
         >
           <Grid3x3 className="w-3.5 h-3.5 stroke-[1.75]" />
         </button>
@@ -497,41 +510,45 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => onAddNode('sketch')}
-          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
+          className="h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Sketch Card"
+          aria-label="Add Sketch Card"
         >
           <PenTool className="w-3.5 h-3.5 stroke-[1.75] text-pink-500/80 dark:text-pink-400/85" />
-          <span>Sketch</span>
+          <span className="hidden min-[1400px]:inline">Sketch</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('journal')}
-          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
+          className="h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Daily Journal Dashboard"
+          aria-label="Add Daily Journal Dashboard"
         >
           <BookOpen className="w-3.5 h-3.5 stroke-[1.75] text-emerald-600/85 dark:text-emerald-400/85" />
-          <span>Journal</span>
+          <span className="hidden min-[1400px]:inline">Journal</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('sleep')}
-          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
+          className="h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add Sleep & Energy Card"
+          aria-label="Add Sleep & Energy Card"
         >
           <BedDouble className="w-3.5 h-3.5 stroke-[1.75] text-violet-600/85 dark:text-violet-400/85" />
-          <span>Sleep</span>
+          <span className="hidden min-[1400px]:inline">Sleep</span>
         </button>
 
         <button
           type="button"
           onClick={() => onAddNode('dsa')}
-          className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
+          className="h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.09] text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors whitespace-nowrap"
           title="Add DSA Journal Card"
+          aria-label="Add DSA Journal Card"
         >
           <Code2 className="w-3.5 h-3.5 stroke-[1.75] text-amber-600/85 dark:text-amber-400/85" />
-          <span>DSA</span>
+          <span className="hidden min-[1400px]:inline">DSA</span>
         </button>
       </div>
 
@@ -539,24 +556,25 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="pointer-events-auto shrink-0">
         <div className={`h-11 flex items-center gap-1 px-1.5 rounded-xl ${surfaceBarClass}`}>
           <div ref={findRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setFindOpen((o) => {
-                  const next = !o;
-                  if (next) window.setTimeout(() => findInputRef.current?.focus(), 20);
-                  return next;
-                });
-              }}
-              className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white transition-colors"
-              title="Find & jump to any Zone or Card (Ctrl+K)"
-            >
-              <Search className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
-              <span className="hidden sm:inline">Find</span>
-              <kbd className="hidden xl:inline-flex items-center px-1 py-0.5 rounded bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-mono text-slate-400 leading-none">
-                Ctrl K
-              </kbd>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindOpen((o) => {
+                    const next = !o;
+                    if (next) window.setTimeout(() => findInputRef.current?.focus(), 20);
+                    return next;
+                  });
+                }}
+                className="h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white transition-colors"
+                title="Find & jump to any Zone or Card (Ctrl+K)"
+                aria-label="Find zone or card"
+              >
+                <Search className="w-3.5 h-3.5 stroke-[1.75] text-slate-500 dark:text-slate-400" />
+                <span className="hidden min-[1400px]:inline">Find</span>
+                <kbd className="hidden min-[1400px]:inline-flex items-center px-1 py-0.5 rounded bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-mono text-slate-400 leading-none">
+                  Ctrl K
+                </kbd>
+              </button>
 
             {findOpen && (
               <div className="absolute right-0 mt-2.5 w-72 bg-white/98 dark:bg-[#0f1628]/98 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-xl shadow-2xl p-2 text-slate-800 dark:text-slate-100 z-50">
@@ -600,15 +618,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onToggleAi}
-            className={`h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors ${
+            className={`h-8 px-2 min-[1400px]:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors ${
               isAiOpen
                 ? 'bg-slate-900 text-white dark:bg-indigo-500 dark:text-white'
                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] hover:text-slate-950 dark:hover:text-white'
             }`}
             title="Ask Gemini AI Co-Pilot"
+            aria-label="Ask Gemini AI Co-Pilot"
           >
             <Sparkles className="w-3.5 h-3.5 stroke-[1.75]" />
-            <span>Ask Gemini</span>
+            <span className="hidden min-[1400px]:inline">Ask Gemini</span>
           </button>
 
           <div className="w-px h-5 bg-slate-200/90 dark:bg-white/[0.08] mx-0.5 shrink-0" />
