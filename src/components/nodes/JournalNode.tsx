@@ -232,6 +232,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
 
+  const handleOpenFocusMode = () => {
+    nodeData.onActivity?.('Opened Focus Mode (Journal)', id);
+    setIsFocusModeOpen(true);
+  };
+
   const selectDateAndSyncMonth = (nextDate: string) => {
     setSelectedDate(nextDate);
     const parsed = parseDateKey(nextDate);
@@ -785,7 +790,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
         </div>
 
-        {/* Export + History + Save + Delete */}
+        {/* Export + Focus + History + Save + Delete */}
         <div className="nodrag flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -799,6 +804,18 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             aria-label="Export report"
           >
             <Download className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenFocusMode}
+            disabled={!journalStore}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:border-indigo-400/60 text-indigo-600 dark:text-indigo-300 text-xs font-semibold transition disabled:opacity-50"
+            title="Open Focus Mode"
+            aria-label="Open Focus Mode"
+          >
+            <Maximize2 className="w-4 h-4" />
+            <span>Focus</span>
           </button>
 
           <button
@@ -975,7 +992,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setIsFocusModeOpen(true)}
+                      onClick={handleOpenFocusMode}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-[11px] font-semibold text-slate-600 dark:text-slate-200 transition"
                       title="Open large full-screen Focus Mode"
                     >

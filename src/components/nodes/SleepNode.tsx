@@ -14,6 +14,7 @@ import {
   HelpCircle,
   History,
   Lock,
+  Maximize2,
   Minus,
   Moon,
   Plus,
@@ -340,6 +341,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [showAllInsights, setShowAllInsights] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
   const onToastRef = useRef(nodeData.onToast);
 
   useEffect(() => {
@@ -415,19 +417,27 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!isSubmitConfirmOpen && !isUnlockConfirmOpen && !isScoreInfoOpen) return;
+    if (!isSubmitConfirmOpen && !isUnlockConfirmOpen && !isScoreInfoOpen && !isFocusModeOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsSubmitConfirmOpen(false);
-        setIsUnlockConfirmOpen(false);
-        setIsScoreInfoOpen(false);
+        if (isSubmitConfirmOpen || isUnlockConfirmOpen || isScoreInfoOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsSubmitConfirmOpen(false);
+          setIsUnlockConfirmOpen(false);
+          setIsScoreInfoOpen(false);
+          return;
+        }
+        if (isFocusModeOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsFocusModeOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isSubmitConfirmOpen, isUnlockConfirmOpen, isScoreInfoOpen]);
+  }, [isSubmitConfirmOpen, isUnlockConfirmOpen, isScoreInfoOpen, isFocusModeOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -642,6 +652,605 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         ? 'stroke-violet-500'
         : 'stroke-amber-500';
 
+  const handleOpenFocusMode = () => {
+    nodeData.onActivity?.('Opened Focus Mode (Sleep)', id);
+    setIsFocusModeOpen(true);
+  };
+
+  const renderSleepLoggingGrid = (focusLayout = false) => {
+    if (!sleepStore) return null;
+    return (
+      <div className={`shrink-0 grid grid-cols-12 items-stretch ${focusLayout ? 'gap-4' : 'gap-2.5'}`}>
+        {/* Left Column (6 cols): Times, Nap, Summary, Daily Factors, Save */}
+        <div
+          className={`col-span-6 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 ${
+            focusLayout ? 'gap-2.5 p-3.5' : 'gap-1.5 p-2'
+          }`}
+        >
+          {!isLocked && (
+            <div className="nodrag flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={!hasYesterdayEntry}
+                onClick={() => {
+                  if (!yesterdayEntry) return;
+                  updateCurrentDraft((prev) => ({
+                    ...prev,
+                    sleepAt: yesterdayEntry.sleepAt,
+                    wakeAt: yesterdayEntry.wakeAt,
+                  }));
+                }}
+                title={
+                  hasYesterdayEntry
+                    ? "Copy yesterday's sleep & wake times"
+                    : 'No logged sleep for yesterday'
+                }
+                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed truncate"
+              >
+                Same as yesterday
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateCurrentDraft((prev) => ({
+                    ...prev,
+                    sleepAt: fallbackConfig.defaultSleepAt,
+                    wakeAt: fallbackConfig.defaultWakeAt,
+                  }))
+                }
+                title="Fill usual sleep & wake times from config"
+                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition truncate"
+              >
+                My usual times
+              </button>
+            </div>
+          )}
+
+          {/* Sleep at */}
+          <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+            <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+              <Moon className="w-3.5 h-3.5 text-violet-500" />
+              Sleep at
+            </span>
+            <input
+              type="time"
+              value={activeDraft.sleepAt}
+              disabled={isLocked}
+              onChange={(e) =>
+                updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value }))
+              }
+              className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
+            />
+          </div>
+
+          {/* Wake up at */}
+          <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+            <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+              <Sun className="w-3.5 h-3.5 text-amber-400" />
+              Wake up at
+            </span>
+            <input
+              type="time"
+              value={activeDraft.wakeAt}
+              disabled={isLocked}
+              onChange={(e) =>
+                updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value }))
+              }
+              className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
+            />
+          </div>
+
+          {/* Nap (12-hour AM/PM controls, spacious 2-row layout) */}
+          <div className="nodrag flex flex-col gap-1 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                Nap
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={activeDraft.napEnabled}
+                aria-label="Toggle afternoon nap"
+                disabled={isLocked}
+                onClick={() =>
+                  updateCurrentDraft((prev) => ({
+                    ...prev,
+                    napEnabled: !prev.napEnabled,
+                    napStart:
+                      !prev.napEnabled && !prev.napStart
+                        ? fallbackConfig.defaultNapStart || '13:00'
+                        : prev.napStart,
+                    napEnd:
+                      !prev.napEnabled && !prev.napEnd
+                        ? fallbackConfig.defaultNapEnd || '13:45'
+                        : prev.napEnd,
+                  }))
+                }
+                className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
+                  activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                }`}
+              >
+                <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-1.5">
+              <Time12HourInput
+                ariaLabel="Nap start"
+                value={activeDraft.napStart}
+                disabled={isLocked || !activeDraft.napEnabled}
+                onChange={(next24h) =>
+                  updateCurrentDraft((prev) => ({ ...prev, napStart: next24h }))
+                }
+              />
+              <span className="text-[11px] font-semibold text-slate-400">→</span>
+              <Time12HourInput
+                ariaLabel="Nap end"
+                value={activeDraft.napEnd}
+                disabled={isLocked || !activeDraft.napEnabled}
+                onChange={(next24h) =>
+                  updateCurrentDraft((prev) => ({ ...prev, napEnd: next24h }))
+                }
+              />
+            </div>
+          </div>
+
+          {/* Sleep Summary (Total / Goal / Deficit) */}
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 shrink-0">
+            <div className="flex items-center justify-between mb-1 gap-1">
+              <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
+                <BedDouble className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                {hasExplicitTimes ? (
+                  <>
+                    In bed {formatDurationMinutes(metrics.timeInBedMinutes)} · Asleep{' '}
+                    {formatDurationMinutes(metrics.timeAsleepMinutes)}
+                  </>
+                ) : (
+                  <>In bed -- · Asleep --</>
+                )}
+              </span>
+              {activeDraft.napEnabled && (
+                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                  +{formatDurationMinutes(metrics.napMinutes)} nap
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center items-center">
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                  {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
+                </p>
+                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                  Total
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-center gap-0.5">
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustGoal(-15)}
+                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                      title="Decrease sleep goal by 15m (from today forward)"
+                    >
+                      <Minus className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                  <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                    {formatDurationMinutes(metrics.goalMinutes)}
+                  </p>
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustGoal(15)}
+                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                      title="Increase sleep goal by 15m (from today forward)"
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                  Goal
+                </p>
+              </div>
+
+              <div>
+                <p
+                  className={`text-xs font-bold leading-tight ${
+                    !hasExplicitTimes
+                      ? 'text-slate-400 dark:text-slate-500'
+                      : metrics.deficitMinutes < 0
+                        ? 'text-rose-500'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {hasExplicitTimes ? formatSignedDurationMinutes(metrics.deficitMinutes) : '--'}
+                </p>
+                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                  {!hasExplicitTimes || metrics.deficitMinutes >= 0 ? 'Surplus' : 'Deficit'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Sleep Factors: 4 quick toggles + 1 custom typeable tile */}
+          <div className="nodrag rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 space-y-1.5 shrink-0">
+            <div className="grid grid-cols-2 gap-1">
+              {TRIGGER_OPTIONS.map(({ key, label, hint }) => {
+                const active = activeDraft.triggers[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={isLocked}
+                    title={hint}
+                    onClick={() =>
+                      updateCurrentDraft((prev) => ({
+                        ...prev,
+                        triggers: {
+                          ...prev.triggers,
+                          [key]: !prev.triggers[key],
+                        },
+                      }))
+                    }
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-semibold transition truncate text-left disabled:opacity-65 ${
+                      active
+                        ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200'
+                        : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                    }`}
+                  >
+                    {active ? '• ' : ''}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              maxLength={100}
+              value={activeDraft.customTrigger}
+              disabled={isLocked}
+              placeholder="Other factor (e.g. exam stress, noisy room)..."
+              onChange={(e) =>
+                updateCurrentDraft((prev) => ({
+                  ...prev,
+                  customTrigger: e.target.value,
+                }))
+              }
+              className="w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:border-violet-500 disabled:opacity-65"
+            />
+          </div>
+
+          {/* Save / Submit Button or Locked + Unlock Bar */}
+          {isLocked ? (
+            <div className="nodrag h-8 shrink-0 flex items-center justify-between gap-1.5 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Submitted &amp; Locked
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsUnlockConfirmOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
+              >
+                <Unlock className="w-3 h-3" />
+                Unlock this day
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!hasExplicitTimes}
+              onClick={() => setIsSubmitConfirmOpen(true)}
+              title={
+                hasExplicitTimes
+                  ? 'Save sleep log'
+                  : 'Set both Sleep at and Wake up at times first'
+              }
+              className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Save Today&apos;s Sleep</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right Column (6 cols): Energy Level (0-10) + Today's Score */}
+        <div className={`col-span-6 flex flex-col ${focusLayout ? 'gap-3.5' : 'gap-2'}`}>
+          {/* Energy Level (0 - 10) */}
+          <div
+            className={`flex-1 min-h-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-col justify-between ${
+              focusLayout ? 'p-3.5' : 'p-2.5'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                Energy (0-10) &amp; Quality
+              </h4>
+              <div className="nodrag flex items-center gap-1">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">Rested:</span>
+                {[1, 2, 3, 4, 5].map((rating) => {
+                  const isSelected = activeDraft.restedRating === rating;
+                  return (
+                    <button
+                      key={rating}
+                      type="button"
+                      disabled={isLocked}
+                      title={`How rested do I feel? ${rating}/5 (click again to clear)`}
+                      onClick={() =>
+                        updateCurrentDraft((prev) => ({
+                          ...prev,
+                          restedRating: prev.restedRating === rating ? undefined : rating,
+                        }))
+                      }
+                      className={`w-4 h-4 rounded text-[10px] font-bold transition disabled:opacity-60 ${
+                        isSelected
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                      }`}
+                    >
+                      {rating}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 my-1">
+              {ENERGY_SLOTS.map(({ key, label, icon: Icon, iconColor }) => {
+                const value = activeDraft.energy[key];
+                const barColor = getBarColorClass(value, key);
+                return (
+                  <div key={key} className="nodrag flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 w-[82px] shrink-0">
+                      <Icon className={`w-3.5 h-3.5 ${iconColor} shrink-0`} />
+                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                        {label}
+                      </span>
+                    </div>
+
+                    <div className="relative flex-1 h-4 flex items-center">
+                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden pointer-events-none">
+                        <div
+                          className={`h-full rounded-full transition-all ${barColor}`}
+                          style={{ width: `${value * 10}%` }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={1}
+                        value={value}
+                        disabled={isLocked}
+                        aria-label={`${label} energy level`}
+                        onChange={(e) => {
+                          const nextVal = Number(e.target.value);
+                          updateCurrentDraft((prev) => ({
+                            ...prev,
+                            energy: {
+                              ...prev.energy,
+                              [key]: nextVal,
+                            },
+                          }));
+                        }}
+                        className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
+                      />
+                    </div>
+
+                    <span className="w-10 text-center text-[11px] font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
+                      {value}/10
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="nodrag grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0">
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                <span className="text-slate-500 dark:text-slate-400 truncate" title="Minutes to fall asleep">
+                  Fall asleep
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={300}
+                  placeholder="m"
+                  value={activeDraft.sleepLatencyMinutes ?? ''}
+                  disabled={isLocked}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      sleepLatencyMinutes:
+                        val === '' ? undefined : Math.max(0, Math.min(300, Math.round(Number(val)))),
+                    }));
+                  }}
+                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                <span className="text-slate-500 dark:text-slate-400 truncate" title="Number of night wake-ups">
+                  Wake-ups
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  placeholder="#"
+                  value={activeDraft.nightWakeCount ?? ''}
+                  disabled={isLocked}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      nightWakeCount:
+                        val === '' ? undefined : Math.max(0, Math.min(30, Math.round(Number(val)))),
+                    }));
+                  }}
+                  className="w-8 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
+                <span className="text-slate-500 dark:text-slate-400 truncate" title="Total minutes awake at night">
+                  Awake
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={480}
+                  placeholder="m"
+                  value={activeDraft.nightAwakeMinutes ?? ''}
+                  disabled={isLocked}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateCurrentDraft((prev) => ({
+                      ...prev,
+                      nightAwakeMinutes:
+                        val === '' ? undefined : Math.max(0, Math.min(480, Math.round(Number(val)))),
+                    }));
+                  }}
+                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Today's Score v2 */}
+          <div
+            className={`shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex flex-col gap-1.5 ${
+              focusLayout ? 'p-3.5' : 'p-2.5'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                  Today&apos;s Score
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setIsScoreInfoOpen((v) => !v)}
+                  className="nodrag inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-400 hover:underline"
+                  title="See Score v2 formula and point distribution"
+                >
+                  <HelpCircle className="w-3 h-3" />
+                  How is this scored?
+                </button>
+              </div>
+              <span
+                className="text-[10px] font-medium text-slate-500 dark:text-slate-300"
+                title="Rolling 7-day sleep debt (weekend catch-up only partly helps)"
+              >
+                Streak: {currentStreak}d · 7d debt: {formatDurationMinutes(sevenDayDebt.debtMinutes)}
+                {sevenDayDebt.isCapped ? '+' : ''}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="5"
+                    className="stroke-slate-200 dark:stroke-slate-800"
+                  />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r={ringRadius}
+                    fill="none"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringDashOffset}
+                    className={`${ringStrokeClass} transition-all duration-300`}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    {hasExplicitTimes ? metrics.score : '--'}
+                  </span>
+                  <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
+                    /100
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                    <BedDouble className="w-3 h-3 text-violet-500" />
+                    Sleep
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
+                  </span>
+                </div>
+                <div className="nodrag flex items-center justify-between gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10.5px]">
+                  <span className="text-slate-600 dark:text-slate-300 truncate">
+                    Target wake
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="time"
+                      value={sleepStore.config.targetWakeTime ?? ''}
+                      onChange={(e) => handleSetTargetWakeTime(e.target.value || undefined)}
+                      title="Optional target wake time (unset by default)"
+                      className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0 text-[10px] font-semibold outline-none w-[74px]"
+                    />
+                    {sleepStore.config.targetWakeTime && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetTargetWakeTime(undefined)}
+                        title="Clear target wake time"
+                        className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Score v2 active breakdown */}
+            <div className="flex flex-wrap gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
+              <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Duration asleep (7-9h full marks)">
+                Dur {metrics.scoreBreakdown.durationPts}/{metrics.scoreBreakdown.durationMax}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Schedule regularity + social jetlag">
+                Reg {metrics.scoreBreakdown.regularityPts}/{metrics.scoreBreakdown.regularityMax}
+              </span>
+              {!metrics.scoreBreakdown.qualityRedistributed && (
+                <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Sleep quality (latency, awake time, rested)">
+                  Qual {metrics.scoreBreakdown.qualityPts}/{metrics.scoreBreakdown.qualityMax}
+                </span>
+              )}
+              {!metrics.scoreBreakdown.wakeTargetRedistributed && (
+                <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Wake target alignment">
+                  Wake {metrics.scoreBreakdown.wakeTargetPts}/{metrics.scoreBreakdown.wakeTargetMax}
+                </span>
+              )}
+              <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daily habits & nap hygiene">
+                Hab {metrics.scoreBreakdown.habitsPts}/{metrics.scoreBreakdown.habitsMax}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daytime energy">
+                En {metrics.scoreBreakdown.energyPts}/{metrics.scoreBreakdown.energyMax}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
@@ -747,6 +1356,17 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             aria-label="Export report"
           >
             <Download className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenFocusMode}
+            disabled={!sleepStore}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:border-violet-400/60 text-violet-600 dark:text-violet-300 text-[11px] font-semibold transition disabled:opacity-50"
+            title="Open Sleep Focus Mode"
+            aria-label="Open Sleep Focus Mode"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>Focus</span>
           </button>
           <button
             type="button"
@@ -866,582 +1486,13 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
         ) : (
           <>
-            <div className="shrink-0 grid grid-cols-12 gap-2.5 items-stretch">
-              {/* Left Column (6 cols): Times, Nap, Summary, Daily Factors, Save */}
-              <div className="col-span-6 flex flex-col gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2">
-                {!isLocked && (
-                  <div className="nodrag flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={!hasYesterdayEntry}
-                      onClick={() => {
-                        if (!yesterdayEntry) return;
-                        updateCurrentDraft((prev) => ({
-                          ...prev,
-                          sleepAt: yesterdayEntry.sleepAt,
-                          wakeAt: yesterdayEntry.wakeAt,
-                        }));
-                      }}
-                      title={
-                        hasYesterdayEntry
-                          ? "Copy yesterday's sleep & wake times"
-                          : 'No logged sleep for yesterday'
-                      }
-                      className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed truncate"
-                    >
-                      Same as yesterday
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateCurrentDraft((prev) => ({
-                          ...prev,
-                          sleepAt: fallbackConfig.defaultSleepAt,
-                          wakeAt: fallbackConfig.defaultWakeAt,
-                        }))
-                      }
-                      title="Fill usual sleep & wake times from config"
-                      className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition truncate"
-                    >
-                      My usual times
-                    </button>
-                  </div>
-                )}
-
-                {/* Sleep at */}
-                <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                  <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-                    <Moon className="w-3.5 h-3.5 text-violet-500" />
-                    Sleep at
-                  </span>
-                  <input
-                    type="time"
-                    value={activeDraft.sleepAt}
-                    disabled={isLocked}
-                    onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, sleepAt: e.target.value }))
-                    }
-                    className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
-                  />
-                </div>
-
-                {/* Wake up at */}
-                <div className="nodrag flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                  <span className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-                    <Sun className="w-3.5 h-3.5 text-amber-400" />
-                    Wake up at
-                  </span>
-                  <input
-                    type="time"
-                    value={activeDraft.wakeAt}
-                    disabled={isLocked}
-                    onChange={(e) =>
-                      updateCurrentDraft((prev) => ({ ...prev, wakeAt: e.target.value }))
-                    }
-                    className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-semibold outline-none disabled:opacity-75"
-                  />
-                </div>
-
-                {/* Nap (12-hour AM/PM controls, spacious 2-row layout) */}
-                <div className="nodrag flex flex-col gap-1 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                      Nap
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={activeDraft.napEnabled}
-                      aria-label="Toggle afternoon nap"
-                      disabled={isLocked}
-                      onClick={() =>
-                        updateCurrentDraft((prev) => ({
-                          ...prev,
-                          napEnabled: !prev.napEnabled,
-                          napStart:
-                            !prev.napEnabled && !prev.napStart
-                              ? fallbackConfig.defaultNapStart || '13:00'
-                              : prev.napStart,
-                          napEnd:
-                            !prev.napEnabled && !prev.napEnd
-                              ? fallbackConfig.defaultNapEnd || '13:45'
-                              : prev.napEnd,
-                        }))
-                      }
-                      className={`w-9 h-5 rounded-full p-0.5 transition flex items-center shrink-0 disabled:opacity-65 ${
-                        activeDraft.napEnabled ? 'bg-emerald-500 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                      }`}
-                    >
-                      <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-1.5">
-                    <Time12HourInput
-                      ariaLabel="Nap start"
-                      value={activeDraft.napStart}
-                      disabled={isLocked || !activeDraft.napEnabled}
-                      onChange={(next24h) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napStart: next24h }))
-                      }
-                    />
-                    <span className="text-[11px] font-semibold text-slate-400">→</span>
-                    <Time12HourInput
-                      ariaLabel="Nap end"
-                      value={activeDraft.napEnd}
-                      disabled={isLocked || !activeDraft.napEnabled}
-                      onChange={(next24h) =>
-                        updateCurrentDraft((prev) => ({ ...prev, napEnd: next24h }))
-                      }
-                    />
-                  </div>
-                </div>
-
-                {/* Sleep Summary (Total / Goal / Deficit) */}
-                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 shrink-0">
-                  <div className="flex items-center justify-between mb-1 gap-1">
-                    <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
-                      <BedDouble className="w-3.5 h-3.5 text-violet-500 shrink-0" />
-                      {hasExplicitTimes ? (
-                        <>
-                          In bed {formatDurationMinutes(metrics.timeInBedMinutes)} · Asleep{' '}
-                          {formatDurationMinutes(metrics.timeAsleepMinutes)}
-                        </>
-                      ) : (
-                        <>In bed -- · Asleep --</>
-                      )}
-                    </span>
-                    {activeDraft.napEnabled && (
-                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
-                        +{formatDurationMinutes(metrics.napMinutes)} nap
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5 text-center items-center">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                        {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
-                      </p>
-                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                        Total
-                      </p>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-center gap-0.5">
-                        {!isLocked && (
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustGoal(-15)}
-                            className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-                            title="Decrease sleep goal by 15m (from today forward)"
-                          >
-                            <Minus className="w-2.5 h-2.5" />
-                          </button>
-                        )}
-                        <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                          {formatDurationMinutes(metrics.goalMinutes)}
-                        </p>
-                        {!isLocked && (
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustGoal(15)}
-                            className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-                            title="Increase sleep goal by 15m (from today forward)"
-                          >
-                            <Plus className="w-2.5 h-2.5" />
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                        Goal
-                      </p>
-                    </div>
-
-                    <div>
-                      <p
-                        className={`text-xs font-bold leading-tight ${
-                          !hasExplicitTimes
-                            ? 'text-slate-400 dark:text-slate-500'
-                            : metrics.deficitMinutes < 0
-                              ? 'text-rose-500'
-                              : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                      >
-                        {hasExplicitTimes ? formatSignedDurationMinutes(metrics.deficitMinutes) : '--'}
-                      </p>
-                      <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
-                        {!hasExplicitTimes || metrics.deficitMinutes >= 0 ? 'Surplus' : 'Deficit'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Daily Sleep Factors: 4 quick toggles + 1 custom typeable tile */}
-                <div className="nodrag rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 space-y-1.5 shrink-0">
-                  <div className="grid grid-cols-2 gap-1">
-                    {TRIGGER_OPTIONS.map(({ key, label, hint }) => {
-                      const active = activeDraft.triggers[key];
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          disabled={isLocked}
-                          title={hint}
-                          onClick={() =>
-                            updateCurrentDraft((prev) => ({
-                              ...prev,
-                              triggers: {
-                                ...prev.triggers,
-                                [key]: !prev.triggers[key],
-                              },
-                            }))
-                          }
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-semibold transition truncate text-left disabled:opacity-65 ${
-                            active
-                              ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200'
-                              : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
-                          }`}
-                        >
-                          {active ? '• ' : ''}
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={100}
-                    value={activeDraft.customTrigger}
-                    disabled={isLocked}
-                    placeholder="Other factor (e.g. exam stress, noisy room)..."
-                    onChange={(e) =>
-                      updateCurrentDraft((prev) => ({
-                        ...prev,
-                        customTrigger: e.target.value,
-                      }))
-                    }
-                    className="w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:border-violet-500 disabled:opacity-65"
-                  />
-                </div>
-
-                {/* Save / Submit Button or Locked + Unlock Bar */}
-                {isLocked ? (
-                  <div className="nodrag h-8 shrink-0 flex items-center justify-between gap-1.5 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5" />
-                      Submitted &amp; Locked
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsUnlockConfirmOpen(true)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
-                    >
-                      <Unlock className="w-3 h-3" />
-                      Unlock this day
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!hasExplicitTimes}
-                    onClick={() => setIsSubmitConfirmOpen(true)}
-                    title={
-                      hasExplicitTimes
-                        ? 'Save sleep log'
-                        : 'Set both Sleep at and Wake up at times first'
-                    }
-                    className="nodrag h-8 shrink-0 w-full flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Save Today&apos;s Sleep</span>
-                  </button>
-                )}
+            {isFocusModeOpen ? (
+              <div className="shrink-0 rounded-xl border border-dashed border-violet-300/80 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/20 py-14 text-center text-xs font-medium text-slate-500 dark:text-slate-300">
+                Editing in Sleep Focus Mode...
               </div>
-
-              {/* Right Column (6 cols): Energy Level (0-10) + Today's Score */}
-              <div className="col-span-6 flex flex-col gap-2">
-                {/* Energy Level (0 - 10) */}
-                <div className="flex-1 min-h-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col justify-between">
-                  <div className="flex items-center justify-between gap-2 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-400" />
-                      Energy (0-10) &amp; Quality
-                    </h4>
-                    <div className="nodrag flex items-center gap-1">
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">Rested:</span>
-                      {[1, 2, 3, 4, 5].map((rating) => {
-                        const isSelected = activeDraft.restedRating === rating;
-                        return (
-                          <button
-                            key={rating}
-                            type="button"
-                            disabled={isLocked}
-                            title={`How rested do I feel? ${rating}/5 (click again to clear)`}
-                            onClick={() =>
-                              updateCurrentDraft((prev) => ({
-                                ...prev,
-                                restedRating: prev.restedRating === rating ? undefined : rating,
-                              }))
-                            }
-                            className={`w-4 h-4 rounded text-[10px] font-bold transition disabled:opacity-60 ${
-                              isSelected
-                                ? 'bg-violet-600 text-white'
-                                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
-                            }`}
-                          >
-                            {rating}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 my-1">
-                    {ENERGY_SLOTS.map(({ key, label, icon: Icon, iconColor }) => {
-                      const value = activeDraft.energy[key];
-                      const barColor = getBarColorClass(value, key);
-                      return (
-                        <div key={key} className="nodrag flex items-center gap-2">
-                          <div className="flex items-center gap-1.5 w-[82px] shrink-0">
-                            <Icon className={`w-3.5 h-3.5 ${iconColor} shrink-0`} />
-                            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                              {label}
-                            </span>
-                          </div>
-
-                          <div className="relative flex-1 h-4 flex items-center">
-                            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden pointer-events-none">
-                              <div
-                                className={`h-full rounded-full transition-all ${barColor}`}
-                                style={{ width: `${value * 10}%` }}
-                              />
-                            </div>
-                            <input
-                              type="range"
-                              min={0}
-                              max={10}
-                              step={1}
-                              value={value}
-                              disabled={isLocked}
-                              aria-label={`${label} energy level`}
-                              onChange={(e) => {
-                                const nextVal = Number(e.target.value);
-                                updateCurrentDraft((prev) => ({
-                                  ...prev,
-                                  energy: {
-                                    ...prev.energy,
-                                    [key]: nextVal,
-                                  },
-                                }));
-                              }}
-                              className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
-                            />
-                          </div>
-
-                          <span className="w-10 text-center text-[11px] font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
-                            {value}/10
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="nodrag grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0">
-                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Minutes to fall asleep">
-                        Fall asleep
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={300}
-                        placeholder="m"
-                        value={activeDraft.sleepLatencyMinutes ?? ''}
-                        disabled={isLocked}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateCurrentDraft((prev) => ({
-                            ...prev,
-                            sleepLatencyMinutes:
-                              val === '' ? undefined : Math.max(0, Math.min(300, Math.round(Number(val)))),
-                          }));
-                        }}
-                        className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Number of night wake-ups">
-                        Wake-ups
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={30}
-                        placeholder="#"
-                        value={activeDraft.nightWakeCount ?? ''}
-                        disabled={isLocked}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateCurrentDraft((prev) => ({
-                            ...prev,
-                            nightWakeCount:
-                              val === '' ? undefined : Math.max(0, Math.min(30, Math.round(Number(val)))),
-                          }));
-                        }}
-                        className="w-8 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                      <span className="text-slate-500 dark:text-slate-400 truncate" title="Total minutes awake at night">
-                        Awake
-                      </span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={480}
-                        placeholder="m"
-                        value={activeDraft.nightAwakeMinutes ?? ''}
-                        disabled={isLocked}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateCurrentDraft((prev) => ({
-                            ...prev,
-                            nightAwakeMinutes:
-                              val === '' ? undefined : Math.max(0, Math.min(480, Math.round(Number(val)))),
-                          }));
-                        }}
-                        className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* Today's Score v2 */}
-                <div className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        Today&apos;s Score
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => setIsScoreInfoOpen((v) => !v)}
-                        className="nodrag inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-400 hover:underline"
-                        title="See Score v2 formula and point distribution"
-                      >
-                        <HelpCircle className="w-3 h-3" />
-                        How is this scored?
-                      </button>
-                    </div>
-                    <span
-                      className="text-[10px] font-medium text-slate-500 dark:text-slate-300"
-                      title="Rolling 7-day sleep debt (weekend catch-up only partly helps)"
-                    >
-                      Streak: {currentStreak}d · 7d debt: {formatDurationMinutes(sevenDayDebt.debtMinutes)}
-                      {sevenDayDebt.isCapped ? '+' : ''}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
-                      <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
-                        <circle
-                          cx="28"
-                          cy="28"
-                          r={ringRadius}
-                          fill="none"
-                          strokeWidth="5"
-                          className="stroke-slate-200 dark:stroke-slate-800"
-                        />
-                        <circle
-                          cx="28"
-                          cy="28"
-                          r={ringRadius}
-                          fill="none"
-                          strokeWidth="5"
-                          strokeLinecap="round"
-                          strokeDasharray={ringCircumference}
-                          strokeDashoffset={ringDashOffset}
-                          className={`${ringStrokeClass} transition-all duration-300`}
-                        />
-                      </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {hasExplicitTimes ? metrics.score : '--'}
-                        </span>
-                        <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
-                          /100
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
-                        <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                          <BedDouble className="w-3 h-3 text-violet-500" />
-                          Sleep
-                        </span>
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
-                        </span>
-                      </div>
-                      <div className="nodrag flex items-center justify-between gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10.5px]">
-                        <span className="text-slate-600 dark:text-slate-300 truncate">
-                          Target wake
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="time"
-                            value={sleepStore.config.targetWakeTime ?? ''}
-                            onChange={(e) => handleSetTargetWakeTime(e.target.value || undefined)}
-                            title="Optional target wake time (unset by default)"
-                            className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0 text-[10px] font-semibold outline-none w-[74px]"
-                          />
-                          {sleepStore.config.targetWakeTime && (
-                            <button
-                              type="button"
-                              onClick={() => handleSetTargetWakeTime(undefined)}
-                              title="Clear target wake time"
-                              className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                            >
-                              <X className="w-2.5 h-2.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Score v2 active breakdown */}
-                  <div className="flex flex-wrap gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
-                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Duration asleep (7-9h full marks)">
-                      Dur {metrics.scoreBreakdown.durationPts}/{metrics.scoreBreakdown.durationMax}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Schedule regularity + social jetlag">
-                      Reg {metrics.scoreBreakdown.regularityPts}/{metrics.scoreBreakdown.regularityMax}
-                    </span>
-                    {!metrics.scoreBreakdown.qualityRedistributed && (
-                      <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Sleep quality (latency, awake time, rested)">
-                        Qual {metrics.scoreBreakdown.qualityPts}/{metrics.scoreBreakdown.qualityMax}
-                      </span>
-                    )}
-                    {!metrics.scoreBreakdown.wakeTargetRedistributed && (
-                      <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Wake target alignment">
-                        Wake {metrics.scoreBreakdown.wakeTargetPts}/{metrics.scoreBreakdown.wakeTargetMax}
-                      </span>
-                    )}
-                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daily habits & nap hygiene">
-                      Hab {metrics.scoreBreakdown.habitsPts}/{metrics.scoreBreakdown.habitsMax}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Daytime energy">
-                      En {metrics.scoreBreakdown.energyPts}/{metrics.scoreBreakdown.energyMax}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            ) : (
+              renderSleepLoggingGrid(false)
+            )}
 
             {/* Bottom Panel: Offline Sleep Guidance */}
             <div className="nodrag nowheel flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/45 p-2">
@@ -1555,6 +1606,132 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           onClose={() => setIsExportOpen(false)}
         />
       )}
+
+      {isFocusModeOpen &&
+        sleepStore &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Sleep Focus Mode"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsFocusModeOpen(false);
+              }
+            }}
+            className="fixed inset-0 z-[105] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[860px] max-h-[90vh] rounded-2xl bg-white dark:bg-slate-900/95 border border-violet-400/70 dark:border-violet-400/60 ring-1 ring-violet-500/30 shadow-[0_0_40px_-8px_rgba(139,92,246,0.45)] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100"
+            >
+              {/* Focus Header */}
+              <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 flex items-center justify-between gap-3 flex-wrap shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                    <Moon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold tracking-[-0.02em] text-sm">
+                        Focus Mode · Sleep · {formatReadableDate(selectedDate)}
+                      </h3>
+                      {isLocked ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                          <Lock className="w-3 h-3" />
+                          Locked
+                        </span>
+                      ) : (
+                        hasUnsavedChanges && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            Unsaved
+                          </span>
+                        )
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                      {formatSleepNightSpan(selectedDate)} (wake-up date)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Date Switcher */}
+                <div className="flex items-center gap-1 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+                    title="Previous wake-up day"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(todayKey)}
+                    disabled={isToday}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition ${
+                      isToday
+                        ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 cursor-default'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+                    title="Next wake-up day"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      disabled={!hasExplicitTimes}
+                      onClick={() => setIsSubmitConfirmOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold shadow-sm transition"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Save Today&apos;s Sleep
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsFocusModeOpen(false)}
+                    className="p-1.5 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
+                    title="Exit Focus Mode (Esc)"
+                    aria-label="Close Sleep Focus Mode"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Focus Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto nowheel p-5">
+                {renderSleepLoggingGrid(true)}
+              </div>
+
+              {/* Focus Footer */}
+              <div className="px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-300 shrink-0">
+                <span>All changes sync live with your Sleep card · Esc to close</span>
+                <button
+                  type="button"
+                  onClick={() => setIsFocusModeOpen(false)}
+                  className="px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-violet-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {isSubmitConfirmOpen &&
         createPortal(
