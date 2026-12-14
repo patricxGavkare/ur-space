@@ -263,8 +263,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   const storedDocDimsRef = useRef<{ width: number; height: number } | null>(null);
   const fullNaturalSizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasCheckedResizeRef = useRef(false);
-  const hasRestoredInitialViewRef = useRef(false);
-  const savedDocViewRef = useRef<ImageAnnotationView | undefined>(undefined);
+  const hasUserAdjustedViewRef = useRef(false);
 
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const panDragRef = useRef<{ startX: number; startY: number; startPanX: number; startPanY: number } | null>(
@@ -384,11 +383,6 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             width: existing.prefs?.textSize ?? (existing.prefs?.tool === 'text' ? existing.prefs.width : prev.width),
             opacity: existing.prefs?.textOpacity ?? (existing.prefs?.tool === 'text' ? existing.prefs.opacity : prev.opacity),
           }));
-        }
-        if (existing.view) {
-          savedDocViewRef.current = existing.view;
-          hasRestoredInitialViewRef.current = true;
-          setView(existing.view);
         }
         if (existing.imageWidth > 0 && existing.imageHeight > 0) {
           storedDocDimsRef.current = {
@@ -515,18 +509,19 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     [cardId, storeReady]
   );
 
-  // Compute default Fit view once natural image size & viewport size are known (if no saved view)
+  // Always fit image cleanly to viewport on open (recalculating when full-res loads until user pans/zooms)
   useEffect(() => {
-    if (!storeReady || hasRestoredInitialViewRef.current) return;
+    if (hasUserAdjustedViewRef.current) return;
     if (imgSize.width > 0 && imgSize.height > 0 && vpSize.width > 0 && vpSize.height > 0) {
-      hasRestoredInitialViewRef.current = true;
       const fit = computeFitView(vpSize.width, vpSize.height, imgSize.width, imgSize.height);
       const timer = window.setTimeout(() => {
-        setView(fit);
+        if (!hasUserAdjustedViewRef.current) {
+          setView(fit);
+        }
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [storeReady, imgSize.width, imgSize.height, vpSize.width, vpSize.height]);
+  }, [imgSize.width, imgSize.height, vpSize.width, vpSize.height]);
 
   const syncHistoryFlags = useCallback(() => {
     setCanUndo(undoStackRef.current.length > 0);
@@ -1106,6 +1101,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const handleZoomToFit = useCallback(() => {
     if (imgSize.width <= 0 || imgSize.height <= 0) return;
+    hasUserAdjustedViewRef.current = true;
     const fit = computeFitView(vpSize.width, vpSize.height, imgSize.width, imgSize.height);
     setView(fit);
     persistCurrentDoc(fit, itemsRef.current, prefsRef.current);
@@ -1113,6 +1109,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
   const handleZoomToFitWidth = useCallback(() => {
     if (imgSize.width <= 0 || imgSize.height <= 0 || vpSize.width <= 0) return;
+    hasUserAdjustedViewRef.current = true;
     const availW = Math.max(80, vpSize.width - 48);
     const fitWZoom = clampZoom(availW / imgSize.width);
     const scaledH = imgSize.height * fitWZoom;
@@ -1332,6 +1329,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
   // Non-passive wheel zoom around pointer
   const applyZoomAroundPoint = useCallback(
     (nextZoomRaw: number, clientX: number, clientY: number) => {
+      hasUserAdjustedViewRef.current = true;
       const el = viewportRef.current;
       const rect = el?.getBoundingClientRect();
       const px = rect ? clientX - rect.left : vpSize.width / 2;
@@ -1769,6 +1767,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
       const nextZoom = clampZoom(pStart.zoom * (dist / pStart.dist));
       const imgX = (pStart.midX - left - pStart.panX) / pStart.zoom;
       const imgY = (pStart.midY - top - pStart.panY) / pStart.zoom;
+      hasUserAdjustedViewRef.current = true;
       setView({
         zoom: nextZoom,
         panX: midX - left - imgX * nextZoom,
@@ -1779,6 +1778,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
 
     if (panDragRef.current) {
       const drag = panDragRef.current;
+      hasUserAdjustedViewRef.current = true;
       setView((prev) => ({
         ...prev,
         panX: drag.startPanX + (e.clientX - drag.startX),
@@ -2045,6 +2045,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
         panX: vpSize.width / 2 - imgX * viewRef.current.zoom,
         panY: vpSize.height / 2 - imgY * viewRef.current.zoom,
       };
+      hasUserAdjustedViewRef.current = true;
       setView(nextView);
       viewRef.current = nextView;
     },
