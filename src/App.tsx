@@ -927,10 +927,10 @@ function CanvasApp({
             id,
             type: 'sticky',
             position: {
-              x: Math.round(center.x - 128 + jitter()),
-              y: Math.round(center.y - 105 + jitter()),
+              x: Math.round(center.x - 108 + jitter()),
+              y: Math.round(center.y - 68 + jitter()),
             },
-            style: { width: 256, height: 210 },
+            style: { width: 216, height: 136 },
             data: { title: 'Note', content: '', color: 'yellow' },
           };
           logActivity('Added Sticky Note', id);
@@ -1042,10 +1042,10 @@ function CanvasApp({
             id,
             type: 'sketch',
             position: {
-              x: Math.round(center.x - 160 + jitter()),
-              y: Math.round(center.y - 120 + jitter()),
+              x: Math.round(center.x - 120 + jitter()),
+              y: Math.round(center.y - 88 + jitter()),
             },
-            style: { width: 320, height: 240 },
+            style: { width: 240, height: 176 },
             data: { title: 'Sketch', strokes: [], canvasW: 900, canvasH: 560 },
           };
           logActivity('Added Sketch card', id);

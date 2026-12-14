@@ -7,11 +7,11 @@ interface Size {
 }
 
 const DEFAULT_SIZES: Record<string, Size> = {
-  sticky: { width: 256, height: 210 },
+  sticky: { width: 216, height: 136 },
   todo: { width: 288, height: 270 },
   habit: { width: 520, height: 380 },
   fileLink: { width: 260, height: 230 },
-  sketch: { width: 320, height: 240 },
+  sketch: { width: 240, height: 176 },
   journal: { width: 1100, height: 760 },
   sleep: { width: 680, height: 560 },
   dsa: { width: 1000, height: 720 },
@@ -261,7 +261,7 @@ export function buildNodesFromPlan(
     type: 'sticky',
     parentId: zoneId,
     position: { x: 28 + idx * 280, y: 65 },
-    style: { width: 256, height: 210 },
+    style: { width: 216, height: 136 },
     data: {
       title: note.title,
       content: note.content,

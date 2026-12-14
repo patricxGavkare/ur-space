@@ -57,13 +57,13 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
-      className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[220px] min-h-[180px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3 w-full h-full min-w-[180px] min-h-[140px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}
     >
       <NodeResizer
-        minWidth={220}
-        minHeight={180}
+        minWidth={180}
+        minHeight={140}
         isVisible={selected}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"

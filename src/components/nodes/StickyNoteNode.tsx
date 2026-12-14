@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
-import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Handle, Position, NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
 import { Trash2, Palette, Type } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
+
+const STICKY_MIN_HEIGHT = 116;
+const STICKY_MAX_HEIGHT = 600;
 
 const colorStyles: Record<StickyColor, string> = {
   yellow: 'bg-amber-100/90 border-amber-300 text-amber-900 dark:bg-amber-500/12 dark:border-amber-400/50 dark:text-amber-100',
@@ -24,8 +27,12 @@ type StickyNodeData = StickyData & NodeCallbacks;
 
 export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const { updateNode } = useReactFlow();
   const nodeData = data as unknown as StickyNodeData;
   const [showColors, setShowColors] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const userEditedRef = useRef(false);
 
   const title = nodeData.title ?? '';
   const content = nodeData.content ?? '';
@@ -33,17 +40,66 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const fontMode: 'hand' | 'clean' = nodeData.font === 'clean' ? 'clean' : 'hand';
   const isHand = fontMode === 'hand';
 
+  const syncAutoHeight = useCallback(() => {
+    const ta = textareaRef.current;
+    const card = cardRef.current;
+    if (!ta || !card) return;
+    const currentCardH = Math.round(card.offsetHeight);
+    const currentTaH = Math.round(ta.offsetHeight);
+    if (currentCardH <= 0) return;
+
+    const overhead = Math.max(64, currentCardH - currentTaH);
+    const prevHeight = ta.style.height;
+    const prevFlex = ta.style.flex;
+    ta.style.flex = 'none';
+    ta.style.height = '0px';
+    const scrollH = ta.scrollHeight;
+    ta.style.height = prevHeight;
+    ta.style.flex = prevFlex;
+
+    const desiredH = Math.max(
+      STICKY_MIN_HEIGHT,
+      Math.min(STICKY_MAX_HEIGHT, Math.ceil(scrollH + overhead + 4))
+    );
+
+    const shouldUpdate = userEditedRef.current
+      ? Math.abs(desiredH - currentCardH) >= 4
+      : desiredH > currentCardH + 3 && currentCardH < STICKY_MAX_HEIGHT;
+
+    if (!shouldUpdate) return;
+    updateNode(id, (node) => {
+      const prevStyleH = Number(node.style?.height ?? currentCardH);
+      if (Math.abs(prevStyleH - desiredH) < 4) return node;
+      return {
+        ...node,
+        style: {
+          ...node.style,
+          height: desiredH,
+        },
+      };
+    });
+  }, [id, updateNode]);
+
+  useEffect(() => {
+    syncAutoHeight();
+  }, [content, fontMode, showColors, syncAutoHeight]);
+
   return (
     <div
+      ref={cardRef}
       onWheelCapture={handleCtrlWheelZoom}
-      className={`group/card p-4 rounded-2xl shadow-xl border backdrop-blur-sm w-full h-full min-w-[200px] min-h-[160px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
+      className={`group/card p-3.5 rounded-2xl shadow-xl border backdrop-blur-sm w-full h-full min-w-[170px] min-h-[116px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
       }`}
     >
       <NodeResizer
-        minWidth={200}
-        minHeight={160}
+        minWidth={170}
+        minHeight={STICKY_MIN_HEIGHT}
         isVisible={selected}
+        onResizeEnd={() => {
+          userEditedRef.current = true;
+          syncAutoHeight();
+        }}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />
@@ -69,9 +125,10 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         <div className="flex items-center gap-1 nodrag shrink-0">
           <button
             type="button"
-            onClick={() =>
-              nodeData.onUpdate?.(id, { font: isHand ? 'clean' : 'hand' }, true)
-            }
+            onClick={() => {
+              userEditedRef.current = true;
+              nodeData.onUpdate?.(id, { font: isHand ? 'clean' : 'hand' }, true);
+            }}
             className="px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition text-[11px] font-medium opacity-75 hover:opacity-100 inline-flex items-center gap-1"
             title={isHand ? 'Font: Handwriting (switch to Clean)' : 'Font: Clean (switch to Handwriting)'}
           >
@@ -115,8 +172,12 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       )}
 
       <textarea
+        ref={textareaRef}
         value={content}
-        onChange={(e) => nodeData.onUpdate?.(id, { content: e.target.value }, true)}
+        onChange={(e) => {
+          userEditedRef.current = true;
+          nodeData.onUpdate?.(id, { content: e.target.value }, true);
+        }}
         placeholder="Type notes, formulas, ideas..."
         className={`nodrag nowheel flex-1 w-full bg-transparent resize-none outline-none placeholder:opacity-40 ${
           isHand
