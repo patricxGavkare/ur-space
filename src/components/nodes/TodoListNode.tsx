@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { Plus, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import type { NodeCallbacks, TodoData, TodoItem } from '../../types/canvas';
 
@@ -8,6 +8,7 @@ type TodoNodeData = TodoData & NodeCallbacks;
 
 export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as TodoNodeData;
   const [newText, setNewText] = useState('');
 
@@ -77,6 +78,8 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           value={title}
           placeholder="Checklist title..."
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
+          onDoubleClick={handleZoomToCard}
+          title="Double-click to zoom canvas to this card"
           className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
         />
         <button

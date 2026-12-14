@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import {
   AlertTriangle,
   BedDouble,
@@ -320,6 +320,7 @@ const Time12HourInput: React.FC<Time12HourInputProps> = ({
 
 export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as SleepPropsData;
   const [sleepStore, setSleepStore] = useState<SleepStore | null>(null);
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
@@ -1274,7 +1275,11 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           <div className="w-7 h-7 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
             <BedDouble className="w-4 h-4" />
           </div>
-          <h3 className="font-semibold tracking-[-0.02em] text-sm leading-tight truncate">
+          <h3
+            onDoubleClick={handleZoomToCard}
+            title="Double-click to zoom canvas to this card"
+            className="font-semibold tracking-[-0.02em] text-sm leading-tight truncate cursor-pointer"
+          >
             {nodeData.title || 'Sleep & Energy'}
           </h3>
           {isLocked ? (

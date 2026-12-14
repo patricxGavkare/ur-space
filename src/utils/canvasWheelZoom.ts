@@ -1,5 +1,25 @@
-import { useCallback, type WheelEvent } from 'react';
+import { useCallback, type MouseEvent as ReactMouseEvent, type WheelEvent } from 'react';
 import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
+
+/**
+ * Returns a double-click handler for card titles that animates the canvas
+ * to fit the card cleanly within 300 ms.
+ */
+export function useZoomToCard(nodeId: string) {
+  const { fitView } = useReactFlow();
+
+  return useCallback(
+    (event?: ReactMouseEvent<HTMLElement>) => {
+      event?.stopPropagation();
+      void fitView({
+        nodes: [{ id: nodeId }],
+        duration: 300,
+        padding: 0.14,
+      });
+    },
+    [fitView, nodeId]
+  );
+}
 
 /**
  * Handles Ctrl + mouse wheel (and trackpad pinch) inside React Flow nodes so

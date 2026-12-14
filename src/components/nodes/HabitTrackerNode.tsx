@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import {
   BarChart3,
   Check,
@@ -97,6 +97,7 @@ function resolveAddPreset(mode: AddPresetMode): {
 
 export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as HabitNodeData;
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitColorIdx, setNewHabitColorIdx] = useState(0);
@@ -337,6 +338,8 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
             value={title}
             placeholder="Habit tracker title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
+            onDoubleClick={handleZoomToCard}
+            title="Double-click to zoom canvas to this card"
             className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full min-w-0 placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
           />
         </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { ChevronRight, Layers, LayoutGrid, Minimize2, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
 
@@ -40,6 +40,7 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as GroupZoneNodeData;
   const label = nodeData.label ?? '';
   const zoneColor = normalizeHexColor(nodeData.color);
@@ -170,6 +171,8 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             type="text"
             value={label}
             onChange={(e) => nodeData.onUpdate?.(id, { label: e.target.value }, true)}
+            onDoubleClick={handleZoomToCard}
+            title="Double-click to zoom canvas to this zone"
             placeholder={isSubZone ? 'Sub-zone name...' : 'Zone label (e.g. DBMS Notes)...'}
             style={{
               fontSize: `${fontSize}px`,

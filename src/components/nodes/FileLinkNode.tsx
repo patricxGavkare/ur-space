@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useViewportStore, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import {
   FileText,
   FileCode,
@@ -32,6 +32,7 @@ type FileLinkNodeData = FileLinkData & NodeCallbacks;
 
 export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as FileLinkNodeData;
   const [isEditing, setIsEditing] = useState(!nodeData.filePath);
   const [copied, setCopied] = useState(false);
@@ -368,8 +369,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {getFileIcon('w-4 h-4')}
             <h4
-              className="font-semibold tracking-[-0.02em] text-sm truncate"
-              title={displayTitle}
+              onDoubleClick={handleZoomToCard}
+              className="font-semibold tracking-[-0.02em] text-sm truncate cursor-pointer"
+              title={`${displayTitle} (double-click to zoom to card)`}
             >
               {displayTitle}
             </h4>
@@ -568,8 +570,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <div className="absolute top-2 left-2 right-16 flex items-center gap-1.5 pointer-events-none">
                     <span
                       title={filePath || displayTitle}
-                      onDoubleClick={handlePreviewDoubleClick}
-                      className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-xs font-semibold truncate border border-white/15 shadow-sm"
+                      onDoubleClick={handleZoomToCard}
+                      className="pointer-events-auto max-w-full px-2 py-0.5 rounded-lg bg-slate-900/68 backdrop-blur-md text-white text-xs font-semibold truncate border border-white/15 shadow-sm cursor-pointer"
                     >
                       {displayTitle}
                     </span>

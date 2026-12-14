@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { PenTool, Trash2, Edit3 } from 'lucide-react';
 import type { NodeCallbacks, SketchData } from '../../types/canvas';
 import { renderStrokesToCanvas } from '../../utils/sketchRenderer';
@@ -11,6 +11,7 @@ const EMPTY_STROKES: SketchData['strokes'] = [];
 
 export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as SketchNodeData;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,6 +87,8 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             value={title}
             placeholder="Sketch title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
+            onDoubleClick={handleZoomToCard}
+            title="Double-click to zoom canvas to this card"
             className="nodrag font-hand font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
           />
         </div>

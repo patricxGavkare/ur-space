@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { Trash2, Palette, Type } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
 
@@ -27,6 +27,7 @@ type StickyNodeData = StickyData & NodeCallbacks;
 
 export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const { updateNode } = useReactFlow();
   const nodeData = data as unknown as StickyNodeData;
   const [showColors, setShowColors] = useState(false);
@@ -117,6 +118,8 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           type="text"
           value={title}
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
+          onDoubleClick={handleZoomToCard}
+          title="Double-click to zoom canvas to this card"
           placeholder="Note title..."
           className={`nodrag font-semibold tracking-[-0.02em] bg-transparent outline-none w-full mr-1 placeholder:text-slate-500 dark:placeholder:text-slate-300/75 ${
             isHand ? 'font-hand text-2xl' : 'font-sans text-sm'

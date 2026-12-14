@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
+import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import {
   AlertTriangle,
   BarChart3,
@@ -164,6 +164,7 @@ function isDraftDifferent(
 
 export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
+  const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as JournalPropsData;
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
@@ -705,7 +706,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h3 className="font-semibold tracking-[-0.02em] text-base leading-tight">
+              <h3
+                onDoubleClick={handleZoomToCard}
+                title="Double-click to zoom canvas to this card"
+                className="font-semibold tracking-[-0.02em] text-base leading-tight cursor-pointer"
+              >
                 {nodeData.title || 'Daily Journal'}
               </h3>
               {isLocked ? (
