@@ -77,7 +77,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           value={title}
           placeholder="Checklist title..."
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-          className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:opacity-50"
+          className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
         />
         <button
           type="button"
@@ -90,7 +90,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       </div>
 
       <div className="mb-3 shrink-0">
-        <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-300 mb-1 font-medium">
+        <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 mb-1 font-medium">
           <span>Progress</span>
           <span>
             {completedCount}/{items.length} ({progressPct}%)
@@ -127,7 +127,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 )}
                 <span
                   className={`break-words ${
-                    item.completed ? 'line-through text-slate-400 dark:text-slate-400' : ''
+                    item.completed ? 'line-through text-slate-500 dark:text-slate-300/80' : ''
                   }`}
                 >
                   {item.text}
@@ -155,7 +155,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           placeholder="New task..."
           value={newText}
           onChange={(e) => setNewText(e.target.value)}
-          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-400 dark:placeholder:text-slate-300/70 focus:ring-1 focus:ring-indigo-500"
+          className="flex-1 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-md outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75 focus:ring-1 focus:ring-indigo-500"
         />
         <button
           type="submit"

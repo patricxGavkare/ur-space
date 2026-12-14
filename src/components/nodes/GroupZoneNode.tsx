@@ -145,7 +145,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 color: zoneColor,
                 borderColor: hexToRgba(zoneColor, 0.35),
               }}
-              className="px-1.5 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wide shrink-0"
+              className="px-1.5 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wide shrink-0"
             >
               Sub-zone
             </span>
@@ -159,7 +159,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               fontSize: `${fontSize}px`,
               lineHeight: 1.2,
             }}
-            className={`nodrag tracking-[-0.02em] bg-transparent outline-none w-full min-w-0 text-slate-900 dark:text-slate-100 placeholder:opacity-50 ${
+            className={`nodrag tracking-[-0.02em] bg-transparent outline-none w-full min-w-0 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-300/75 ${
               fontSize >= 18 ? 'font-bold' : 'font-semibold'
             }`}
           />
@@ -176,7 +176,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               }}
               title="Tidy images into a grid"
               aria-label="Tidy images into a grid"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
             >
               <LayoutGrid className="w-3 h-3" style={{ color: zoneColor }} />
               <span>Tidy images</span>
@@ -201,19 +201,19 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   type="button"
                   onClick={() => handleAdjustFontSize(-4)}
                   disabled={fontSize <= MIN_LABEL_SIZE}
-                  className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+                  className="px-1.5 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
                   title="Decrease zone name size"
                 >
                   A-
                 </button>
-                <span className="px-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 border-x border-slate-200/80 dark:border-slate-700/80">
+                <span className="px-1 text-xs font-medium text-slate-600 dark:text-slate-300 border-x border-slate-200/80 dark:border-slate-700/80">
                   {fontSize}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleAdjustFontSize(4)}
                   disabled={fontSize >= MAX_LABEL_SIZE}
-                  className="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+                  className="px-1.5 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
                   title="Increase zone name size"
                 >
                   A+
@@ -228,7 +228,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   backgroundColor: hexToRgba(zoneColor, 0.14),
                   borderColor: hexToRgba(zoneColor, 0.35),
                 }}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold text-slate-800 dark:text-slate-100 hover:brightness-110 transition shrink-0"
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-semibold text-slate-800 dark:text-slate-100 hover:brightness-110 transition shrink-0"
                 title="Create a sub-zone inside this zone"
               >
                 <Plus className="w-3 h-3" style={{ color: zoneColor }} />
@@ -240,7 +240,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <button
                   type="button"
                   onClick={() => setIsColorOpen((v) => !v)}
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
                   title="Change zone color"
                 >
                   <span
@@ -252,7 +252,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
                 {isColorOpen && (
                   <div className="nodrag absolute right-0 top-full mt-1.5 z-50 w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-2.5 space-y-2 whitespace-normal">
-                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                       <span>Zone Color</span>
                       <span>{zoneColor}</span>
                     </div>
@@ -275,7 +275,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         );
                       })}
                     </div>
-                    <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 cursor-pointer text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                    <label className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200">
                       <span>Custom color</span>
                       <input
                         type="color"
@@ -331,8 +331,8 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {!hasChildren && (
         <div
-          style={{ color: hexToRgba(zoneColor, 0.58) }}
-          className="text-right text-[11px] select-none pointer-events-none"
+          style={{ color: hexToRgba(zoneColor, 0.78) }}
+          className="text-right text-xs select-none pointer-events-none"
         >
           ⤡ Expand / Shrink
         </div>

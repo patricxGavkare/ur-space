@@ -98,7 +98,7 @@ function getCharCounterClass(count: number, maxChars: number): string {
   if (count >= amberThreshold) {
     return 'text-amber-500';
   }
-  return 'text-slate-400 dark:text-slate-400';
+  return 'text-slate-600 dark:text-slate-300';
 }
 
 // Editable short writing hints per journal question (by id / order)
@@ -710,7 +710,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </h3>
               {isLocked ? (
                 <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold"
                   title="Submitted and locked — read-only"
                 >
                   <Lock className="w-3 h-3" />
@@ -719,7 +719,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               ) : (
                 hasUnsavedChanges && (
                   <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold"
                     title="Unsaved changes on this date"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -728,16 +728,16 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 )
               )}
               {saveState === 'error' ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-xs font-semibold">
                   Save Error
                 </span>
               ) : !hasUnsavedChanges && saveState === 'saving' ? (
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   Saving...
                 </span>
               ) : null}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-300">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               {journalStore
                 ? `${totalLoggedEntries} saved ${totalLoggedEntries === 1 ? 'entry' : 'entries'}`
                 : 'Personal offline journal'}
@@ -982,7 +982,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     Today&apos;s Journal
                   </h4>
                   <div className="nodrag flex items-center gap-2 shrink-0">
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                       {
                         configuredQuestions.filter(
                           (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
@@ -993,7 +993,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <button
                       type="button"
                       onClick={handleOpenFocusMode}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-[11px] font-semibold text-slate-600 dark:text-slate-200 transition"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
                       title="Open large full-screen Focus Mode"
                     >
                       <Maximize2 className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
@@ -1049,7 +1049,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         }`}
                       >
                         <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
                             isAnswered
                               ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
                               : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -1062,21 +1062,21 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             {q.title}
                           </div>
                           <div
-                            className={`text-[11px] truncate ${
+                            className={`text-xs truncate ${
                               isAnswered
-                                ? 'text-slate-600 dark:text-[#f1f4ff]/80'
-                                : 'text-slate-500 dark:text-[#f1f4ff] opacity-55 italic'
+                                ? 'text-slate-600 dark:text-slate-200'
+                                : 'text-slate-500 dark:text-slate-300/85 italic'
                             }`}
                           >
                             {isAnswered ? trimmed : 'Not answered yet'}
                           </div>
                         </div>
                         <span
-                          className={`text-[11px] font-semibold font-mono shrink-0 ${counterColorClass}`}
+                          className={`text-xs font-semibold font-mono shrink-0 ${counterColorClass}`}
                         >
                           {count}/{q.maxChars}
                         </span>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
                       </button>
                     );
                   }
@@ -1093,7 +1093,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2 min-w-0">
                           <span
-                            className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                            className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
                               isAnswered
                                 ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
                                 : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
@@ -1108,7 +1108,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             >
                               {q.title}
                             </label>
-                            <p className="text-[11px] text-slate-500 dark:text-[#f1f4ff]/65 mt-0.5 truncate">
+                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
                               {getJournalQuestionHint(q.id, idx, q.maxChars)}
                             </p>
                           </div>
@@ -1120,7 +1120,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             </span>
                           )}
                           <span
-                            className={`text-[11px] font-semibold font-mono ${counterColorClass}`}
+                            className={`text-xs font-semibold font-mono ${counterColorClass}`}
                           >
                             {count}/{q.maxChars}
                           </span>
@@ -1157,7 +1157,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                               onClick={() =>
                                 handleAppendQuickChip(q.id, chip, q.maxChars, textareaRefs.current)
                               }
-                              className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition"
+                              className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-xs font-medium text-slate-600 dark:text-slate-200 transition"
                             >
                               {chip}
                             </button>
@@ -1165,7 +1165,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           <button
                             type="button"
                             onClick={() => handleFocusOwnChip(q.id, textareaRefs.current)}
-                            className="px-2 py-0.5 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 transition"
+                            className="px-2 py-0.5 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-xs font-semibold text-indigo-600 dark:text-indigo-300 transition"
                           >
                             + Own
                           </button>
@@ -1187,7 +1187,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <Flame className="w-4 h-4 text-orange-500" />
                       Habit Tracker (Today)
                     </h4>
-                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                       {habitsDone}/{habitsForDate.length} done
                     </span>
                   </div>
@@ -1261,7 +1261,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </div>
 
                   {isLocked ? (
-                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0 flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                       <Lock className="w-3 h-3 shrink-0" />
                       <span>Day submitted — habits are read-only</span>
                     </div>
@@ -1297,7 +1297,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <Target className="w-4 h-4 text-indigo-500" />
                       Today at a Glance
                     </h4>
-                    <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                    <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
                       {pillarsDone}/{totalPillars} pillars
                     </span>
                   </div>
@@ -1330,7 +1330,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
                           {pillarsDone}/{totalPillars}
                         </span>
-                        <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300 mt-0.5">
+                        <span className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-0.5">
                           pillars
                         </span>
                       </div>
@@ -1340,7 +1340,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                         Daily Life Pillars
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-300 mt-0.5 leading-snug">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
                         {pillarsDone === totalPillars
                           ? 'All pillars covered for this day!'
                           : `Check off the pillars you invested time in on ${selectedDate}.`}
@@ -1380,7 +1380,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
                           {isAuto && (
                             <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold shrink-0"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0"
                               title="Auto-detected from your journal answers"
                             >
                               <Sparkles className="w-2.5 h-2.5" />
@@ -1415,7 +1415,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-[11px] font-semibold min-w-[92px] text-center text-slate-700 dark:text-slate-200">
+                        <span className="text-xs font-semibold min-w-[92px] text-center text-slate-700 dark:text-slate-200">
                           {formatMonthYearLabel(viewMonth.year, viewMonth.month)}
                         </span>
                         <button
@@ -1435,7 +1435,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       {WEEKDAY_HEADERS.map((label, idx) => (
                         <div
                           key={`${label}-${idx}`}
-                          className="text-center text-[10px] font-semibold text-slate-500 dark:text-slate-300"
+                          className="text-center text-xs font-semibold text-slate-600 dark:text-slate-300"
                         >
                           {label}
                         </div>
@@ -1446,7 +1446,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <div className="grid grid-cols-7 gap-1">
                       {monthCells.map((cell, idx) => {
                         if (!cell.dateKey || cell.dayOfMonth === null) {
-                          return <div key={`empty-${idx}`} className="h-5 rounded" />;
+                          return <div key={`empty-${idx}`} className="h-[22px] rounded" />;
                         }
                         const isSelectedCell = cell.dateKey === selectedDate;
                         const cellDateKey = cell.dateKey;
@@ -1460,7 +1460,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                 ? `${cell.pillarsDone}/${cell.totalPillars} pillars (${cell.level})`
                                 : 'No Log'
                             }`}
-                            className={`nodrag h-5 rounded border text-[10px] font-semibold flex items-center justify-center transition ${
+                            className={`nodrag h-[22px] rounded border text-xs font-semibold flex items-center justify-center transition ${
                               HEATMAP_CELL_CLASSES[cell.level]
                             } ${
                               isSelectedCell
@@ -1477,7 +1477,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </div>
 
                     {/* Legend */}
-                    <div className="flex items-center justify-end gap-2.5 mt-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/80 text-[10px] text-slate-500 dark:text-slate-300">
+                    <div className="flex items-center justify-end gap-2.5 mt-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300">
                       {(
                         [
                           ['none', 'No Log'],
@@ -1503,13 +1503,13 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         <History className="w-3.5 h-3.5 text-indigo-500" />
                         Recent Entries
                       </h4>
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                         Latest {Math.min(5, recentEntries.length)}
                       </span>
                     </div>
 
                     {recentEntries.length === 0 ? (
-                      <div className="flex-1 flex items-center justify-center text-[11px] text-slate-500 dark:text-slate-300">
+                      <div className="flex-1 flex items-center justify-center text-xs text-slate-600 dark:text-slate-300">
                         Save an entry to see recent logs here.
                       </div>
                     ) : (
@@ -1527,16 +1527,16 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                   : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-slate-700'
                               }`}
                             >
-                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0 w-[44px]">
+                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 w-[48px]">
                                 {formatShortDate(item.dateKey)}
                               </span>
-                              <span className="text-[11px] text-slate-500 dark:text-slate-300 truncate flex-1 min-w-0">
+                              <span className="text-xs text-slate-600 dark:text-slate-300 truncate flex-1 min-w-0">
                                 {item.summary}
                               </span>
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 shrink-0">
+                              <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 shrink-0">
                                 {item.pillarsDone}/{item.totalPillars}
                               </span>
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
                             </button>
                           );
                         })}
@@ -1552,7 +1552,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <BarChart3 className="w-3.5 h-3.5 text-indigo-500" />
                       Streaks &amp; Stats
                     </h4>
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                       Best: {longestStreak}d
                     </span>
                   </div>
@@ -1560,7 +1560,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   {/* Three KPI tiles: Day Streak, Entries (total), Consistency % */}
                   <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
                     <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
                         Day Streak
                       </p>
                       <p className="text-base font-bold text-orange-500 leading-tight mt-0.5">
@@ -1568,7 +1568,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </p>
                     </div>
                     <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
                         Entries
                       </p>
                       <p className="text-base font-bold text-indigo-600 dark:text-indigo-400 leading-tight mt-0.5">
@@ -1576,7 +1576,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </p>
                     </div>
                     <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-300 truncate">
+                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
                         Consistency
                       </p>
                       <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
@@ -1588,11 +1588,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   {/* Trend (Last 7 Days) SVG line/area chart */}
                   <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5">
                     <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
-                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
                         <TrendingUp className="w-3.5 h-3.5 text-indigo-500" />
                         Trend (Last 7 Days)
                       </span>
-                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                         Pillars / {totalPillars}
                       </span>
                     </div>
@@ -1630,7 +1630,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                 x={padL - 5}
                                 y={gy + 3}
                                 textAnchor="end"
-                                className="fill-slate-400 dark:fill-slate-400 text-[9px] font-mono"
+                                className="fill-slate-600 dark:fill-slate-300 text-xs font-mono"
                               >
                                 {labelVal}
                               </text>
@@ -1676,10 +1676,10 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                                 x={pt.x}
                                 y={chartH - 5}
                                 textAnchor="middle"
-                                className={`text-[9px] font-semibold ${
+                                className={`text-xs font-semibold ${
                                   active
-                                    ? 'fill-indigo-600 dark:fill-indigo-400'
-                                    : 'fill-slate-500 dark:fill-slate-300'
+                                    ? 'fill-indigo-600 dark:fill-indigo-300'
+                                    : 'fill-slate-600 dark:fill-slate-300'
                                 }`}
                               >
                                 {pt.dayLabel}
@@ -1997,7 +1997,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         </span>
                       )}
                       <span
-                        className={`text-[11px] font-semibold font-mono ${focusCounterColor}`}
+                        className={`text-xs font-semibold font-mono ${focusCounterColor}`}
                       >
                         {focusCount}/{focusQ.maxChars}
                       </span>
@@ -2069,7 +2069,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     Previous
                   </button>
 
-                  <span className="text-[11px] text-slate-400 dark:text-slate-400 hidden sm:inline">
+                  <span className="text-xs text-slate-600 dark:text-slate-300 hidden sm:inline">
                     Question {activeIndex + 1} of {configuredQuestions.length} · Tab next · Shift+Tab back · Ctrl+Enter save · Esc close
                   </span>
 

@@ -86,14 +86,14 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             value={title}
             placeholder="Sketch title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-            className="nodrag font-hand font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:opacity-50"
+            className="nodrag font-hand font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
           />
         </div>
         <div className="flex items-center gap-1 nodrag shrink-0">
           <button
             type="button"
             onClick={() => nodeData.onEditSketch?.(id)}
-            className="px-2 py-1 hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-md transition text-[11px] font-semibold flex items-center gap-1"
+            className="px-2 py-1 hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 rounded-md transition text-xs font-semibold flex items-center gap-1"
             title="Edit sketch"
           >
             <Edit3 className="w-3 h-3" />

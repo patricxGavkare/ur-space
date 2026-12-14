@@ -256,7 +256,7 @@ const Time12HourInput: React.FC<Time12HourInputProps> = ({
 
   return (
     <div
-      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold ${
+      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold ${
         disabled ? 'opacity-45' : ''
       }`}
     >
@@ -278,7 +278,7 @@ const Time12HourInput: React.FC<Time12HourInputProps> = ({
           </option>
         ))}
       </select>
-      <span className="text-slate-400">:</span>
+      <span className="text-slate-500 dark:text-slate-300">:</span>
       <select
         aria-label={`${ariaLabel} minute`}
         disabled={disabled}
@@ -310,7 +310,7 @@ const Time12HourInput: React.FC<Time12HourInputProps> = ({
             )
           )
         }
-        className="ml-0.5 px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-violet-600 dark:text-violet-300 hover:border-violet-400 disabled:cursor-not-allowed"
+        className="ml-0.5 px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-violet-600 dark:text-violet-300 hover:border-violet-400 disabled:cursor-not-allowed"
       >
         {isBlank ? 'PM' : parts.period}
       </button>
@@ -685,7 +685,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     ? "Copy yesterday's sleep & wake times"
                     : 'No logged sleep for yesterday'
                 }
-                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed truncate"
+                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed truncate"
               >
                 Same as yesterday
               </button>
@@ -699,7 +699,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   }))
                 }
                 title="Fill usual sleep & wake times from config"
-                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 transition truncate"
+                className="flex-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition truncate"
               >
                 My usual times
               </button>
@@ -782,7 +782,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   updateCurrentDraft((prev) => ({ ...prev, napStart: next24h }))
                 }
               />
-              <span className="text-[11px] font-semibold text-slate-400">→</span>
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-300">→</span>
               <Time12HourInput
                 ariaLabel="Nap end"
                 value={activeDraft.napEnd}
@@ -797,7 +797,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           {/* Sleep Summary (Total / Goal / Deficit) */}
           <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-1.5 shrink-0">
             <div className="flex items-center justify-between mb-1 gap-1">
-              <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
                 <BedDouble className="w-3.5 h-3.5 text-violet-500 shrink-0" />
                 {hasExplicitTimes ? (
                   <>
@@ -809,7 +809,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 )}
               </span>
               {activeDraft.napEnabled && (
-                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
                   +{formatDurationMinutes(metrics.napMinutes)} nap
                 </span>
               )}
@@ -820,7 +820,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
                   {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
                 </p>
-                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   Total
                 </p>
               </div>
@@ -831,7 +831,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <button
                       type="button"
                       onClick={() => handleAdjustGoal(-15)}
-                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
                       title="Decrease sleep goal by 15m (from today forward)"
                     >
                       <Minus className="w-2.5 h-2.5" />
@@ -844,14 +844,14 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <button
                       type="button"
                       onClick={() => handleAdjustGoal(15)}
-                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                      className="nodrag p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
                       title="Increase sleep goal by 15m (from today forward)"
                     >
                       <Plus className="w-2.5 h-2.5" />
                     </button>
                   )}
                 </div>
-                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   Goal
                 </p>
               </div>
@@ -860,15 +860,15 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <p
                   className={`text-xs font-bold leading-tight ${
                     !hasExplicitTimes
-                      ? 'text-slate-400 dark:text-slate-500'
+                      ? 'text-slate-500 dark:text-slate-300'
                       : metrics.deficitMinutes < 0
-                        ? 'text-rose-500'
+                        ? 'text-rose-500 dark:text-rose-400'
                         : 'text-emerald-600 dark:text-emerald-400'
                   }`}
                 >
                   {hasExplicitTimes ? formatSignedDurationMinutes(metrics.deficitMinutes) : '--'}
                 </p>
-                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   {!hasExplicitTimes || metrics.deficitMinutes >= 0 ? 'Surplus' : 'Deficit'}
                 </p>
               </div>
@@ -895,10 +895,10 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         },
                       }))
                     }
-                    className={`px-2 py-1 rounded-lg border text-[10px] font-semibold transition truncate text-left disabled:opacity-65 ${
+                    className={`px-2 py-1 rounded-lg border text-xs font-semibold transition truncate text-left disabled:opacity-65 ${
                       active
                         ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200'
-                        : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                        : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 hover:border-violet-400'
                     }`}
                   >
                     {active ? '• ' : ''}
@@ -919,7 +919,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   customTrigger: e.target.value,
                 }))
               }
-              className="w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:border-violet-500 disabled:opacity-65"
+              className="w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-300/75 outline-none focus:border-violet-500 disabled:opacity-65"
             />
           </div>
 
@@ -933,7 +933,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               <button
                 type="button"
                 onClick={() => setIsUnlockConfirmOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
               >
                 <Unlock className="w-3 h-3" />
                 Unlock this day
@@ -971,7 +971,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 Energy (0-10) &amp; Quality
               </h4>
               <div className="nodrag flex items-center gap-1">
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">Rested:</span>
+                <span className="text-xs text-slate-600 dark:text-slate-300">Rested:</span>
                 {[1, 2, 3, 4, 5].map((rating) => {
                   const isSelected = activeDraft.restedRating === rating;
                   return (
@@ -986,10 +986,10 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                           restedRating: prev.restedRating === rating ? undefined : rating,
                         }))
                       }
-                      className={`w-4 h-4 rounded text-[10px] font-bold transition disabled:opacity-60 ${
+                      className={`w-5 h-5 rounded text-xs font-bold transition disabled:opacity-60 ${
                         isSelected
                           ? 'bg-violet-600 text-white'
-                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 hover:border-violet-400'
                       }`}
                     >
                       {rating}
@@ -1005,9 +1005,9 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 const barColor = getBarColorClass(value, key);
                 return (
                   <div key={key} className="nodrag flex items-center gap-2">
-                    <div className="flex items-center gap-1.5 w-[82px] shrink-0">
+                    <div className="flex items-center gap-1.5 w-[88px] shrink-0">
                       <Icon className={`w-3.5 h-3.5 ${iconColor} shrink-0`} />
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                         {label}
                       </span>
                     </div>
@@ -1041,7 +1041,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       />
                     </div>
 
-                    <span className="w-10 text-center text-[11px] font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
+                    <span className="w-11 text-center text-xs font-semibold px-1 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shrink-0">
                       {value}/10
                     </span>
                   </div>
@@ -1050,8 +1050,8 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </div>
 
             <div className="nodrag grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0">
-              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                <span className="text-slate-500 dark:text-slate-400 truncate" title="Minutes to fall asleep">
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs">
+                <span className="text-slate-600 dark:text-slate-300 truncate" title="Minutes to fall asleep">
                   Fall asleep
                 </span>
                 <input
@@ -1069,11 +1069,11 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         val === '' ? undefined : Math.max(0, Math.min(300, Math.round(Number(val)))),
                     }));
                   }}
-                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
                 />
               </label>
-              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                <span className="text-slate-500 dark:text-slate-400 truncate" title="Number of night wake-ups">
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs">
+                <span className="text-slate-600 dark:text-slate-300 truncate" title="Number of night wake-ups">
                   Wake-ups
                 </span>
                 <input
@@ -1091,11 +1091,11 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         val === '' ? undefined : Math.max(0, Math.min(30, Math.round(Number(val)))),
                     }));
                   }}
-                  className="w-8 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                  className="w-8 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
                 />
               </label>
-              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10px]">
-                <span className="text-slate-500 dark:text-slate-400 truncate" title="Total minutes awake at night">
+              <label className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs">
+                <span className="text-slate-600 dark:text-slate-300 truncate" title="Total minutes awake at night">
                   Awake
                 </span>
                 <input
@@ -1113,7 +1113,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         val === '' ? undefined : Math.max(0, Math.min(480, Math.round(Number(val)))),
                     }));
                   }}
-                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none"
+                  className="w-9 text-right bg-transparent font-semibold text-slate-800 dark:text-slate-100 outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
                 />
               </label>
             </div>
@@ -1134,7 +1134,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 <button
                   type="button"
                   onClick={() => setIsScoreInfoOpen((v) => !v)}
-                  className="nodrag inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-400 hover:underline"
+                  className="nodrag inline-flex items-center gap-0.5 text-xs font-medium text-violet-600 dark:text-violet-300 hover:underline"
                   title="See Score v2 formula and point distribution"
                 >
                   <HelpCircle className="w-3 h-3" />
@@ -1142,7 +1142,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </button>
               </div>
               <span
-                className="text-[10px] font-medium text-slate-500 dark:text-slate-300"
+                className="text-xs font-medium text-slate-600 dark:text-slate-300"
                 title="Rolling 7-day sleep debt (weekend catch-up only partly helps)"
               >
                 Streak: {currentStreak}d · 7d debt: {formatDurationMinutes(sevenDayDebt.debtMinutes)}
@@ -1177,14 +1177,14 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <span className="text-sm font-bold text-slate-900 dark:text-white">
                     {hasExplicitTimes ? metrics.score : '--'}
                   </span>
-                  <span className="text-[9px] font-medium text-slate-500 dark:text-slate-300">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                     /100
                   </span>
                 </div>
               </div>
 
               <div className="flex-1 min-w-0 space-y-1">
-                <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs">
                   <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                     <BedDouble className="w-3 h-3 text-violet-500" />
                     Sleep
@@ -1193,7 +1193,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     {hasExplicitTimes ? formatDurationMinutes(metrics.totalMinutes) : '--'}
                   </span>
                 </div>
-                <div className="nodrag flex items-center justify-between gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[10.5px]">
+                <div className="nodrag flex items-center justify-between gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs">
                   <span className="text-slate-600 dark:text-slate-300 truncate">
                     Target wake
                   </span>
@@ -1203,14 +1203,14 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       value={sleepStore.config.targetWakeTime ?? ''}
                       onChange={(e) => handleSetTargetWakeTime(e.target.value || undefined)}
                       title="Optional target wake time (unset by default)"
-                      className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0 text-[10px] font-semibold outline-none w-[74px]"
+                      className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0 text-xs font-semibold outline-none w-[86px]"
                     />
                     {sleepStore.config.targetWakeTime && (
                       <button
                         type="button"
                         onClick={() => handleSetTargetWakeTime(undefined)}
                         title="Clear target wake time"
-                        className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                        className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 hover:text-slate-700 dark:hover:text-white"
                       >
                         <X className="w-2.5 h-2.5" />
                       </button>
@@ -1221,7 +1221,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </div>
 
             {/* Score v2 active breakdown */}
-            <div className="flex flex-wrap gap-1 text-[9.5px] font-medium text-slate-600 dark:text-slate-300">
+            <div className="flex flex-wrap gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
               <span className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800" title="Duration asleep (7-9h full marks)">
                 Dur {metrics.scoreBreakdown.durationPts}/{metrics.scoreBreakdown.durationMax}
               </span>
@@ -1254,7 +1254,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
-      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[680px] min-w-[680px] max-w-[680px] h-[560px] min-h-[560px] max-h-[560px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[720px] min-w-[680px] max-w-[740px] h-[630px] min-h-[560px] max-h-[650px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-violet-500 ring-2 ring-violet-500/80 shadow-2xl'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-violet-400'
@@ -1279,7 +1279,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </h3>
           {isLocked ? (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold shrink-0"
               title="Submitted and locked — read-only"
             >
               <Lock className="w-2.5 h-2.5" />
@@ -1287,14 +1287,14 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </span>
           ) : (
             hasUnsavedChanges && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                 Unsaved
               </span>
             )
           )}
           {saveState === 'error' && (
-            <span className="px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-[10px] font-semibold shrink-0">
+            <span className="px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-xs font-semibold shrink-0">
               Error
             </span>
           )}
@@ -1312,7 +1312,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <span
-              className="text-[11px] font-semibold px-1.5 min-w-[125px] text-center"
+              className="text-xs font-semibold px-1.5 min-w-[128px] text-center"
               title="Entry date is the wake-up date"
             >
               {formatReadableDate(selectedDate)}
@@ -1329,7 +1329,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               type="button"
               onClick={() => setSelectedDate(todayKey)}
               disabled={isToday}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition ${
+              className={`px-1.5 py-0.5 rounded text-xs font-semibold transition ${
                 isToday
                   ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 cursor-default'
                   : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
@@ -1338,7 +1338,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               Today
             </button>
           </div>
-          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-none">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-none">
             {formatSleepNightSpan(selectedDate)} (wake-up date)
           </span>
         </div>
@@ -1361,7 +1361,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             type="button"
             onClick={handleOpenFocusMode}
             disabled={!sleepStore}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:border-violet-400/60 text-violet-600 dark:text-violet-300 text-[11px] font-semibold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:border-violet-400/60 text-violet-600 dark:text-violet-300 text-xs font-semibold transition disabled:opacity-50"
             title="Open Sleep Focus Mode"
             aria-label="Open Sleep Focus Mode"
           >
@@ -1389,9 +1389,9 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 min-h-0 p-2.5 overflow-hidden flex flex-col gap-2">
+      <div className="nowheel flex-1 min-h-0 p-2.5 overflow-y-auto flex flex-col gap-2">
         {saveState === 'conflict' && sleepStore && (
-          <div className="nodrag shrink-0 rounded-xl border border-red-400/80 bg-red-50/90 dark:bg-red-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-red-900 dark:text-red-100">
+          <div className="nodrag shrink-0 rounded-xl border border-red-400/80 bg-red-50/90 dark:bg-red-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-red-900 dark:text-red-100">
             <span className="font-semibold truncate">
               Data changed on disk by another process - reload
             </span>
@@ -1403,7 +1403,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   setSaveState('idle');
                   setReloadTick((t) => t + 1);
                 }}
-                className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-[10.5px] font-semibold transition"
+                className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-700 text-xs font-semibold transition"
               >
                 Reload
               </button>
@@ -1423,7 +1423,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     }
                   })();
                 }}
-                className="px-2 py-0.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10.5px] font-semibold transition"
+                className="px-2 py-0.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition"
               >
                 Overwrite
               </button>
@@ -1431,7 +1431,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
         )}
         {recoveredInfo && sleepStore && (
-          <div className="nodrag shrink-0 rounded-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-100">
+          <div className="nodrag shrink-0 rounded-xl border border-amber-400/70 bg-amber-50/90 dark:bg-amber-950/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-100">
             <span className="truncate">
               <strong>Recovered from backup, not saved yet:</strong> {recoveredInfo.file}
               {recoveredInfo.date ? ` (${new Date(recoveredInfo.date).toLocaleString()})` : ''}
@@ -1450,7 +1450,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   }
                 })();
               }}
-              className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-semibold shrink-0 transition"
+              className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 transition"
             >
               Continue with recovered data
             </button>
@@ -1465,7 +1465,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <h4 className="font-semibold text-xs text-red-700 dark:text-red-300">
                     Unable to Load Sleep Data
                   </h4>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                     Refused to overwrite your sleep file because it could not be parsed cleanly.
                   </p>
                 </div>
@@ -1501,7 +1501,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <Sparkles className="w-3.5 h-3.5 text-violet-500" />
                   Sleep Guidance
                 </h4>
-                <div className="flex items-center gap-2 text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
                   <span>
                     {sleepStore.config.targetWakeTime
                       ? `Target ${formatTime12Hour(sleepStore.config.targetWakeTime)} · `
@@ -1545,26 +1545,26 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                             <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                           )}
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide shrink-0 ${style.badge}`}
+                            className={`px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide shrink-0 ${style.badge}`}
                           >
                             {item.tag}
                           </span>
-                          <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {item.title}
                           </span>
                         </div>
                         {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
                         )}
                       </button>
                       {isExpanded && (
                         <div className="px-2.5 pb-1.5 space-y-0.5 border-t border-slate-200/50 dark:border-slate-800/50 pt-1">
-                          <p className="text-[10.5px] text-slate-600 dark:text-slate-300 leading-snug">
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
                             {item.reason}
                           </p>
-                          <p className={`text-[10.5px] font-semibold leading-snug ${style.action}`}>
+                          <p className={`text-xs font-semibold leading-snug ${style.action}`}>
                             Next step: {item.action}
                           </p>
                         </div>
@@ -1573,7 +1573,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   );
                 })}
               </div>
-              <p className="text-[9.5px] text-slate-500 dark:text-slate-400 pt-1 shrink-0 leading-tight">
+              <p className="text-xs text-slate-600 dark:text-slate-300 pt-1 shrink-0 leading-tight">
                 General guidance, not medical advice. Ongoing trouble sleeping or heavy daytime sleepiness: see a doctor.
               </p>
             </div>
@@ -1637,20 +1637,20 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         Focus Mode · Sleep · {formatReadableDate(selectedDate)}
                       </h3>
                       {isLocked ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
                           <Lock className="w-3 h-3" />
                           Locked
                         </span>
                       ) : (
                         hasUnsavedChanges && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                             Unsaved
                           </span>
                         )
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
                       {formatSleepNightSpan(selectedDate)} (wake-up date)
                     </p>
                   </div>
@@ -1670,7 +1670,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     type="button"
                     onClick={() => setSelectedDate(todayKey)}
                     disabled={isToday}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition ${
+                    className={`px-2 py-0.5 rounded text-xs font-semibold transition ${
                       isToday
                         ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 cursor-default'
                         : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
@@ -1718,7 +1718,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
 
               {/* Focus Footer */}
-              <div className="px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-300 shrink-0">
+              <div className="px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 shrink-0">
                 <span>All changes sync live with your Sleep card · Esc to close</span>
                 <button
                   type="button"
@@ -1873,12 +1873,12 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Scores are always recomputed dynamically from your logged values. Optional weights
                 that you leave blank are redistributed proportionally across active categories instead
                 of scoring zero.
               </p>
-              <div className="space-y-1.5 text-[11px]">
+              <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70">
                   <span>
                     <strong>Duration (base 35)</strong> — 7–9h asleep gets full marks; tapers below 7h

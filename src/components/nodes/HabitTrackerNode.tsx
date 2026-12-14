@@ -337,14 +337,14 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
             value={title}
             placeholder="Habit tracker title..."
             onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
-            className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full min-w-0 placeholder:opacity-50"
+            className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full min-w-0 placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
           />
         </div>
 
         <div className="nodrag flex items-center gap-1.5 shrink-0">
           {/* Today Progress Ring Pill */}
           <div
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-xs font-semibold ${
               todaySummary.pct === 100 && todaySummary.dueCount > 0
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
                 : 'bg-slate-100/80 dark:bg-slate-800/90 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -380,10 +380,10 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
           <button
             type="button"
             onClick={() => setShowDueOnly((v) => !v)}
-            className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold transition ${
+            className={`px-2 py-0.5 rounded-lg border text-xs font-semibold transition ${
               showDueOnly
                 ? 'bg-emerald-600 border-emerald-600 text-white'
-                : 'bg-slate-100/80 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                : 'bg-slate-100/80 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700'
             }`}
             title="Toggle between all habits and habits due today"
           >
@@ -446,16 +446,16 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
 
           <div className="flex-1 min-w-0 text-right space-y-0.5">
             {hoveredCell ? (
-              <p className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-300 truncate">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                 {hoveredCell.dateKey}: {hoveredCell.doneCount}/{hoveredCell.dueCount} done
                 {hoveredCell.frozenCount > 0 ? ` · ${hoveredCell.frozenCount} ❄` : ''}
               </p>
             ) : (
-              <p className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 truncate">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
                 10w Momentum · {overviewStats.avgStrength}% 30d strength
               </p>
             )}
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
               Best streak: {overviewStats.bestStreak}d · Right-click day = Freeze ❄
             </p>
           </div>
@@ -463,7 +463,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
       )}
 
       {/* Column Headers */}
-      <div className="flex items-center justify-end gap-1 mb-1.5 pr-1 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+      <div className="flex items-center justify-end gap-1 mb-1.5 pr-1 text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">
         <div className="flex-1 min-w-[140px] text-left pl-1">Habit</div>
         <div className="w-14 text-center">Str / 🔥</div>
         {days.map((d) => (
@@ -502,7 +502,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
               return (
                 <div
                   key={habit.id}
-                  className="rounded-xl border border-emerald-500/50 bg-slate-50 dark:bg-slate-950/70 p-2 space-y-1.5 text-[11px]"
+                  className="rounded-xl border border-emerald-500/50 bg-slate-50 dark:bg-slate-950/70 p-2 space-y-1.5 text-xs"
                 >
                   <div className="flex items-center gap-1.5">
                     <input
@@ -533,7 +533,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                     <select
                       value={editFrequency}
                       onChange={(e) => setEditFrequency(e.target.value as HabitFrequency)}
-                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10.5px] outline-none"
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs outline-none"
                     >
                       <option value="daily">Daily</option>
                       <option value="weekdays">Mon–Fri</option>
@@ -546,11 +546,11 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                         max={7}
                         value={editWeeklyTarget}
                         onChange={(e) => setEditWeeklyTarget(Math.max(1, Math.min(7, Number(e.target.value) || 1)))}
-                        className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10.5px]"
+                        className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs"
                         title="Target days per week"
                       />
                     )}
-                    <label className="flex items-center gap-1 text-[10.5px] text-slate-500 dark:text-slate-300">
+                    <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
                       Target/day:
                       <input
                         type="number"
@@ -558,7 +558,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                         max={99}
                         value={editTargetCount}
                         onChange={(e) => setEditTargetCount(Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
-                        className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10.5px]"
+                        className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs"
                       />
                     </label>
                     {editTargetCount > 1 && (
@@ -568,7 +568,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                         maxLength={12}
                         onChange={(e) => setEditUnit(e.target.value)}
                         placeholder="unit (e.g. hrs)"
-                        className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[10.5px]"
+                        className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs"
                       />
                     )}
                   </div>
@@ -609,7 +609,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                   <div className="text-xs font-medium truncate leading-tight">
                     {habit.name}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[9.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 leading-tight mt-0.5">
                     {freq === 'weekdays' && <span>Mon–Fri</span>}
                     {freq === 'weekly_target' && (
                       <span>
@@ -645,13 +645,13 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                 </div>
 
                 {/* 30d Strength % + Full Streak */}
-                <div className="relative w-14 flex items-center justify-center gap-1 shrink-0 text-[10.5px]">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                <div className="relative w-14 flex items-center justify-center gap-1 shrink-0 text-xs">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
                     {stats.strengthPct}%
                   </span>
                   <span
                     className={`font-bold ${
-                      stats.currentStreak > 0 ? 'text-orange-500' : 'text-slate-400 dark:text-slate-500'
+                      stats.currentStreak > 0 ? 'text-orange-500' : 'text-slate-500 dark:text-slate-300'
                     }`}
                   >
                     {stats.currentStreak}
@@ -677,7 +677,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                           toggleFreezeDay(habit.id, d.key);
                         }}
                         style={isDone ? { backgroundColor: color } : undefined}
-                        className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold transition-all ${
+                        className={`w-5 h-5 rounded-md flex items-center justify-center text-xs font-bold transition-all ${
                           isDone
                             ? 'text-white shadow-sm'
                             : isFrozen
@@ -685,7 +685,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
                               : isPartial
                                 ? 'bg-amber-500/20 text-amber-400 border border-amber-400/60'
                                 : isRest
-                                  ? 'bg-slate-100/50 dark:bg-slate-900/50 text-slate-400 dark:text-slate-600'
+                                  ? 'bg-slate-100/50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-300/75'
                                   : d.isToday
                                     ? 'border border-emerald-400/90 bg-emerald-50 dark:bg-emerald-950/40'
                                     : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -748,12 +748,12 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
           placeholder="New habit name..."
           value={newHabitName}
           onChange={(e) => setNewHabitName(e.target.value)}
-          className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-lg outline-none placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:ring-1 focus:ring-emerald-500"
+          className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800 text-xs px-2.5 py-1.5 rounded-lg outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75 focus:ring-1 focus:ring-emerald-500"
         />
         <select
           value={newHabitMode}
           onChange={(e) => setNewHabitMode(e.target.value as AddPresetMode)}
-          className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium px-2 py-1.5 rounded-lg outline-none text-slate-700 dark:text-slate-200 shrink-0"
+          className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium px-2 py-1.5 rounded-lg outline-none text-slate-700 dark:text-slate-200 shrink-0"
           title="Schedule or daily target for new habit"
         >
           {ADD_PRESET_OPTIONS.map((opt) => (

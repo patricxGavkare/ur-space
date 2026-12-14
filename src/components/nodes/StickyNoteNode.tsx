@@ -118,7 +118,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           value={title}
           onChange={(e) => nodeData.onUpdate?.(id, { title: e.target.value }, true)}
           placeholder="Note title..."
-          className={`nodrag font-semibold tracking-[-0.02em] bg-transparent outline-none w-full mr-1 placeholder:opacity-50 ${
+          className={`nodrag font-semibold tracking-[-0.02em] bg-transparent outline-none w-full mr-1 placeholder:text-slate-500 dark:placeholder:text-slate-300/75 ${
             isHand ? 'font-hand text-2xl' : 'font-sans text-sm'
           }`}
         />
@@ -129,7 +129,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               userEditedRef.current = true;
               nodeData.onUpdate?.(id, { font: isHand ? 'clean' : 'hand' }, true);
             }}
-            className="px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition text-[11px] font-medium opacity-75 hover:opacity-100 inline-flex items-center gap-1"
+            className="px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10 rounded transition text-xs font-medium opacity-85 hover:opacity-100 inline-flex items-center gap-1"
             title={isHand ? 'Font: Handwriting (switch to Clean)' : 'Font: Clean (switch to Handwriting)'}
           >
             <Type className="w-3 h-3" />
@@ -179,14 +179,14 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           nodeData.onUpdate?.(id, { content: e.target.value }, true);
         }}
         placeholder="Type notes, formulas, ideas..."
-        className={`nodrag nowheel flex-1 w-full bg-transparent resize-none outline-none placeholder:opacity-40 ${
+        className={`nodrag nowheel flex-1 w-full bg-transparent resize-none outline-none placeholder:text-slate-500 dark:placeholder:text-slate-300/75 ${
           isHand
             ? 'sticky-ruled-lines font-hand text-xl leading-7'
             : 'font-sans text-xs leading-relaxed'
         }`}
       />
 
-      <div className="absolute bottom-1 right-1.5 opacity-30 group-hover/card:opacity-70 pointer-events-none text-[11px] dark:text-slate-300">
+      <div className="absolute bottom-1 right-1.5 opacity-45 group-hover/card:opacity-80 pointer-events-none text-xs dark:text-slate-300">
         ⤡
       </div>
 
