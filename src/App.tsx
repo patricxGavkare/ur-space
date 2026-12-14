@@ -91,6 +91,7 @@ import {
   autoArrangeNodes,
   buildNodesFromPlan,
   findOpenCanvasOrigin,
+  fitZoneToContents,
   getAbsolutePosition,
   getNodeDimensions,
   sortZonesFirst,
@@ -120,6 +121,8 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onAddSubZone;
     delete data.onImageMetrics;
     delete data.onTidyImages;
+    delete data.onFitZoneToContents;
+    delete data.consumeZoneAutoFocus;
     return { ...n, data };
   });
 }
@@ -242,6 +245,7 @@ function CanvasApp({
   const storeRef = useRef(store);
   const recoveredInfoRef = useRef(recoveredInfo);
   const diskConflictRef = useRef(diskConflict);
+  const pendingZoneFocusIdRef = useRef<string | null>(null);
 
   const dragSnapshotRef = useRef<CanvasSnapshot | null>(null);
   const resizeSnapshotRef = useRef<CanvasSnapshot | null>(null);
@@ -674,8 +678,8 @@ function CanvasApp({
       const parentFont = Number((parentZone.data as Record<string, unknown>)?.fontSize ?? 14);
       const topInset = Math.max(66, Math.round(parentFont + 46));
 
-      const subW = Math.max(240, Math.min(380, Math.round(pSize.width - 48)));
-      const subH = Math.max(165, Math.min(260, Math.round(pSize.height - topInset - 24)));
+      const subW = Math.max(220, Math.min(340, Math.round(pSize.width - 48)));
+      const subH = Math.max(165, Math.min(240, Math.round(pSize.height - topInset - 24)));
       const colOffset = existingSubs.length % 2;
       const rowOffset = Math.floor(existingSubs.length / 2);
       const subX = Math.max(20, Math.min(Math.max(20, pSize.width - subW - 20), 24 + colOffset * 40));
@@ -684,6 +688,7 @@ function CanvasApp({
       const subColorPalette = ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
       const subColor = subColorPalette[existingSubs.length % subColorPalette.length];
       const newSubId = `groupZone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      pendingZoneFocusIdRef.current = newSubId;
 
       const subZoneNode: Node = {
         id: newSubId,
@@ -730,6 +735,25 @@ function CanvasApp({
     },
     [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
   );
+
+  const handleFitZoneToContents = useCallback(
+    (zoneId: string) => {
+      flushPendingEditSnapshot();
+      pushSnapshot();
+      setNodes((nds) => fitZoneToContents(nds, zoneId));
+      logActivity('Fitted zone to contents', zoneId);
+      showToast('Zone fitted to contents');
+    },
+    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
+  );
+
+  const consumeZoneAutoFocus = useCallback((zoneId: string) => {
+    if (pendingZoneFocusIdRef.current === zoneId) {
+      pendingZoneFocusIdRef.current = null;
+      return true;
+    }
+    return false;
+  }, []);
 
   // nodeTypes memoized cleanly with stable callbacks so nodes never remount while typing
   const nodeTypes = useMemo(
@@ -789,6 +813,8 @@ function CanvasApp({
             onActivity: logActivity,
             onAddSubZone: handleAddSubZone,
             onTidyImages: handleTidyImages,
+            onFitZoneToContents: handleFitZoneToContents,
+            consumeZoneAutoFocus,
           }}
         />
       ),
@@ -850,6 +876,8 @@ function CanvasApp({
       showToast,
       handleAddSubZone,
       handleTidyImages,
+      handleFitZoneToContents,
+      consumeZoneAutoFocus,
     ]
   );
 
@@ -1028,12 +1056,13 @@ function CanvasApp({
           return;
         }
         case 'groupZone':
+          pendingZoneFocusIdRef.current = id;
           newNode = {
             id,
             type: 'groupZone',
-            position: { x: Math.round(center.x - 300), y: Math.round(center.y - 210) },
+            position: { x: Math.round(center.x - 210), y: Math.round(center.y - 150) },
             data: { label: 'New Zone', color: '#6366f1', fontSize: 14 },
-            style: { zIndex: -10, width: 600, height: 420 },
+            style: { zIndex: -10, width: 420, height: 300 },
           };
           logActivity('Created Group Zone', id);
           break;

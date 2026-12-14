@@ -131,8 +131,25 @@ async function main() {
       'Outer zone expanded vertically'
     );
 
+    // 4. fitZoneToContents shrinks oversized zone cleanly while preserving absolute child coordinates
+    const looseNodes = [
+      { id: 'z-fit', type: 'groupZone', position: { x: 100, y: 100 }, data: { label: 'Fit', fontSize: 14 }, style: { width: 1400, height: 1200 } },
+      { id: 'c1', type: 'sticky', parentId: 'z-fit', position: { x: 200, y: 200 }, style: { width: 216, height: 136 } },
+      { id: 'c2', type: 'sticky', parentId: 'z-fit', position: { x: 450, y: 260 }, style: { width: 216, height: 136 } },
+    ];
+    const fitted = layout.fitZoneToContents(looseNodes, 'z-fit');
+    assertNoNaN(fitted, 'fitZoneToContents');
+    const fittedZone = fitted.find((n) => n.id === 'z-fit');
+    const fittedC1 = fitted.find((n) => n.id === 'c1');
+    const fittedC2 = fitted.find((n) => n.id === 'c2');
+    assert.equal(fittedZone.position.x + fittedC1.position.x, 300, 'c1 absolute x preserved');
+    assert.equal(fittedZone.position.y + fittedC1.position.y, 300, 'c1 absolute y preserved');
+    assert.equal(fittedZone.position.x + fittedC2.position.x, 550, 'c2 absolute x preserved');
+    assert.equal(fittedZone.position.y + fittedC2.position.y, 360, 'c2 absolute y preserved');
+    assert.ok(Number(fittedZone.style.width) < 1400 && Number(fittedZone.style.height) < 1200, 'Zone shrank tightly');
+
     console.log(
-      'Image card checks PASSED (aspect sizing portrait/wide/tall/invalid, <2 no-op, 30-image zone grid zero overlaps & ancestor expansion, no NaN).'
+      'Image card checks PASSED (aspect sizing portrait/wide/tall/invalid, <2 no-op, 30-image zone grid zero overlaps & ancestor expansion, fitZoneToContents, no NaN).'
     );
   } finally {
     await server.close();

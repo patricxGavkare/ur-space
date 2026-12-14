@@ -26,6 +26,8 @@ export interface NodeCallbacks {
   onAddSubZone?: (parentZoneId: string) => void;
   onImageMetrics?: (id: string, aspect: number, width: number, height: number) => void;
   onTidyImages?: (zoneId: string) => void;
+  onFitZoneToContents?: (zoneId: string) => void;
+  consumeZoneAutoFocus?: (zoneId: string) => boolean;
 }
 
 export interface StickyData extends Record<string, unknown> {

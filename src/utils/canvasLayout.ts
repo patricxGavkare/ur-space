@@ -15,7 +15,7 @@ const DEFAULT_SIZES: Record<string, Size> = {
   journal: { width: 1100, height: 760 },
   sleep: { width: 680, height: 560 },
   dsa: { width: 1000, height: 720 },
-  groupZone: { width: 620, height: 440 },
+  groupZone: { width: 420, height: 300 },
 };
 
 /**
@@ -410,6 +410,37 @@ export function autoArrangeNodes(nodes: Node[]): Node[] {
 }
 
 /**
+ * Expands enclosing ancestor zones so a resized child sub-zone always stays contained.
+ */
+function expandAncestorZones(updatedMap: Map<string, Node>, startZoneId: string, pad = 24): void {
+  let childNode = updatedMap.get(startZoneId);
+  const visited = new Set<string>([startZoneId]);
+  while (childNode?.parentId && !visited.has(childNode.parentId)) {
+    visited.add(childNode.parentId);
+    const parent = updatedMap.get(childNode.parentId);
+    if (!parent || parent.type !== 'groupZone') break;
+    const pSize = getNodeDimensions(parent);
+    const cSize = getNodeDimensions(childNode);
+    const neededW = Math.max(pSize.width, Math.round(childNode.position.x + cSize.width + pad));
+    const neededH = Math.max(pSize.height, Math.round(childNode.position.y + cSize.height + pad));
+    if (neededW > pSize.width || neededH > pSize.height) {
+      const nextParent = {
+        ...parent,
+        style: {
+          ...parent.style,
+          width: neededW,
+          height: neededH,
+        },
+      };
+      updatedMap.set(parent.id, nextParent);
+      childNode = nextParent;
+    } else {
+      break;
+    }
+  }
+}
+
+/**
  * Arranges direct image file cards inside a GroupZone into an evenly spaced grid
  * using each card's current dimensions, expanding parent zones if needed.
  */
@@ -487,31 +518,69 @@ export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
   });
 
   // Expand any enclosing ancestor zones if this zone grew beyond them
-  let childNode = updatedMap.get(zone.id);
-  const visited = new Set<string>([zone.id]);
-  while (childNode?.parentId && !visited.has(childNode.parentId)) {
-    visited.add(childNode.parentId);
-    const parent = updatedMap.get(childNode.parentId);
-    if (!parent || parent.type !== 'groupZone') break;
-    const pSize = getNodeDimensions(parent);
-    const cSize = getNodeDimensions(childNode);
-    const neededW = Math.max(pSize.width, Math.round(childNode.position.x + cSize.width + PAD));
-    const neededH = Math.max(pSize.height, Math.round(childNode.position.y + cSize.height + PAD));
-    if (neededW > pSize.width || neededH > pSize.height) {
-      const nextParent = {
-        ...parent,
-        style: {
-          ...parent.style,
-          width: neededW,
-          height: neededH,
-        },
-      };
-      updatedMap.set(parent.id, nextParent);
-      childNode = nextParent;
-    } else {
-      break;
-    }
+  expandAncestorZones(updatedMap, zone.id, PAD);
+
+  return sortZonesFirst(Array.from(updatedMap.values()));
+}
+
+/**
+ * Shrinks or expands a GroupZone to tightly wrap its direct children with equal
+ * padding while preserving every child's absolute canvas position.
+ */
+export function fitZoneToContents(nodes: Node[], zoneId: string): Node[] {
+  const zone = nodes.find((n) => n.id === zoneId && n.type === 'groupZone');
+  if (!zone) return nodes;
+
+  const children = nodes.filter((n) => n.parentId === zoneId);
+  if (children.length === 0) return nodes;
+
+  const PAD = 24;
+  const zFont = Number((zone.data as Record<string, unknown> | undefined)?.fontSize ?? 14);
+  const headerInset = Math.max(66, Math.round(zFont + 46));
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxR = -Infinity;
+  let maxB = -Infinity;
+
+  for (const child of children) {
+    const size = getNodeDimensions(child);
+    minX = Math.min(minX, child.position.x);
+    minY = Math.min(minY, child.position.y);
+    maxR = Math.max(maxR, child.position.x + size.width);
+    maxB = Math.max(maxB, child.position.y + size.height);
   }
+
+  const dx = Math.round(PAD - minX);
+  const dy = Math.round(headerInset - minY);
+  const nextWidth = Math.max(280, Math.round(maxR - minX + PAD * 2));
+  const nextHeight = Math.max(180, Math.round(maxB - minY + headerInset + PAD));
+
+  const updatedMap = new Map(nodes.map((n) => [n.id, n]));
+  updatedMap.set(zone.id, {
+    ...zone,
+    position: {
+      x: Math.round(zone.position.x - dx),
+      y: Math.round(zone.position.y - dy),
+    },
+    style: {
+      ...zone.style,
+      width: nextWidth,
+      height: nextHeight,
+    },
+  });
+
+  for (const child of children) {
+    updatedMap.set(child.id, {
+      ...child,
+      position: {
+        x: Math.round(child.position.x + dx),
+        y: Math.round(child.position.y + dy),
+      },
+    });
+  }
+
+  expandAncestorZones(updatedMap, zone.id, PAD);
 
   return sortZonesFirst(Array.from(updatedMap.values()));
 }

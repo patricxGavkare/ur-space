@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom } from '../../utils/canvasWheelZoom';
-import { ChevronRight, Layers, LayoutGrid, Palette, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Layers, LayoutGrid, Minimize2, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
 
 type GroupZoneNodeData = GroupZoneData & NodeCallbacks;
@@ -50,7 +50,22 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const [isColorOpen, setIsColorOpen] = useState(false);
   const colorMenuRef = useRef<HTMLDivElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const consumeAutoFocusRef = useRef(nodeData.consumeZoneAutoFocus);
   const isToolbarOpen = nodeData.controlsCollapsed === false;
+
+  useEffect(() => {
+    consumeAutoFocusRef.current = nodeData.consumeZoneAutoFocus;
+  }, [nodeData.consumeZoneAutoFocus]);
+
+  useEffect(() => {
+    if (!consumeAutoFocusRef.current?.(id)) return;
+    const timer = window.setTimeout(() => {
+      nameInputRef.current?.focus();
+      nameInputRef.current?.select();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [id]);
 
   const handleToggleToolbar = () => {
     const nextCollapsed = isToolbarOpen;
@@ -151,6 +166,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             </span>
           )}
           <input
+            ref={nameInputRef}
             type="text"
             value={label}
             onChange={(e) => nodeData.onUpdate?.(id, { label: e.target.value }, true)}
@@ -167,6 +183,21 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
         {/* Zone Action Toolbar (collapsible via chevron toggle so zone name keeps full width) */}
         <div className="nodrag flex items-center gap-1 shrink-0 pt-0.5">
+          {hasChildren && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                nodeData.onFitZoneToContents?.(id);
+              }}
+              title="Fit zone to contents"
+              aria-label="Fit zone to contents"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+            >
+              <Minimize2 className="w-3 h-3" style={{ color: zoneColor }} />
+              <span>Fit to contents</span>
+            </button>
+          )}
           {imageChildCount >= 2 && (
             <button
               type="button"
