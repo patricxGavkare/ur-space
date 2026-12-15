@@ -10,6 +10,7 @@ import {
   type Node,
   type OnNodeDrag,
   type OnNodesChange,
+  type OnBeforeDelete,
   type Viewport,
   BackgroundVariant,
   useReactFlow,
@@ -928,6 +929,31 @@ function CanvasApp({
     [onNodesChangeBase, pushSnapshot, setNodes]
   );
 
+  const onBeforeDelete: OnBeforeDelete<Node, Edge> = useCallback(
+    async ({ nodes: nodesToDelete, edges: edgesToDelete }) => {
+      const modalOpen = Boolean(
+        editingSketchId ||
+          document.querySelector('[data-ur-lightbox-open="true"]') ||
+          document.querySelector('[role="dialog"]')
+      );
+      if (modalOpen) return false;
+
+      if (nodesToDelete.length === 1) {
+        requestDeleteNode(nodesToDelete[0].id);
+        return false;
+      }
+
+      if (nodesToDelete.length > 1 || edgesToDelete.length > 0) {
+        flushPendingEditSnapshot();
+        pushSnapshot();
+        return true;
+      }
+
+      return false;
+    },
+    [editingSketchId, flushPendingEditSnapshot, pushSnapshot, requestDeleteNode]
+  );
+
   const onNodeDragStart: OnNodeDrag<Node> = useCallback(() => {
     flushPendingEditSnapshot();
     dragSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
@@ -1690,6 +1716,8 @@ function CanvasApp({
         onNodeDragStop={onNodeDragStop}
         onMoveEnd={handleMoveEnd}
         nodeTypes={nodeTypes}
+        deleteKeyCode="Delete"
+        onBeforeDelete={onBeforeDelete}
         snapToGrid={snapToGrid}
         snapGrid={[20, 20]}
         defaultViewport={activeWorkspace.viewport}
