@@ -205,8 +205,26 @@ function buildPickedFileEntry(selectedPath) {
 }
 
 // 3. Native Windows File Picker (single & multi-select)
+function showOpenDialogSafe(options) {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showOpenDialog(mainWindow, options)
+    : dialog.showOpenDialog(options);
+}
+
+function showSaveDialogSafe(options) {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showSaveDialog(mainWindow, options)
+    : dialog.showSaveDialog(options);
+}
+
+function showMessageBoxSafe(options) {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showMessageBox(mainWindow, options)
+    : dialog.showMessageBox(options);
+}
+
 ipcMain.handle('select-file', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialogSafe({
     title: 'Select a document to pin to UR_SPACE',
     properties: ['openFile'],
     filters: FILE_PICKER_FILTERS,
@@ -220,7 +238,7 @@ ipcMain.handle('select-file', async () => {
 });
 
 ipcMain.handle('select-files', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialogSafe({
     title: 'Select one or more documents to pin to UR_SPACE',
     properties: ['openFile', 'multiSelections'],
     filters: FILE_PICKER_FILTERS,
@@ -234,7 +252,7 @@ ipcMain.handle('select-files', async () => {
 });
 
 ipcMain.handle('select-audio-file', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialogSafe({
     title: 'Select explanation audio recording',
     properties: ['openFile'],
     filters: [
@@ -452,7 +470,7 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
     png: [{ name: 'PNG Image', extensions: ['png'] }],
   };
 
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialogSafe({
     title: typeof title === 'string' && title.trim() ? title.trim() : 'Save UR_SPACE Report',
     defaultPath: suggestedName,
     filters: filterMap[safeExt] || [{ name: 'All Files', extensions: ['*'] }],
@@ -467,7 +485,7 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
       const chosenResolved = path.resolve(result.filePath).toLowerCase();
       const origResolved = path.resolve(originalFilePath).toLowerCase();
       if (chosenResolved === origResolved) {
-        const confirmRes = await dialog.showMessageBox(mainWindow, {
+        const confirmRes = await showMessageBoxSafe({
           type: 'warning',
           buttons: ['Cancel', 'Overwrite Original'],
           defaultId: 0,
@@ -501,7 +519,7 @@ ipcMain.handle('export:save-folder', async (_event, payload) => {
     throw new Error('No CSV files provided for folder export.');
   }
 
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialogSafe({
     title: 'Choose Folder for CSV Report Files',
     properties: ['openDirectory', 'createDirectory'],
   });
@@ -542,14 +560,17 @@ ipcMain.handle('export:pdf', async (_event, payload) => {
 
   // Isolated session blocking every external network request
   const pdfSession = session.fromPartition('export-pdf-isolated');
-  pdfSession.webRequest.onBeforeRequest((details, callback) => {
-    const allowed =
-      details.url.startsWith('data:') || details.url.startsWith('about:');
-    callback({ cancel: !allowed });
-  });
-  pdfSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
-  });
+  if (!pdfSession.__urSpaceConfigured) {
+    pdfSession.__urSpaceConfigured = true;
+    pdfSession.webRequest.onBeforeRequest((details, callback) => {
+      const allowed =
+        details.url.startsWith('data:') || details.url.startsWith('about:');
+      callback({ cancel: !allowed });
+    });
+    pdfSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
+  }
 
   const pdfWindow = new BrowserWindow({
     show: false,

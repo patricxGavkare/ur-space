@@ -48,8 +48,10 @@ function triggerTextDownload(filename: string, content: string, mimeType: string
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const JournalHistoryModal: React.FC<JournalHistoryModalProps> = ({

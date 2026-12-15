@@ -6,12 +6,33 @@ import { getDsaSummaryCounts } from './dsaStorage';
 
 let cachedModelName: string | null = null;
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error('Gemini request timed out. Check your internet connection and try again.');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 async function discoverSupportedModel(apiKey: string): Promise<string> {
   if (cachedModelName) return cachedModelName;
 
   try {
-    const listRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    const listRes = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      undefined,
+      12_000
     );
     if (listRes.ok) {
       const data = await listRes.json();
@@ -73,14 +94,18 @@ async function callGemini(
         generationConfig.responseMimeType = 'application/json';
       }
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: promptText }] }],
-          generationConfig,
-        }),
-      });
+      const response = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: promptText }] }],
+            generationConfig,
+          }),
+        },
+        35_000
+      );
 
       if (response.ok) {
         const data = await response.json();

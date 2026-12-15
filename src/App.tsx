@@ -256,6 +256,7 @@ function CanvasApp({
   const hasPendingSaveRef = useRef(false);
   const isSaveInFlightRef = useRef(false);
   const isFirstRenderRef = useRef(true);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -358,19 +359,26 @@ function CanvasApp({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = useCallback(
     (message: string, action?: { label: string; onClick: () => void }) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
       setToast(message);
       setToastAction(action ?? null);
       const durationMs = action ? 6500 : 3000;
-      window.setTimeout(() => {
-        setToast((curr) => {
-          if (curr === message) {
-            setToastAction(null);
-            return null;
-          }
-          return curr;
-        });
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setToast(null);
+        setToastAction(null);
       }, durationMs);
     },
     []
