@@ -185,6 +185,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isCardFocusModeOpen, setIsCardFocusModeOpen] = useState(false);
   const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
   const [expandedQuestionByDate, setExpandedQuestionByDate] = useState<Record<string, string>>({});
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -209,7 +210,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!habitToDelete && !isSubmitConfirmOpen && !isFocusModeOpen) return;
+    if (!habitToDelete && !isSubmitConfirmOpen && !isFocusModeOpen && !isCardFocusModeOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (habitToDelete || isSubmitConfirmOpen) {
@@ -223,18 +224,34 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           e.preventDefault();
           e.stopPropagation();
           setIsFocusModeOpen(false);
+          return;
+        }
+        if (isCardFocusModeOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsCardFocusModeOpen(false);
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [habitToDelete, isSubmitConfirmOpen, isFocusModeOpen]);
+  }, [habitToDelete, isSubmitConfirmOpen, isFocusModeOpen, isCardFocusModeOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
 
+  const handleOpenCardFocusMode = () => {
+    nodeData.onActivity?.('Opened Full Focus Mode (Journal)', id);
+    setIsCardFocusModeOpen(true);
+  };
+
   const handleOpenFocusMode = () => {
-    nodeData.onActivity?.('Opened Focus Mode (Journal)', id);
+    if (activeQuestionId) {
+      setExpandedQuestionByDate((prev) =>
+        prev[selectedDate] === activeQuestionId ? prev : { ...prev, [selectedDate]: activeQuestionId }
+      );
+    }
+    nodeData.onActivity?.('Opened Question Focus Mode (Journal)', id);
     setIsFocusModeOpen(true);
   };
 
@@ -350,6 +367,10 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     if (isLocked) return;
     const clipped = value.slice(0, maxChars);
     const targetDate = selectedDate;
+
+    setExpandedQuestionByDate((prev) =>
+      prev[targetDate] === questionId ? prev : { ...prev, [targetDate]: questionId }
+    );
 
     setDraftsByDate((prev) => {
       const base = prev[targetDate] ?? entryToDraft(journalStore?.entries[targetDate]);
@@ -681,6 +702,733 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         } Z`
       : '';
 
+  const renderJournalWorkspace = () =>
+    journalStore ? (
+      <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
+        {/* Left Column (5 cols): Today's Journal Prompts */}
+        <section className="col-span-5 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+          <div className="pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-indigo-500" />
+                Today&apos;s Journal
+              </h4>
+              <div className="nodrag flex items-center gap-2 shrink-0">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  {
+                    configuredQuestions.filter(
+                      (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
+                    ).length
+                  }{' '}
+                  of {configuredQuestions.length} answered
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenFocusMode}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+                  title="Open large full-screen Focus Mode"
+                >
+                  <Maximize2 className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
+                  Focus
+                </button>
+              </div>
+            </div>
+            <div
+              className="nodrag flex items-center gap-1.5"
+              aria-label="Journal completion progress"
+            >
+              {configuredQuestions.map((q, idx) => {
+                const filled = (activeDraft.answers[q.id] ?? '').trim().length > 0;
+                const isActive = q.id === activeQuestionId;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => setExpandedQuestion(q.id)}
+                    title={`Question ${idx + 1}: ${q.title}`}
+                    className={`h-1.5 flex-1 rounded-full transition-all ${
+                      filled
+                        ? 'bg-emerald-500 dark:bg-emerald-400'
+                        : isActive
+                          ? 'bg-indigo-400/50 dark:bg-indigo-500/45'
+                          : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {journalStore.config.questions.map((q, idx) => {
+              const value = activeDraft.answers[q.id] ?? '';
+              const trimmed = value.trim();
+              const isAnswered = trimmed.length > 0;
+              const count = value.length;
+              const counterColorClass = getCharCounterClass(count, q.maxChars);
+              const isExpanded = q.id === activeQuestionId;
+
+              if (!isExpanded) {
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => setExpandedQuestion(q.id)}
+                    className={`nodrag w-full text-left rounded-xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 transition ${
+                      isLocked
+                        ? 'opacity-90'
+                        : 'hover:bg-white dark:hover:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-500/50'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
+                        isAnswered
+                          ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                          : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-[#f1f4ff] truncate">
+                        {q.title}
+                      </div>
+                      <div
+                        className={`text-xs truncate ${
+                          isAnswered
+                            ? 'text-slate-600 dark:text-slate-200'
+                            : 'text-slate-500 dark:text-slate-300/85 italic'
+                        }`}
+                      >
+                        {isAnswered ? trimmed : 'Not answered yet'}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold font-mono shrink-0 ${counterColorClass}`}
+                    >
+                      {count}/{q.maxChars}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
+                  </button>
+                );
+              }
+
+              return (
+                <div
+                  key={q.id}
+                  className={`rounded-xl p-3 space-y-2 transition-all border ${
+                    isLocked
+                      ? 'bg-slate-100/70 dark:bg-slate-900/75 border-slate-200/90 dark:border-slate-800'
+                      : 'bg-white dark:bg-slate-800/70 border-indigo-400/90 dark:border-indigo-400/80 ring-1 ring-indigo-500/35 shadow-[0_0_20px_-4px_rgba(99,102,241,0.4)]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span
+                        className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
+                          isAnswered
+                            ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                            : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                        }`}
+                      >
+                        {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <label
+                          htmlFor={`journal-${id}-${q.id}`}
+                          className="block text-[14px] font-semibold leading-snug text-slate-800 dark:text-[#f1f4ff]"
+                        >
+                          {q.title}
+                        </label>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                          {getJournalQuestionHint(q.id, idx, q.maxChars)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isLocked && (
+                        <span title="Locked — read-only" className="inline-flex items-center">
+                          <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        </span>
+                      )}
+                      <span
+                        className={`text-xs font-semibold font-mono ${counterColorClass}`}
+                      >
+                        {count}/{q.maxChars}
+                      </span>
+                    </div>
+                  </div>
+                  <textarea
+                    ref={(el) => {
+                      textareaRefs.current[q.id] = el;
+                    }}
+                    id={`journal-${id}-${q.id}`}
+                    maxLength={q.maxChars}
+                    readOnly={isLocked}
+                    value={value}
+                    onChange={(e) => {
+                      e.currentTarget.style.height = 'auto';
+                      e.currentTarget.style.height = `${Math.max(200, e.currentTarget.scrollHeight)}px`;
+                      handleAnswerChange(q.id, e.target.value, q.maxChars);
+                    }}
+                    onFocus={() => setExpandedQuestion(q.id)}
+                    onKeyDown={(e) => handleQuestionTextareaKeyDown(e, idx, textareaRefs.current)}
+                    placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
+                    style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
+                    className={`nodrag nowheel w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
+                      isLocked
+                        ? 'opacity-90 cursor-default'
+                        : 'focus:border-indigo-400 dark:focus:border-indigo-400'
+                    }`}
+                  />
+                  {(q.id === 'q-wasted' || idx === 1) && !isLocked && (
+                    <div className="nodrag flex items-center flex-wrap gap-1.5 pt-0.5">
+                      {WASTE_TIME_QUICK_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            handleAppendQuickChip(q.id, chip, q.maxChars, textareaRefs.current)
+                          }
+                          className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-xs font-medium text-slate-600 dark:text-slate-200 transition"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handleFocusOwnChip(q.id, textareaRefs.current)}
+                        className="px-2 py-0.5 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-xs font-semibold text-indigo-600 dark:text-indigo-300 transition"
+                      >
+                        + Own
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Dashboard */}
+        <div className="col-span-7 min-h-0 flex flex-col gap-3">
+          <div className="grid grid-cols-2 gap-3 h-[300px] shrink-0">
+            {/* Habit Tracker (Today) — typeable inline & addable (applies selectedDate -> forward) */}
+            <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+              <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-orange-500" />
+                  Habit Tracker (Today)
+                </h4>
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  {habitsDone}/{habitsForDate.length} done
+                </span>
+              </div>
+
+              <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                {habitsForDate.map((habit) => {
+                  const checked = Boolean(activeDraft.habits[habit.id]);
+                  return (
+                    <div
+                      key={habit.id}
+                      className={`group/habit flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition ${
+                        checked
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => handleToggleHabit(habit.id)}
+                        aria-label={`Toggle ${habit.name || 'habit'}`}
+                        className={`nodrag w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                          checked
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                        } ${isLocked ? 'opacity-85 cursor-default' : ''}`}
+                      >
+                        {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                      </button>
+
+                      <input
+                        type="text"
+                        value={habit.name}
+                        readOnly={isLocked}
+                        disabled={isLocked}
+                        onChange={(e) => handleRenameHabit(habit.id, e.target.value)}
+                        onBlur={(e) => {
+                          if (isLocked) return;
+                          const trimmed = e.target.value.trim();
+                          if (!trimmed) {
+                            handleRenameHabit(habit.id, 'Untitled Habit');
+                          } else if (trimmed !== e.target.value) {
+                            handleRenameHabit(habit.id, trimmed);
+                          }
+                        }}
+                        placeholder="Habit name..."
+                        className={`nodrag flex-1 min-w-0 bg-transparent text-xs font-medium leading-snug outline-none placeholder:text-slate-400 ${
+                          isLocked ? 'cursor-default opacity-90' : ''
+                        }`}
+                      />
+
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHabitToDelete({
+                              id: habit.id,
+                              name: habit.name.trim() || 'Untitled Habit',
+                            })
+                          }
+                          title={`Remove habit from ${selectedDate} onward`}
+                          aria-label={`Remove ${habit.name || 'habit'}`}
+                          className="nodrag opacity-0 group-hover/habit:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-500 transition shrink-0"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {isLocked ? (
+                <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Day submitted — habits are read-only</span>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleAddHabit}
+                  className="nodrag flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0"
+                >
+                  <input
+                    type="text"
+                    value={newHabitName}
+                    onChange={(e) => setNewHabitName(e.target.value)}
+                    placeholder="Add new habit..."
+                    className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-indigo-400 dark:focus:border-indigo-500 transition"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newHabitName.trim() || !journalStore}
+                    className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1 transition shrink-0"
+                    title={`Add habit from ${selectedDate} onward`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add
+                  </button>
+                </form>
+              )}
+            </section>
+
+            {/* Today at a Glance (Ring + Pillar Checklist) */}
+            <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
+              <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-indigo-500" />
+                  Today at a Glance
+                </h4>
+                <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+                  {pillarsDone}/{totalPillars} pillars
+                </span>
+              </div>
+
+              {/* Ring summary */}
+              <div className="flex items-center gap-3 mb-2 px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                  <svg className="w-16 h-16 -rotate-90" viewBox="0 0 72 72">
+                    <circle
+                      cx="36"
+                      cy="36"
+                      r={ringRadius}
+                      fill="none"
+                      strokeWidth="6"
+                      className="stroke-slate-200 dark:stroke-slate-800"
+                    />
+                    <circle
+                      cx="36"
+                      cy="36"
+                      r={ringRadius}
+                      fill="none"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringDashOffset}
+                      className="stroke-indigo-500 transition-all duration-300"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      {pillarsDone}/{totalPillars}
+                    </span>
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-0.5">
+                      pillars
+                    </span>
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Daily Life Pillars
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                    {pillarsDone === totalPillars
+                      ? 'All pillars covered for this day!'
+                      : `Check off the pillars you invested time in on ${selectedDate}.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Pillar Checklist */}
+              <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                {journalStore.config.pillars.map((pillar) => {
+                  const checked = Boolean(activeDraft.pillars[pillar.id]);
+                  const isAuto = checked && Boolean(activeDraft.autoPillars[pillar.id]);
+                  return (
+                    <button
+                      key={pillar.id}
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => handleTogglePillar(pillar.id)}
+                      className={`nodrag w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
+                        checked
+                          ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300/80 dark:border-indigo-700/60 text-indigo-900 dark:text-indigo-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
+                      } ${isLocked ? 'opacity-90 cursor-default' : ''}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition ${
+                            checked
+                              ? 'bg-indigo-500 border-indigo-500 text-white'
+                              : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+                          }`}
+                        >
+                          {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </span>
+                        <span className="text-xs font-medium truncate">{pillar.name}</span>
+                      </div>
+
+                      {isAuto && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0"
+                          title="Auto-detected from your journal answers"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />
+                          auto
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          {/* Phase B Analytics Grid */}
+          <div className="flex-1 min-h-0 grid grid-cols-2 gap-3">
+            {/* Left Bottom Column: Monthly Overview + Recent Entries */}
+            <div className="min-h-0 flex flex-col gap-3">
+              {/* 1. Monthly Overview Heatmap */}
+              <section className="shrink-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+                  <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                    <CalendarDays className="w-3.5 h-3.5 text-emerald-500" />
+                    Monthly Overview
+                  </h4>
+                  <div className="nodrag flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => shiftViewMonth(-1)}
+                      className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
+                      title="Previous month"
+                      aria-label="Previous month"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-xs font-semibold min-w-[92px] text-center text-slate-700 dark:text-slate-200">
+                      {formatMonthYearLabel(viewMonth.year, viewMonth.month)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => shiftViewMonth(1)}
+                      className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
+                      title="Next month"
+                      aria-label="Next month"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Weekday header (Mon-Sun) */}
+                <div className="grid grid-cols-7 gap-1 mb-1">
+                  {WEEKDAY_HEADERS.map((label, idx) => (
+                    <div
+                      key={`${label}-${idx}`}
+                      className="text-center text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      {label}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Calendar cells */}
+                <div className="grid grid-cols-7 gap-1">
+                  {monthCells.map((cell, idx) => {
+                    if (!cell.dateKey || cell.dayOfMonth === null) {
+                      return <div key={`empty-${idx}`} className="h-[22px] rounded" />;
+                    }
+                    const isSelectedCell = cell.dateKey === selectedDate;
+                    const cellDateKey = cell.dateKey;
+                    return (
+                      <button
+                        key={cellDateKey}
+                        type="button"
+                        onClick={() => selectDateAndSyncMonth(cellDateKey)}
+                        title={`${cellDateKey}: ${
+                          cell.isLogged
+                            ? `${cell.pillarsDone}/${cell.totalPillars} pillars (${cell.level})`
+                            : 'No Log'
+                        }`}
+                        className={`nodrag h-[22px] rounded border text-xs font-semibold flex items-center justify-center transition ${
+                          HEATMAP_CELL_CLASSES[cell.level]
+                        } ${
+                          isSelectedCell
+                            ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900 z-10'
+                            : cell.isToday
+                              ? 'ring-1 ring-amber-500'
+                              : 'hover:opacity-85'
+                        }`}
+                      >
+                        {cell.dayOfMonth}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Legend */}
+                <div className="flex items-center justify-end gap-2.5 mt-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300">
+                  {(
+                    [
+                      ['none', 'No Log'],
+                      ['partial', 'Partial'],
+                      ['good', 'Good'],
+                      ['great', 'Great'],
+                    ] as const
+                  ).map(([level, label]) => (
+                    <span key={level} className="inline-flex items-center gap-1">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-xs border ${HEATMAP_CELL_CLASSES[level]}`}
+                      />
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              </section>
+
+              {/* 3. Recent Entries (5 latest logged days) */}
+              <section className="flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                  <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-indigo-500" />
+                    Recent Entries
+                  </h4>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Latest {Math.min(5, recentEntries.length)}
+                  </span>
+                </div>
+
+                {recentEntries.length === 0 ? (
+                  <div className="flex-1 flex items-center justify-center text-xs text-slate-600 dark:text-slate-300">
+                    Save an entry to see recent logs here.
+                  </div>
+                ) : (
+                  <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+                    {recentEntries.map((item) => {
+                      const isSelectedItem = item.dateKey === selectedDate;
+                      return (
+                        <button
+                          key={item.dateKey}
+                          type="button"
+                          onClick={() => selectDateAndSyncMonth(item.dateKey)}
+                          className={`nodrag w-full flex items-center gap-2 px-2 py-1 rounded-lg border text-left transition ${
+                            isSelectedItem
+                              ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700'
+                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 w-[48px]">
+                            {formatShortDate(item.dateKey)}
+                          </span>
+                          <span className="text-xs text-slate-600 dark:text-slate-300 truncate flex-1 min-w-0">
+                            {item.summary}
+                          </span>
+                          <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 shrink-0">
+                            {item.pillarsDone}/{item.totalPillars}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Right Bottom Column: Streaks & Stats + Trend (Last 7 Days) */}
+            <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+              <div className="flex items-center justify-between gap-2 pb-1.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
+                <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
+                  <BarChart3 className="w-3.5 h-3.5 text-indigo-500" />
+                  Streaks &amp; Stats
+                </h4>
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Best: {longestStreak}d
+                </span>
+              </div>
+
+              {/* Three KPI tiles: Day Streak, Entries (total), Consistency % */}
+              <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
+                    Day Streak
+                  </p>
+                  <p className="text-base font-bold text-orange-500 leading-tight mt-0.5">
+                    {currentStreak}d
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
+                    Entries
+                  </p>
+                  <p className="text-base font-bold text-indigo-600 dark:text-indigo-400 leading-tight mt-0.5">
+                    {totalLoggedEntries}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
+                    Consistency
+                  </p>
+                  <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
+                    {consistencyPct}%
+                  </p>
+                </div>
+              </div>
+
+              {/* Trend (Last 7 Days) SVG line/area chart */}
+              <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5">
+                <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                    <TrendingUp className="w-3.5 h-3.5 text-indigo-500" />
+                    Trend (Last 7 Days)
+                  </span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Pillars / {totalPillars}
+                  </span>
+                </div>
+
+                <div className="flex-1 min-h-0 flex items-center justify-center">
+                  <svg
+                    viewBox={`0 0 ${chartW} ${chartH}`}
+                    className="w-full h-full overflow-visible"
+                    role="img"
+                    aria-label="Pillars trend over last 7 days"
+                  >
+                    <defs>
+                      <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.32" />
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Horizontal guide lines */}
+                    {[0, 0.5, 1].map((frac) => {
+                      const gy = Number((padT + plotH * (1 - frac)).toFixed(1));
+                      const labelVal = Math.round(maxTrendY * frac);
+                      return (
+                        <g key={frac}>
+                          <line
+                            x1={padL}
+                            y1={gy}
+                            x2={chartW - padR}
+                            y2={gy}
+                            className="stroke-slate-200 dark:stroke-slate-800"
+                            strokeWidth="1"
+                            strokeDasharray={frac === 0 ? undefined : '3 3'}
+                          />
+                          <text
+                            x={padL - 5}
+                            y={gy + 3}
+                            textAnchor="end"
+                            className="fill-slate-600 dark:fill-slate-300 text-xs font-mono"
+                          >
+                            {labelVal}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+                    {linePath && (
+                      <path
+                        d={linePath}
+                        fill="none"
+                        stroke="#6366f1"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+
+                    {svgPoints.map((pt) => {
+                      const active = pt.dateKey === selectedDate;
+                      return (
+                        <g key={pt.dateKey}>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={active ? 4.2 : 3}
+                            className={`cursor-pointer transition-all ${
+                              active
+                                ? 'fill-amber-400 stroke-indigo-600'
+                                : pt.isLogged
+                                  ? 'fill-indigo-500 stroke-white dark:stroke-slate-900'
+                                  : 'fill-slate-300 dark:fill-slate-700 stroke-white dark:stroke-slate-900'
+                            }`}
+                            strokeWidth="1.5"
+                            onClick={() => selectDateAndSyncMonth(pt.dateKey)}
+                          >
+                            <title>
+                              {pt.dayLabel} ({pt.dateKey}): {pt.pillarsDone}/{pt.totalPillars} pillars
+                            </title>
+                          </circle>
+                          <text
+                            x={pt.x}
+                            y={chartH - 5}
+                            textAnchor="middle"
+                            className={`text-xs font-semibold ${
+                              active
+                                ? 'fill-indigo-600 dark:fill-indigo-300'
+                                : 'fill-slate-600 dark:fill-slate-300'
+                            }`}
+                          >
+                            {pt.dayLabel}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
@@ -813,11 +1561,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
           <button
             type="button"
-            onClick={handleOpenFocusMode}
+            onClick={handleOpenCardFocusMode}
             disabled={!journalStore}
             className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:border-indigo-400/60 text-indigo-600 dark:text-indigo-300 text-xs font-semibold transition disabled:opacity-50"
-            title="Open Focus Mode"
-            aria-label="Open Focus Mode"
+            title="Open full Daily Journal Focus Mode"
+            aria-label="Open full Daily Journal Focus Mode"
           >
             <Maximize2 className="w-4 h-4" />
             <span>Focus</span>
@@ -976,729 +1724,24 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           <div className="flex-1 flex items-center justify-center text-xs font-medium text-slate-500 dark:text-slate-300">
             Loading journal entries...
           </div>
-        ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-12 gap-3.5">
-            {/* Left Column (5 cols): Today's Journal Prompts */}
-            <section className="col-span-5 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
-              <div className="pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
-                    <BookOpen className="w-4 h-4 text-indigo-500" />
-                    Today&apos;s Journal
-                  </h4>
-                  <div className="nodrag flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      {
-                        configuredQuestions.filter(
-                          (q) => (activeDraft.answers[q.id] ?? '').trim().length > 0
-                        ).length
-                      }{' '}
-                      of {configuredQuestions.length} answered
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleOpenFocusMode}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
-                      title="Open large full-screen Focus Mode"
-                    >
-                      <Maximize2 className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
-                      Focus
-                    </button>
-                  </div>
-                </div>
-                <div
-                  className="nodrag flex items-center gap-1.5"
-                  aria-label="Journal completion progress"
-                >
-                  {configuredQuestions.map((q, idx) => {
-                    const filled = (activeDraft.answers[q.id] ?? '').trim().length > 0;
-                    const isActive = q.id === activeQuestionId;
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        onClick={() => setExpandedQuestion(q.id)}
-                        title={`Question ${idx + 1}: ${q.title}`}
-                        className={`h-1.5 flex-1 rounded-full transition-all ${
-                          filled
-                            ? 'bg-emerald-500 dark:bg-emerald-400'
-                            : isActive
-                              ? 'bg-indigo-400/50 dark:bg-indigo-500/45'
-                              : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-                {journalStore.config.questions.map((q, idx) => {
-                  const value = activeDraft.answers[q.id] ?? '';
-                  const trimmed = value.trim();
-                  const isAnswered = trimmed.length > 0;
-                  const count = value.length;
-                  const counterColorClass = getCharCounterClass(count, q.maxChars);
-                  const isExpanded = q.id === activeQuestionId;
-
-                  if (!isExpanded) {
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        onClick={() => setExpandedQuestion(q.id)}
-                        className={`nodrag w-full text-left rounded-xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 px-3 py-2.5 flex items-center gap-2.5 transition ${
-                          isLocked
-                            ? 'opacity-90'
-                            : 'hover:bg-white dark:hover:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-500/50'
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
-                            isAnswered
-                              ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
-                              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-[#f1f4ff] truncate">
-                            {q.title}
-                          </div>
-                          <div
-                            className={`text-xs truncate ${
-                              isAnswered
-                                ? 'text-slate-600 dark:text-slate-200'
-                                : 'text-slate-500 dark:text-slate-300/85 italic'
-                            }`}
-                          >
-                            {isAnswered ? trimmed : 'Not answered yet'}
-                          </div>
-                        </div>
-                        <span
-                          className={`text-xs font-semibold font-mono shrink-0 ${counterColorClass}`}
-                        >
-                          {count}/{q.maxChars}
-                        </span>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
-                      </button>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={q.id}
-                      className={`rounded-xl p-3 space-y-2 transition-all border ${
-                        isLocked
-                          ? 'bg-slate-100/70 dark:bg-slate-900/75 border-slate-200/90 dark:border-slate-800'
-                          : 'bg-white dark:bg-slate-800/70 border-indigo-400/90 dark:border-indigo-400/80 ring-1 ring-indigo-500/35 shadow-[0_0_20px_-4px_rgba(99,102,241,0.4)]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2 min-w-0">
-                          <span
-                            className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
-                              isAnswered
-                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
-                                : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
-                            }`}
-                          >
-                            {isAnswered ? <Check className="w-3 h-3" /> : idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <label
-                              htmlFor={`journal-${id}-${q.id}`}
-                              className="block text-[14px] font-semibold leading-snug text-slate-800 dark:text-[#f1f4ff]"
-                            >
-                              {q.title}
-                            </label>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
-                              {getJournalQuestionHint(q.id, idx, q.maxChars)}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isLocked && (
-                            <span title="Locked — read-only" className="inline-flex items-center">
-                              <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            </span>
-                          )}
-                          <span
-                            className={`text-xs font-semibold font-mono ${counterColorClass}`}
-                          >
-                            {count}/{q.maxChars}
-                          </span>
-                        </div>
-                      </div>
-                      <textarea
-                        ref={(el) => {
-                          textareaRefs.current[q.id] = el;
-                        }}
-                        id={`journal-${id}-${q.id}`}
-                        maxLength={q.maxChars}
-                        readOnly={isLocked}
-                        value={value}
-                        onChange={(e) => {
-                          e.currentTarget.style.height = 'auto';
-                          e.currentTarget.style.height = `${Math.max(200, e.currentTarget.scrollHeight)}px`;
-                          handleAnswerChange(q.id, e.target.value, q.maxChars);
-                        }}
-                        onKeyDown={(e) => handleQuestionTextareaKeyDown(e, idx, textareaRefs.current)}
-                        placeholder={isLocked ? 'No response recorded.' : 'Write your reflection...'}
-                        style={{ minHeight: '200px', fontSize: '13.5px', lineHeight: 1.6 }}
-                        className={`nodrag nowheel w-full min-h-[200px] max-h-[340px] resize-none overflow-y-auto bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-700/80 rounded-lg px-3 py-2 text-[13.5px] leading-[1.6] text-slate-800 dark:text-[#f1f4ff] placeholder:text-slate-500/60 dark:placeholder:text-[#f1f4ff]/60 outline-none transition ${
-                          isLocked
-                            ? 'opacity-90 cursor-default'
-                            : 'focus:border-indigo-400 dark:focus:border-indigo-400'
-                        }`}
-                      />
-                      {(q.id === 'q-wasted' || idx === 1) && !isLocked && (
-                        <div className="nodrag flex items-center flex-wrap gap-1.5 pt-0.5">
-                          {WASTE_TIME_QUICK_CHIPS.map((chip) => (
-                            <button
-                              key={chip}
-                              type="button"
-                              onClick={() =>
-                                handleAppendQuickChip(q.id, chip, q.maxChars, textareaRefs.current)
-                              }
-                              className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/80 hover:border-indigo-400 dark:hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 text-xs font-medium text-slate-600 dark:text-slate-200 transition"
-                            >
-                              {chip}
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => handleFocusOwnChip(q.id, textareaRefs.current)}
-                            className="px-2 py-0.5 rounded-full border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/40 hover:border-indigo-400 text-xs font-semibold text-indigo-600 dark:text-indigo-300 transition"
-                          >
-                            + Own
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Right Column (7 cols): Habits + Today at a Glance + Phase B Dashboard */}
-            <div className="col-span-7 min-h-0 flex flex-col gap-3">
-              <div className="grid grid-cols-2 gap-3 h-[300px] shrink-0">
-                {/* Habit Tracker (Today) — typeable inline & addable (applies selectedDate -> forward) */}
-                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
-                      <Flame className="w-4 h-4 text-orange-500" />
-                      Habit Tracker (Today)
-                    </h4>
-                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                      {habitsDone}/{habitsForDate.length} done
-                    </span>
-                  </div>
-
-                  <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-                    {habitsForDate.map((habit) => {
-                      const checked = Boolean(activeDraft.habits[habit.id]);
-                      return (
-                        <div
-                          key={habit.id}
-                          className={`group/habit flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition ${
-                            checked
-                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300/80 dark:border-emerald-700/60 text-emerald-900 dark:text-emerald-200'
-                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            disabled={isLocked}
-                            onClick={() => handleToggleHabit(habit.id)}
-                            aria-label={`Toggle ${habit.name || 'habit'}`}
-                            className={`nodrag w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
-                              checked
-                                ? 'bg-emerald-500 border-emerald-500 text-white'
-                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
-                            } ${isLocked ? 'opacity-85 cursor-default' : ''}`}
-                          >
-                            {checked && <Check className="w-3 h-3 stroke-[3]" />}
-                          </button>
-
-                          <input
-                            type="text"
-                            value={habit.name}
-                            readOnly={isLocked}
-                            disabled={isLocked}
-                            onChange={(e) => handleRenameHabit(habit.id, e.target.value)}
-                            onBlur={(e) => {
-                              if (isLocked) return;
-                              const trimmed = e.target.value.trim();
-                              if (!trimmed) {
-                                handleRenameHabit(habit.id, 'Untitled Habit');
-                              } else if (trimmed !== e.target.value) {
-                                handleRenameHabit(habit.id, trimmed);
-                              }
-                            }}
-                            placeholder="Habit name..."
-                            className={`nodrag flex-1 min-w-0 bg-transparent text-xs font-medium leading-snug outline-none placeholder:text-slate-400 ${
-                              isLocked ? 'cursor-default opacity-90' : ''
-                            }`}
-                          />
-
-                          {!isLocked && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setHabitToDelete({
-                                  id: habit.id,
-                                  name: habit.name.trim() || 'Untitled Habit',
-                                })
-                              }
-                              title={`Remove habit from ${selectedDate} onward`}
-                              aria-label={`Remove ${habit.name || 'habit'}`}
-                              className="nodrag opacity-0 group-hover/habit:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-500 transition shrink-0"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {isLocked ? (
-                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span>Day submitted — habits are read-only</span>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={handleAddHabit}
-                      className="nodrag flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 shrink-0"
-                    >
-                      <input
-                        type="text"
-                        value={newHabitName}
-                        onChange={(e) => setNewHabitName(e.target.value)}
-                        placeholder="Add new habit..."
-                        className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-indigo-400 dark:focus:border-indigo-500 transition"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!newHabitName.trim() || !journalStore}
-                        className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1 transition shrink-0"
-                        title={`Add habit from ${selectedDate} onward`}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add
-                      </button>
-                    </form>
-                  )}
-                </section>
-
-                {/* Today at a Glance (Ring + Pillar Checklist) */}
-                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5">
-                  <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-sm flex items-center gap-1.5">
-                      <Target className="w-4 h-4 text-indigo-500" />
-                      Today at a Glance
-                    </h4>
-                    <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
-                      {pillarsDone}/{totalPillars} pillars
-                    </span>
-                  </div>
-
-                  {/* Ring summary */}
-                  <div className="flex items-center gap-3 mb-2 px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                    <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                      <svg className="w-16 h-16 -rotate-90" viewBox="0 0 72 72">
-                        <circle
-                          cx="36"
-                          cy="36"
-                          r={ringRadius}
-                          fill="none"
-                          strokeWidth="6"
-                          className="stroke-slate-200 dark:stroke-slate-800"
-                        />
-                        <circle
-                          cx="36"
-                          cy="36"
-                          r={ringRadius}
-                          fill="none"
-                          strokeWidth="6"
-                          strokeLinecap="round"
-                          strokeDasharray={ringCircumference}
-                          strokeDashoffset={ringDashOffset}
-                          className="stroke-indigo-500 transition-all duration-300"
-                        />
-                      </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {pillarsDone}/{totalPillars}
-                        </span>
-                        <span className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-0.5">
-                          pillars
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                        Daily Life Pillars
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
-                        {pillarsDone === totalPillars
-                          ? 'All pillars covered for this day!'
-                          : `Check off the pillars you invested time in on ${selectedDate}.`}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Pillar Checklist */}
-                  <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-                    {journalStore.config.pillars.map((pillar) => {
-                      const checked = Boolean(activeDraft.pillars[pillar.id]);
-                      const isAuto = checked && Boolean(activeDraft.autoPillars[pillar.id]);
-                      return (
-                        <button
-                          key={pillar.id}
-                          type="button"
-                          disabled={isLocked}
-                          onClick={() => handleTogglePillar(pillar.id)}
-                          className={`nodrag w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
-                            checked
-                              ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300/80 dark:border-indigo-700/60 text-indigo-900 dark:text-indigo-200'
-                              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-200'
-                          } ${isLocked ? 'opacity-90 cursor-default' : ''}`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition ${
-                                checked
-                                  ? 'bg-indigo-500 border-indigo-500 text-white'
-                                  : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
-                              }`}
-                            >
-                              {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                            </span>
-                            <span className="text-xs font-medium truncate">{pillar.name}</span>
-                          </div>
-
-                          {isAuto && (
-                            <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold shrink-0"
-                              title="Auto-detected from your journal answers"
-                            >
-                              <Sparkles className="w-2.5 h-2.5" />
-                              auto
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-
-              {/* Phase B Analytics Grid */}
-              <div className="flex-1 min-h-0 grid grid-cols-2 gap-3">
-                {/* Left Bottom Column: Monthly Overview + Recent Entries */}
-                <div className="min-h-0 flex flex-col gap-3">
-                  {/* 1. Monthly Overview Heatmap */}
-                  <section className="shrink-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
-                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800">
-                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                        <CalendarDays className="w-3.5 h-3.5 text-emerald-500" />
-                        Monthly Overview
-                      </h4>
-                      <div className="nodrag flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => shiftViewMonth(-1)}
-                          className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
-                          title="Previous month"
-                          aria-label="Previous month"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="text-xs font-semibold min-w-[92px] text-center text-slate-700 dark:text-slate-200">
-                          {formatMonthYearLabel(viewMonth.year, viewMonth.month)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => shiftViewMonth(1)}
-                          className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
-                          title="Next month"
-                          aria-label="Next month"
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Weekday header (Mon-Sun) */}
-                    <div className="grid grid-cols-7 gap-1 mb-1">
-                      {WEEKDAY_HEADERS.map((label, idx) => (
-                        <div
-                          key={`${label}-${idx}`}
-                          className="text-center text-xs font-semibold text-slate-600 dark:text-slate-300"
-                        >
-                          {label}
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Calendar cells */}
-                    <div className="grid grid-cols-7 gap-1">
-                      {monthCells.map((cell, idx) => {
-                        if (!cell.dateKey || cell.dayOfMonth === null) {
-                          return <div key={`empty-${idx}`} className="h-[22px] rounded" />;
-                        }
-                        const isSelectedCell = cell.dateKey === selectedDate;
-                        const cellDateKey = cell.dateKey;
-                        return (
-                          <button
-                            key={cellDateKey}
-                            type="button"
-                            onClick={() => selectDateAndSyncMonth(cellDateKey)}
-                            title={`${cellDateKey}: ${
-                              cell.isLogged
-                                ? `${cell.pillarsDone}/${cell.totalPillars} pillars (${cell.level})`
-                                : 'No Log'
-                            }`}
-                            className={`nodrag h-[22px] rounded border text-xs font-semibold flex items-center justify-center transition ${
-                              HEATMAP_CELL_CLASSES[cell.level]
-                            } ${
-                              isSelectedCell
-                                ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900 z-10'
-                                : cell.isToday
-                                  ? 'ring-1 ring-amber-500'
-                                  : 'hover:opacity-85'
-                            }`}
-                          >
-                            {cell.dayOfMonth}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Legend */}
-                    <div className="flex items-center justify-end gap-2.5 mt-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-300">
-                      {(
-                        [
-                          ['none', 'No Log'],
-                          ['partial', 'Partial'],
-                          ['good', 'Good'],
-                          ['great', 'Great'],
-                        ] as const
-                      ).map(([level, label]) => (
-                        <span key={level} className="inline-flex items-center gap-1">
-                          <span
-                            className={`w-2.5 h-2.5 rounded-xs border ${HEATMAP_CELL_CLASSES[level]}`}
-                          />
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                  </section>
-
-                  {/* 3. Recent Entries (5 latest logged days) */}
-                  <section className="flex-1 min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
-                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
-                      <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                        <History className="w-3.5 h-3.5 text-indigo-500" />
-                        Recent Entries
-                      </h4>
-                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                        Latest {Math.min(5, recentEntries.length)}
-                      </span>
-                    </div>
-
-                    {recentEntries.length === 0 ? (
-                      <div className="flex-1 flex items-center justify-center text-xs text-slate-600 dark:text-slate-300">
-                        Save an entry to see recent logs here.
-                      </div>
-                    ) : (
-                      <div className="nowheel flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
-                        {recentEntries.map((item) => {
-                          const isSelectedItem = item.dateKey === selectedDate;
-                          return (
-                            <button
-                              key={item.dateKey}
-                              type="button"
-                              onClick={() => selectDateAndSyncMonth(item.dateKey)}
-                              className={`nodrag w-full flex items-center gap-2 px-2 py-1 rounded-lg border text-left transition ${
-                                isSelectedItem
-                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-slate-700'
-                              }`}
-                            >
-                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 w-[48px]">
-                                {formatShortDate(item.dateKey)}
-                              </span>
-                              <span className="text-xs text-slate-600 dark:text-slate-300 truncate flex-1 min-w-0">
-                                {item.summary}
-                              </span>
-                              <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 shrink-0">
-                                {item.pillarsDone}/{item.totalPillars}
-                              </span>
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                </div>
-
-                {/* Right Bottom Column: Streaks & Stats + Trend (Last 7 Days) */}
-                <section className="min-h-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
-                  <div className="flex items-center justify-between gap-2 pb-1.5 mb-2.5 border-b border-slate-200/70 dark:border-slate-800 shrink-0">
-                    <h4 className="font-semibold tracking-[-0.02em] text-xs flex items-center gap-1.5">
-                      <BarChart3 className="w-3.5 h-3.5 text-indigo-500" />
-                      Streaks &amp; Stats
-                    </h4>
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Best: {longestStreak}d
-                    </span>
-                  </div>
-
-                  {/* Three KPI tiles: Day Streak, Entries (total), Consistency % */}
-                  <div className="grid grid-cols-3 gap-2 mb-3 shrink-0">
-                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                        Day Streak
-                      </p>
-                      <p className="text-base font-bold text-orange-500 leading-tight mt-0.5">
-                        {currentStreak}d
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                        Entries
-                      </p>
-                      <p className="text-base font-bold text-indigo-600 dark:text-indigo-400 leading-tight mt-0.5">
-                        {totalLoggedEntries}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-2.5 py-2">
-                      <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                        Consistency
-                      </p>
-                      <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 leading-tight mt-0.5">
-                        {consistencyPct}%
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Trend (Last 7 Days) SVG line/area chart */}
-                  <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2.5">
-                    <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5 text-indigo-500" />
-                        Trend (Last 7 Days)
-                      </span>
-                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                        Pillars / {totalPillars}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 min-h-0 flex items-center justify-center">
-                      <svg
-                        viewBox={`0 0 ${chartW} ${chartH}`}
-                        className="w-full h-full overflow-visible"
-                        role="img"
-                        aria-label="Pillars trend over last 7 days"
-                      >
-                        <defs>
-                          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.32" />
-                            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
-                          </linearGradient>
-                        </defs>
-
-                        {/* Horizontal guide lines */}
-                        {[0, 0.5, 1].map((frac) => {
-                          const gy = Number((padT + plotH * (1 - frac)).toFixed(1));
-                          const labelVal = Math.round(maxTrendY * frac);
-                          return (
-                            <g key={frac}>
-                              <line
-                                x1={padL}
-                                y1={gy}
-                                x2={chartW - padR}
-                                y2={gy}
-                                className="stroke-slate-200 dark:stroke-slate-800"
-                                strokeWidth="1"
-                                strokeDasharray={frac === 0 ? undefined : '3 3'}
-                              />
-                              <text
-                                x={padL - 5}
-                                y={gy + 3}
-                                textAnchor="end"
-                                className="fill-slate-600 dark:fill-slate-300 text-xs font-mono"
-                              >
-                                {labelVal}
-                              </text>
-                            </g>
-                          );
-                        })}
-
-                        {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
-                        {linePath && (
-                          <path
-                            d={linePath}
-                            fill="none"
-                            stroke="#6366f1"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        )}
-
-                        {svgPoints.map((pt) => {
-                          const active = pt.dateKey === selectedDate;
-                          return (
-                            <g key={pt.dateKey}>
-                              <circle
-                                cx={pt.x}
-                                cy={pt.y}
-                                r={active ? 4.2 : 3}
-                                className={`cursor-pointer transition-all ${
-                                  active
-                                    ? 'fill-amber-400 stroke-indigo-600'
-                                    : pt.isLogged
-                                      ? 'fill-indigo-500 stroke-white dark:stroke-slate-900'
-                                      : 'fill-slate-300 dark:fill-slate-700 stroke-white dark:stroke-slate-900'
-                                }`}
-                                strokeWidth="1.5"
-                                onClick={() => selectDateAndSyncMonth(pt.dateKey)}
-                              >
-                                <title>
-                                  {pt.dayLabel} ({pt.dateKey}): {pt.pillarsDone}/{pt.totalPillars} pillars
-                                </title>
-                              </circle>
-                              <text
-                                x={pt.x}
-                                y={chartH - 5}
-                                textAnchor="middle"
-                                className={`text-xs font-semibold ${
-                                  active
-                                    ? 'fill-indigo-600 dark:fill-indigo-300'
-                                    : 'fill-slate-600 dark:fill-slate-300'
-                                }`}
-                              >
-                                {pt.dayLabel}
-                              </text>
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  </div>
-                </section>
-              </div>
+        ) : isCardFocusModeOpen ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-500/15 text-indigo-500 dark:text-indigo-400 flex items-center justify-center">
+              <Maximize2 className="w-5 h-5" />
             </div>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              Editing in Daily Journal Focus Mode...
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsCardFocusModeOpen(false)}
+              className="nodrag px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+            >
+              Return to Card
+            </button>
           </div>
+        ) : (
+          renderJournalWorkspace()
         )}
       </div>
 
@@ -1727,6 +1770,133 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           onClose={() => setIsExportOpen(false)}
         />
       )}
+
+      {isCardFocusModeOpen &&
+        journalStore &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Daily Journal Focus Mode"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsCardFocusModeOpen(false);
+              }
+            }}
+            className="fixed inset-0 z-[105] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[1180px] h-[90vh] rounded-2xl bg-white dark:bg-slate-900/95 border border-indigo-400/70 dark:border-indigo-400/60 ring-1 ring-indigo-500/30 shadow-[0_0_40px_-8px_rgba(99,102,241,0.45)] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100"
+            >
+              {/* Focus Header */}
+              <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 flex items-center justify-between gap-3 flex-wrap shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold tracking-[-0.02em] text-sm">
+                        Focus Mode · Daily Journal · {formatReadableDate(selectedDate)}
+                      </h3>
+                      {isLocked ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                          <Lock className="w-3 h-3" />
+                          Locked
+                        </span>
+                      ) : (
+                        hasUnsavedChanges && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            Unsaved
+                          </span>
+                        )
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {totalLoggedEntries} saved {totalLoggedEntries === 1 ? 'entry' : 'entries'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Date Switcher */}
+                <div className="flex items-center gap-1 bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => selectDateAndSyncMonth(shiftDateKey(selectedDate, -1))}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+                    title="Previous day"
+                    aria-label="Previous day"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDateAndSyncMonth(todayKey)}
+                    disabled={isToday}
+                    className={`px-2 py-0.5 rounded text-xs font-semibold transition ${
+                      isToday
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 cursor-default'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDateAndSyncMonth(shiftDateKey(selectedDate, 1))}
+                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition"
+                    title="Next day"
+                    aria-label="Next day"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSubmitConfirmOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      Save Today&apos;s Journal
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsCardFocusModeOpen(false)}
+                    className="p-1.5 rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 transition"
+                    title="Exit Focus Mode (Esc)"
+                    aria-label="Close Daily Journal Focus Mode"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Focus Body */}
+              <div className="flex-1 min-h-0 p-5 overflow-hidden flex flex-col">
+                {renderJournalWorkspace()}
+              </div>
+
+              {/* Focus Footer */}
+              <div className="px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 shrink-0">
+                <span>All changes sync live with your Daily Journal card · Esc to close</span>
+                <button
+                  type="button"
+                  onClick={() => setIsCardFocusModeOpen(false)}
+                  className="px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {habitToDelete &&
         createPortal(
@@ -1885,7 +2055,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   setIsFocusModeOpen(false);
                 }
               }}
-              className="fixed inset-0 z-[105] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+              className="fixed inset-0 z-[106] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -2017,6 +2187,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     maxLength={focusQ.maxChars}
                     readOnly={isLocked}
                     value={focusVal}
+                    onFocus={() => setExpandedQuestion(focusQ.id)}
                     onChange={(e) => handleAnswerChange(focusQ.id, e.target.value, focusQ.maxChars)}
                     onKeyDown={(e) =>
                       handleQuestionTextareaKeyDown(e, activeIndex, focusTextareaRefs.current, false)
