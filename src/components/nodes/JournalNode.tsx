@@ -24,6 +24,7 @@ import {
   Target,
   Trash2,
   TrendingUp,
+  Unlock,
   X,
 } from 'lucide-react';
 import type { JournalNodeData, NodeCallbacks } from '../../types/canvas';
@@ -181,6 +182,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [newHabitName, setNewHabitName] = useState('');
   const [habitToDelete, setHabitToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [isUnlockConfirmOpen, setIsUnlockConfirmOpen] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [pendingConflictStore, setPendingConflictStore] = useState<JournalStore | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -210,14 +212,15 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, []);
 
   useEffect(() => {
-    if (!habitToDelete && !isSubmitConfirmOpen && !isFocusModeOpen && !isCardFocusModeOpen) return;
+    if (!habitToDelete && !isSubmitConfirmOpen && !isUnlockConfirmOpen && !isFocusModeOpen && !isCardFocusModeOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (habitToDelete || isSubmitConfirmOpen) {
+        if (habitToDelete || isSubmitConfirmOpen || isUnlockConfirmOpen) {
           e.preventDefault();
           e.stopPropagation();
           setHabitToDelete(null);
           setIsSubmitConfirmOpen(false);
+          setIsUnlockConfirmOpen(false);
           return;
         }
         if (isFocusModeOpen) {
@@ -235,7 +238,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [habitToDelete, isSubmitConfirmOpen, isFocusModeOpen, isCardFocusModeOpen]);
+  }, [habitToDelete, isSubmitConfirmOpen, isUnlockConfirmOpen, isFocusModeOpen, isCardFocusModeOpen]);
 
   const todayKey = getTodayDateKey();
   const isToday = selectedDate === todayKey;
@@ -588,6 +591,50 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     });
   };
 
+  const handleUnlockEntry = async () => {
+    if (!journalStore || !savedEntry || !savedEntry.locked) return;
+    const targetDate = selectedDate;
+    const nextEntry: JournalEntry = {
+      ...savedEntry,
+      locked: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextStore: JournalStore = {
+      ...journalStore,
+      entries: {
+        ...journalStore.entries,
+        [targetDate]: nextEntry,
+      },
+    };
+
+    setIsUnlockConfirmOpen(false);
+    setSaveState('saving');
+    const res = await saveJournalStoreDetailedAsync(nextStore);
+    if (!res.ok) {
+      if (res.reason === 'conflict') {
+        setPendingConflictStore(nextStore);
+        setSaveState('conflict');
+        nodeData.onToast?.('Data changed on disk by another process - reload');
+      } else {
+        setSaveState('error');
+        nodeData.onToast?.('Error: Failed to unlock journal entry on disk!');
+      }
+      return;
+    }
+
+    setPendingConflictStore(null);
+    setSaveState('saved');
+    setJournalStore(nextStore);
+    setDraftsByDate((prev) => {
+      if (!(targetDate in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetDate];
+      return next;
+    });
+    nodeData.onToast?.(`Unlocked journal for ${targetDate}`);
+    nodeData.onActivity?.(`Unlocked journal (${targetDate})`, id);
+  };
+
   const handleSaveEntry = async (shouldLock: boolean) => {
     if (!journalStore || isLocked) return;
     const targetDate = selectedDate;
@@ -701,6 +748,28 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           padT + plotH
         } Z`
       : '';
+
+  const renderLockedUnlockBar = (compact = false) => (
+    <div
+      className={`nodrag shrink-0 flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80 text-xs font-semibold ${
+        compact ? 'px-2.5 py-1' : 'px-2.5 py-1.5'
+      }`}
+      title="This day has been submitted and locked"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <Lock className="w-3.5 h-3.5 shrink-0" />
+        <span>Submitted &amp; Locked</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => setIsUnlockConfirmOpen(true)}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition"
+      >
+        <Unlock className="w-3 h-3" />
+        Unlock this day
+      </button>
+    </div>
+  );
 
   const renderJournalWorkspace = () =>
     journalStore ? (
@@ -1583,13 +1652,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </button>
 
           {isLocked ? (
-            <div
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80 cursor-default"
-              title="This day has been submitted and locked permanently"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Submitted &amp; Locked</span>
-            </div>
+            renderLockedUnlockBar(false)
           ) : (
             <button
               type="button"
@@ -1855,7 +1918,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {!isLocked && (
+                  {isLocked ? (
+                    renderLockedUnlockBar(true)
+                  ) : (
                     <button
                       type="button"
                       onClick={() => setIsSubmitConfirmOpen(true)}
@@ -1981,7 +2046,8 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     <span className="font-semibold text-slate-800 dark:text-slate-100">
                       {selectedDate}
                     </span>{' '}
-                    cannot be edited again (you can still view and export them).
+                    become read-only until you choose to unlock this day (you can still view and
+                    export them).
                   </p>
                 </div>
               </div>
@@ -2007,6 +2073,57 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 >
                   <Lock className="w-3.5 h-3.5" />
                   Yes, Submit &amp; Lock
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      {isUnlockConfirmOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm unlock journal entry"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsUnlockConfirmOpen(false);
+            }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-md w-full text-slate-800 dark:text-slate-100"
+            >
+              <div className="flex items-start gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Unlock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">Unlock {selectedDate}?</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">
+                    Unlocking makes{' '}
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      {selectedDate}
+                    </span>{' '}
+                    editable again so you can update answers, habits, or pillars.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsUnlockConfirmOpen(false)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleUnlockEntry()}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  Yes, Unlock Day
                 </button>
               </div>
             </div>
@@ -2094,7 +2211,9 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {!isLocked && (
+                      {isLocked ? (
+                        renderLockedUnlockBar(true)
+                      ) : (
                         <button
                           type="button"
                           onClick={() => setIsSubmitConfirmOpen(true)}
