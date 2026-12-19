@@ -1,5 +1,5 @@
-import type { Node } from '@xyflow/react';
-import type { GeneratedWorkspacePlan } from '../types/canvas';
+import type { Edge, Node } from '@xyflow/react';
+import type { CanvasSnapshot, GeneratedWorkspacePlan } from '../types/canvas';
 
 interface Size {
   width: number;
@@ -18,6 +18,19 @@ export function isNodeMovable(
 ): boolean {
   if (!node) return false;
   return !globalLock && !isNodePositionLocked(node);
+}
+
+/** Deep-clones canvas nodes and edges for undo/redo snapshots, preserving `positionLocked`. */
+export function cloneCanvasSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
+  return {
+    nodes: nodes.map((n) => ({
+      ...n,
+      position: { ...n.position },
+      style: n.style ? { ...n.style } : undefined,
+      data: JSON.parse(JSON.stringify(n.data ?? {})),
+    })),
+    edges: edges.map((e) => ({ ...e })),
+  };
 }
 
 /** Syncs every node's React Flow `draggable` flag with its lock state. */

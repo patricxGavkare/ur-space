@@ -93,6 +93,7 @@ import {
   applyZoneContainment,
   autoArrangeNodes,
   buildNodesFromPlan,
+  cloneCanvasSnapshot,
   findOpenCanvasOrigin,
   fitZoneToContents,
   getAbsolutePosition,
@@ -106,15 +107,7 @@ import {
 import { extractParentDir } from './utils/filePath';
 
 function cloneSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
-  return {
-    nodes: nodes.map((n) => ({
-      ...n,
-      position: { ...n.position },
-      style: n.style ? { ...n.style } : undefined,
-      data: JSON.parse(JSON.stringify(n.data ?? {})),
-    })),
-    edges: edges.map((e) => ({ ...e })),
-  };
+  return cloneCanvasSnapshot(nodes, edges);
 }
 
 function stripCallbacksFromNodes(nodes: Node[]): Node[] {
