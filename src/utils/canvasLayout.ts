@@ -1182,7 +1182,13 @@ export function findFreeSpot(
         );
         const maxBlockerRight = Math.max(nextRightCard ?? -Infinity, nextRightZone ?? -Infinity);
         if (Number.isFinite(maxBlockerRight)) {
-          candX = Math.round(maxBlockerRight + margin + 1);
+          const nextX = Math.round(maxBlockerRight + margin + 1);
+          if (nextX <= Math.max(minZx, Math.round(prefRect.right - pad - w))) {
+            candX = nextX;
+          } else {
+            candX = minZx;
+            candY += step;
+          }
         } else {
           candY += step;
         }
@@ -1270,7 +1276,7 @@ export function findFreeSpot(
     const rightZone = zoneIndex.findRightmostBlocker(beyondX, beyondY, w, h, margin);
     const maxBlocker = Math.max(rightCard ?? -Infinity, rightZone ?? -Infinity);
     if (Number.isFinite(maxBlocker)) {
-      beyondX = Math.max(beyondX + 1, Math.round(maxBlocker + BEYOND_GAP));
+      beyondX = Math.max(beyondX + 1, Math.round(maxBlocker + Math.max(BEYOND_GAP, margin + 1)));
     } else {
       beyondX += step;
     }
