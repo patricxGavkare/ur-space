@@ -98,6 +98,64 @@ const APPLIED_OPTIONS: Array<{ value: DsaAppliedPrevious; label: string }> = [
   { value: 'no', label: 'No' },
 ];
 
+type DsaEditorTab = 'solve' | 'review' | 'improve';
+
+const DSA_EDITOR_TABS: Array<{ id: DsaEditorTab; label: string }> = [
+  { id: 'solve', label: 'Solve' },
+  { id: 'review', label: 'Review' },
+  { id: 'improve', label: 'Improve' },
+];
+
+const DSA_SESSION_TAB_KEY = 'ur_space_dsa_editor_tab_v1';
+let lastUsedDsaTabInSession: DsaEditorTab = 'solve';
+
+function loadSessionDsaTab(): DsaEditorTab {
+  try {
+    const raw = sessionStorage.getItem(DSA_SESSION_TAB_KEY);
+    if (raw === 'solve' || raw === 'review' || raw === 'improve') {
+      lastUsedDsaTabInSession = raw;
+      return raw;
+    }
+  } catch {
+    // Ignore sessionStorage errors
+  }
+  return lastUsedDsaTabInSession;
+}
+
+function saveSessionDsaTab(tab: DsaEditorTab): void {
+  lastUsedDsaTabInSession = tab;
+  try {
+    sessionStorage.setItem(DSA_SESSION_TAB_KEY, tab);
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+function getDsaTabHasContent(entry: DsaProblemEntry): Record<DsaEditorTab, boolean> {
+  return {
+    solve: Boolean(
+      entry.attemptType === 'revision' ||
+        entry.result !== undefined ||
+        entry.minutes !== undefined ||
+        entry.confidence !== undefined
+    ),
+    review: Boolean(
+      entry.claimedTime?.trim() ||
+        entry.claimedSpace?.trim() ||
+        entry.mistakeTags.length > 0 ||
+        entry.audioFilePath?.trim() ||
+        entry.aiTool !== undefined
+    ),
+    improve: Boolean(
+      entry.aiReport.trim() ||
+        entry.aiScore !== undefined ||
+        entry.improveNext.trim() ||
+        entry.improveItems.length > 0 ||
+        entry.appliedPrevious !== undefined
+    ),
+  };
+}
+
 const CONFIDENCE_HELP_STORAGE_KEY = 'ur_space_dsa_confidence_help_open_v1';
 
 const CONFIDENCE_GUIDE_LEVELS: Array<{
@@ -232,8 +290,14 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<DsaEditorTab>(loadSessionDsaTab);
   const [confidenceHelpOpen, setConfidenceHelpOpen] = useState<boolean>(loadConfidenceHelpOpen);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSelectTab = (tab: DsaEditorTab) => {
+    setActiveTab(tab);
+    saveSessionDsaTab(tab);
+  };
 
   const toggleConfidenceHelp = () => {
     setConfidenceHelpOpen((prev) => {
@@ -760,49 +824,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {carryOver && (
-              <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/75 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <p className="text-indigo-950 dark:text-indigo-100 leading-snug">
-                  <span className="font-semibold">
-                    Last time ({carryOver.date}, confidence {carryOver.confidence ?? '?'}):
-                  </span>{' '}
-                  <span className="text-indigo-900/90 dark:text-indigo-200">
-                    {carryOver.improveItemsText}
-                  </span>
-                </p>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 mr-0.5">
-                    Applied?
-                  </span>
-                  {APPLIED_OPTIONS.map((opt) => {
-                    const active = selectedEntry.appliedPrevious === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          updateSelectedEntry({
-                            appliedPrevious: active ? undefined : opt.value,
-                          })
-                        }
-                        className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition ${
-                          active
-                            ? opt.value === 'yes'
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : opt.value === 'partly'
-                                ? 'bg-amber-600 border-amber-600 text-white'
-                                : 'bg-rose-600 border-rose-600 text-white'
-                            : 'border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 text-indigo-800 dark:text-indigo-200 hover:border-indigo-400'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <div className={`rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-3.5 ${focusLayout ? 'p-5' : 'p-3.5'}`}>
+            <div className={`rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-3 ${focusLayout ? 'p-5' : 'p-3.5'}`}>
               {/* Entry Action Bar: Revise again & Delete (with confirm) */}
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
@@ -993,616 +1015,715 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </div>
               </div>
 
-              {/* 4. Attempt type toggle + 5. Result chips */}
-              <div className="grid grid-cols-12 gap-3">
-                <div className="col-span-5">
-                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Attempt Type
-                  </p>
-                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-950/60">
-                    {[
-                      { value: 'first' as const, label: 'First solve' },
-                      { value: 'revision' as const, label: 'Revision' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => updateSelectedEntry({ attemptType: opt.value })}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
-                          selectedEntry.attemptType === opt.value
-                            ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-xs'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="col-span-7">
-                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Result
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {RESULT_OPTIONS.map((opt) => {
-                      const active = selectedEntry.result === opt.value;
+              {/* Editor Tabs: Solve | Review | Improve */}
+              {(() => {
+                const tabHasContent = getDsaTabHasContent(selectedEntry);
+                return (
+                  <div
+                    role="tablist"
+                    aria-label="DSA problem sections"
+                    className="nodrag flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
+                  >
+                    {DSA_EDITOR_TABS.map((tab) => {
+                      const isActive = activeTab === tab.id;
+                      const hasContent = tabHasContent[tab.id];
                       return (
                         <button
-                          key={opt.value}
+                          key={tab.id}
                           type="button"
-                          onClick={() =>
-                            updateSelectedEntry({
-                              result: active ? undefined : opt.value,
-                            })
-                          }
-                          className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                            active
-                              ? 'bg-amber-600 border-amber-600 text-white'
-                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => handleSelectTab(tab.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                            isActive
+                              ? 'bg-amber-600 border-amber-600 text-white shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-300 hover:border-amber-400'
                           }`}
                         >
-                          {opt.label}
+                          <span>{tab.label}</span>
+                          {hasContent && (
+                            <span
+                              aria-hidden="true"
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isActive ? 'bg-white' : 'bg-amber-500'
+                              }`}
+                            />
+                          )}
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              </div>
+                );
+              })()}
 
-              {/* 6. Minutes + 7. Confidence 1-5 */}
-              <div className="grid grid-cols-12 gap-3 items-start">
-                <label className="col-span-4 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Minutes
-                  <input
-                    type="number"
-                    min={0}
-                    value={selectedEntry.minutes ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      const num = raw === '' ? undefined : Math.max(0, Math.round(Number(raw)));
-                      updateSelectedEntry({
-                        minutes: Number.isFinite(num) ? num : undefined,
-                      });
-                    }}
-                    placeholder="25"
-                    className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
-                  />
-                </label>
-                <div className="col-span-8">
-                  <div className="flex items-center gap-1.5 mb-1.5">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Confidence (1–5)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={toggleConfidenceHelp}
-                      aria-label="How to rate confidence"
-                      aria-expanded={confidenceHelpOpen}
-                      aria-controls={`dsa-confidence-guide-${id}`}
-                      title="How to rate confidence"
-                      className={`nodrag w-[18px] h-[18px] rounded-full border flex items-center justify-center transition ${
-                        confidenceHelpOpen
-                          ? 'border-amber-500/70 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                          : 'border-slate-300/90 dark:border-slate-600/80 bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-300 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300'
-                      }`}
-                    >
-                      <Info className="w-2.5 h-2.5 stroke-[2.2]" />
-                    </button>
-                  </div>
-
-                  <div
-                    id={`dsa-confidence-guide-${id}`}
-                    aria-hidden={!confidenceHelpOpen}
-                    className={`nodrag nowheel grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
-                      confidenceHelpOpen
-                        ? 'grid-rows-[1fr] opacity-100 mb-2'
-                        : 'grid-rows-[0fr] opacity-0 pointer-events-none mb-0'
-                    }`}
-                  >
-                    <div className="overflow-hidden min-h-0">
-                      <div className="nodrag nowheel rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-sm p-2 space-y-1">
-                        {CONFIDENCE_GUIDE_LEVELS.map((item) => {
-                          const isSelectedRow = selectedEntry.confidence === item.level;
+              {/* Tab 1: Solve (Attempt Type, Result, Minutes, Confidence) */}
+              {activeTab === 'solve' && (
+                <div className="space-y-3.5 pt-1">
+                  {carryOver && (
+                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/75 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <p className="text-indigo-950 dark:text-indigo-100 leading-snug">
+                        <span className="font-semibold">
+                          Last time ({carryOver.date}, confidence {carryOver.confidence ?? '?'}):
+                        </span>{' '}
+                        <span className="text-indigo-900/90 dark:text-indigo-200">
+                          {carryOver.improveItemsText}
+                        </span>
+                      </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 mr-0.5">
+                          Applied?
+                        </span>
+                        {APPLIED_OPTIONS.map((opt) => {
+                          const active = selectedEntry.appliedPrevious === opt.value;
                           return (
-                            <div
-                              key={item.level}
-                              className={`flex items-start gap-2 rounded-lg px-2 py-1 text-[11px] leading-snug transition ${
-                                isSelectedRow
-                                  ? 'bg-amber-500/12 dark:bg-amber-500/15 ring-1 ring-amber-400/70 text-slate-900 dark:text-slate-100 font-medium'
-                                  : 'text-slate-600 dark:text-slate-300'
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  appliedPrevious: active ? undefined : opt.value,
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition ${
+                                active
+                                  ? opt.value === 'yes'
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : opt.value === 'partly'
+                                      ? 'bg-amber-600 border-amber-600 text-white'
+                                      : 'bg-rose-600 border-rose-600 text-white'
+                                  : 'border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 text-indigo-800 dark:text-indigo-200 hover:border-indigo-400'
                               }`}
                             >
-                              <span
-                                className={`w-4 h-4 rounded-full border text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${item.badgeClass}`}
-                              >
-                                {item.level}
-                              </span>
-                              <span>{item.meaning}</span>
-                            </div>
+                              {opt.label}
+                            </button>
                           );
                         })}
-                        <p className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
-                          Be honest: a lower rating brings the problem back sooner for revision. When unsure, pick the lower number.
-                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Attempt type toggle + Result chips */}
+                  <div className="grid grid-cols-12 gap-3">
+                    <div className="col-span-5">
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Attempt Type
+                      </p>
+                      <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-950/60">
+                        {[
+                          { value: 'first' as const, label: 'First solve' },
+                          { value: 'revision' as const, label: 'Revision' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => updateSelectedEntry({ attemptType: opt.value })}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                              selectedEntry.attemptType === opt.value
+                                ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-xs'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="col-span-7">
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Result
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {RESULT_OPTIONS.map((opt) => {
+                          const active = selectedEntry.result === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  result: active ? undefined : opt.value,
+                                })
+                              }
+                              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                                active
+                                  ? 'bg-amber-600 border-amber-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex gap-1.5">
-                    {CONFIDENCE_GUIDE_LEVELS.map((item) => {
-                      const active = selectedEntry.confidence === item.level;
-                      return (
-                        <button
-                          key={item.level}
-                          type="button"
-                          title={`${item.level} - ${item.meaning}`}
-                          onClick={() =>
-                            updateSelectedEntry({
-                              confidence: active ? undefined : item.level,
-                            })
-                          }
-                          className={`w-8 h-8 rounded-lg border text-xs font-bold transition ${
-                            active
-                              ? 'bg-amber-600 border-amber-600 text-white'
-                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
-                          }`}
-                        >
-                          {item.level}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {!confidenceHelpOpen && selectedEntry.confidence !== undefined && (
-                    <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                      {
-                        CONFIDENCE_GUIDE_LEVELS.find(
-                          (item) => item.level === selectedEntry.confidence
-                        )?.meaning
-                      }
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* 8. Claimed Time / Space Complexity */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Claimed Time Complexity
-                  <input
-                    type="text"
-                    value={selectedEntry.claimedTime ?? ''}
-                    onChange={(e) => updateSelectedEntry({ claimedTime: e.target.value })}
-                    placeholder="O(n)"
-                    className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Claimed Space Complexity
-                  <input
-                    type="text"
-                    value={selectedEntry.claimedSpace ?? ''}
-                    onChange={(e) => updateSelectedEntry({ claimedSpace: e.target.value })}
-                    placeholder="O(n)"
-                    className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
-                  />
-                </label>
-              </div>
-
-              {/* 9. Mistake tag chips */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Mistake Tags
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {DSA_PRESET_MISTAKE_TAGS.map((tag) => {
-                    const active = selectedEntry.mistakeTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleMistakeTag(tag)}
-                        className={`px-2 py-0.5 rounded-md border text-[11px] font-medium transition ${
-                          active
-                            ? 'bg-rose-600 border-rose-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-rose-400'
-                        }`}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 10. Audio file path with Browse + Open + missing badge */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                    <FileAudio className="w-3.5 h-3.5 text-amber-500" />
-                    Audio Recording Path
-                  </span>
-                  {activeAudioPath && audioMissing && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold uppercase tracking-wide">
-                      missing
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={selectedEntry.audioFilePath ?? ''}
-                    onChange={(e) => updateSelectedEntry({ audioFilePath: e.target.value })}
-                    placeholder="C:\Recordings\two-sum.m4a"
-                    className="nodrag flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleBrowseAudio()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold transition shrink-0"
-                  >
-                    <FolderSearch className="w-3.5 h-3.5" />
-                    Browse
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenAudio()}
-                    disabled={!activeAudioPath}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Open
-                  </button>
-                  <input
-                    ref={audioInputRef}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        const bridgedPath = getElectronBridge()?.getPathForFile?.(f);
-                        updateSelectedEntry({ audioFilePath: bridgedPath || f.name });
-                      }
-                      e.target.value = '';
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* 11. AI tool chips */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  AI Tool Used
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {AI_TOOL_OPTIONS.map((tool) => {
-                    const active = selectedEntry.aiTool === tool.value;
-                    return (
-                      <button
-                        key={tool.value}
-                        type="button"
-                        onClick={() =>
-                          updateSelectedEntry({
-                            aiTool: active ? undefined : tool.value,
-                          })
-                        }
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                          active
-                            ? 'bg-indigo-600 border-indigo-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
-                        }`}
-                      >
-                        {tool.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 12. Big "AI analysis report" textarea + Copy AI prompt + Re-read + AI Score */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor={`dsa-report-${id}`}
-                    className="text-[11px] font-semibold text-slate-600 dark:text-slate-300"
-                  >
-                    AI analysis report
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">
-                      <span>Score</span>
+                  {/* Minutes + Confidence 1-5 */}
+                  <div className="grid grid-cols-12 gap-3 items-start">
+                    <label className="col-span-4 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Minutes
                       <input
                         type="number"
                         min={0}
-                        max={10}
-                        step={0.5}
-                        value={selectedEntry.aiScore ?? ''}
+                        value={selectedEntry.minutes ?? ''}
                         onChange={(e) => {
                           const raw = e.target.value;
-                          if (raw === '') {
-                            updateSelectedEntry({ aiScore: undefined });
-                            return;
-                          }
-                          const n = Number(raw);
-                          if (Number.isFinite(n)) {
-                            updateSelectedEntry({
-                              aiScore: Math.max(0, Math.min(10, Math.round(n * 10) / 10)),
-                            });
-                          }
+                          const num = raw === '' ? undefined : Math.max(0, Math.round(Number(raw)));
+                          updateSelectedEntry({
+                            minutes: Number.isFinite(num) ? num : undefined,
+                          });
                         }}
-                        placeholder="—"
-                        className="nodrag w-14 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono text-center outline-none focus:border-amber-500"
+                        placeholder="25"
+                        className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
                       />
-                      <span className="text-slate-400">/10</span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReportViewMode((m) => (m === 'edit' ? 'preview' : 'edit'))
-                      }
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                        reportViewMode === 'preview'
-                          ? 'bg-amber-600 border-amber-600 text-white'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                      }`}
-                      title="Toggle between raw markdown editor and safe preview"
-                    >
-                      {reportViewMode === 'preview' ? (
-                        <>
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="w-3 h-3" />
-                          Preview
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const parsed = parseDsaAiReport(selectedEntry.aiReport);
-                        if (!parsed.found) {
-                          nodeData.onToast?.('No SCORE or IMPROVE_NEXT section found in report.');
-                          return;
-                        }
-                        const patch: Partial<DsaProblemEntry> = {};
-                        if (parsed.aiScore !== null) patch.aiScore = parsed.aiScore;
-                        if (parsed.improveItems.length > 0) {
-                          patch.improveItems = parsed.improveItems;
-                          patch.improveNext = parsed.improveNext;
-                        }
-                        updateSelectedEntry(patch);
-                        nodeData.onToast?.('Updated score & action items from report.');
-                      }}
-                      disabled={!selectedEntry.aiReport.trim()}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
-                      title="Re-extract SCORE and IMPROVE_NEXT bullets from the AI report"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Re-read from report
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const promptText = buildDsaAiPrompt(selectedEntry);
-                        void (async () => {
-                          try {
-                            await navigator.clipboard.writeText(promptText);
-                            nodeData.onToast?.('Copied AI prompt to clipboard');
-                          } catch {
-                            const ta = document.createElement('textarea');
-                            ta.value = promptText;
-                            ta.style.position = 'fixed';
-                            ta.style.opacity = '0';
-                            document.body.appendChild(ta);
-                            ta.select();
-                            document.execCommand('copy');
-                            document.body.removeChild(ta);
-                            nodeData.onToast?.('Copied AI prompt to clipboard');
+                    <div className="col-span-8">
+                      <div className="flex items-center gap-1.5 mb-1.5">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          Confidence (1–5)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={toggleConfidenceHelp}
+                          aria-label="How to rate confidence"
+                          aria-expanded={confidenceHelpOpen}
+                          aria-controls={`dsa-confidence-guide-${id}`}
+                          title="How to rate confidence"
+                          className={`nodrag w-[18px] h-[18px] rounded-full border flex items-center justify-center transition ${
+                            confidenceHelpOpen
+                              ? 'border-amber-500/70 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'border-slate-300/90 dark:border-slate-600/80 bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-300 hover:border-amber-400 hover:text-amber-600 dark:hover:text-amber-300'
+                          }`}
+                        >
+                          <Info className="w-2.5 h-2.5 stroke-[2.2]" />
+                        </button>
+                      </div>
+
+                      <div
+                        id={`dsa-confidence-guide-${id}`}
+                        aria-hidden={!confidenceHelpOpen}
+                        className={`nodrag nowheel grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${
+                          confidenceHelpOpen
+                            ? 'grid-rows-[1fr] opacity-100 mb-2'
+                            : 'grid-rows-[0fr] opacity-0 pointer-events-none mb-0'
+                        }`}
+                      >
+                        <div className="overflow-hidden min-h-0">
+                          <div className="nodrag nowheel rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/75 backdrop-blur-sm p-2 space-y-1">
+                            {CONFIDENCE_GUIDE_LEVELS.map((item) => {
+                              const isSelectedRow = selectedEntry.confidence === item.level;
+                              return (
+                                <div
+                                  key={item.level}
+                                  className={`flex items-start gap-2 rounded-lg px-2 py-1 text-[11px] leading-snug transition ${
+                                    isSelectedRow
+                                      ? 'bg-amber-500/12 dark:bg-amber-500/15 ring-1 ring-amber-400/70 text-slate-900 dark:text-slate-100 font-medium'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-full border text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${item.badgeClass}`}
+                                  >
+                                    {item.level}
+                                  </span>
+                                  <span>{item.meaning}</span>
+                                </div>
+                              );
+                            })}
+                            <p className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
+                              Be honest: a lower rating brings the problem back sooner for revision. When unsure, pick the lower number.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-1.5">
+                        {CONFIDENCE_GUIDE_LEVELS.map((item) => {
+                          const active = selectedEntry.confidence === item.level;
+                          return (
+                            <button
+                              key={item.level}
+                              type="button"
+                              title={`${item.level} - ${item.meaning}`}
+                              onClick={() =>
+                                updateSelectedEntry({
+                                  confidence: active ? undefined : item.level,
+                                })
+                              }
+                              className={`w-8 h-8 rounded-lg border text-xs font-bold transition ${
+                                active
+                                  ? 'bg-amber-600 border-amber-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                              }`}
+                            >
+                              {item.level}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {!confidenceHelpOpen && selectedEntry.confidence !== undefined && (
+                        <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                          {
+                            CONFIDENCE_GUIDE_LEVELS.find(
+                              (item) => item.level === selectedEntry.confidence
+                            )?.meaning
                           }
-                        })();
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
-                    >
-                      <ClipboardCopy className="w-3 h-3" />
-                      Copy AI prompt
-                    </button>
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
-                {reportViewMode === 'preview' ? (
-                  <div className="nodrag nowheel select-text min-h-[152px] max-h-64 overflow-y-auto px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 text-xs leading-relaxed space-y-2">
-                    {selectedEntry.aiReport.trim() === '' ? (
-                      <p className="text-slate-400 dark:text-slate-500 italic">
-                        No AI analysis report to preview yet.
-                      </p>
+              )}
+
+              {/* Tab 2: Review (Complexity, Mistake Tags, Audio Path, AI Tool Used) */}
+              {activeTab === 'review' && (
+                <div className="space-y-3.5 pt-1">
+                  {/* Claimed Time / Space Complexity */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Claimed Time Complexity
+                      <input
+                        type="text"
+                        value={selectedEntry.claimedTime ?? ''}
+                        onChange={(e) => updateSelectedEntry({ claimedTime: e.target.value })}
+                        placeholder="O(n)"
+                        className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Claimed Space Complexity
+                      <input
+                        type="text"
+                        value={selectedEntry.claimedSpace ?? ''}
+                        onChange={(e) => updateSelectedEntry({ claimedSpace: e.target.value })}
+                        placeholder="O(n)"
+                        className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Mistake tag chips */}
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Mistake Tags
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DSA_PRESET_MISTAKE_TAGS.map((tag) => {
+                        const active = selectedEntry.mistakeTags.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => toggleMistakeTag(tag)}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-medium transition ${
+                              active
+                                ? 'bg-rose-600 border-rose-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-rose-400'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Audio file path with Browse + Open + missing badge */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <FileAudio className="w-3.5 h-3.5 text-amber-500" />
+                        Audio Recording Path
+                      </span>
+                      {activeAudioPath && audioMissing && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold uppercase tracking-wide">
+                          missing
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={selectedEntry.audioFilePath ?? ''}
+                        onChange={(e) => updateSelectedEntry({ audioFilePath: e.target.value })}
+                        placeholder="C:\Recordings\two-sum.m4a"
+                        className="nodrag flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleBrowseAudio()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold transition shrink-0"
+                      >
+                        <FolderSearch className="w-3.5 h-3.5" />
+                        Browse
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenAudio()}
+                        disabled={!activeAudioPath}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open
+                      </button>
+                      <input
+                        ref={audioInputRef}
+                        type="file"
+                        accept="audio/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            const bridgedPath = getElectronBridge()?.getPathForFile?.(f);
+                            updateSelectedEntry({ audioFilePath: bridgedPath || f.name });
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* AI tool chips */}
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      AI Tool Used
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {AI_TOOL_OPTIONS.map((tool) => {
+                        const active = selectedEntry.aiTool === tool.value;
+                        return (
+                          <button
+                            key={tool.value}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedEntry({
+                                aiTool: active ? undefined : tool.value,
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                              active
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                            }`}
+                          >
+                            {tool.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 3: Improve (AI report + score, Copy AI prompt, Re-read, Preview, What to improve next, Applied) */}
+              {activeTab === 'improve' && (
+                <div className="space-y-3.5 pt-1">
+                  {/* AI analysis report textarea + Copy AI prompt + Re-read + AI Score */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor={`dsa-report-${id}`}
+                        className="text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                      >
+                        AI analysis report
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                          <span>Score</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            value={selectedEntry.aiScore ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                updateSelectedEntry({ aiScore: undefined });
+                                return;
+                              }
+                              const n = Number(raw);
+                              if (Number.isFinite(n)) {
+                                updateSelectedEntry({
+                                  aiScore: Math.max(0, Math.min(10, Math.round(n * 10) / 10)),
+                                });
+                              }
+                            }}
+                            placeholder="—"
+                            className="nodrag w-14 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono text-center outline-none focus:border-amber-500"
+                          />
+                          <span className="text-slate-400">/10</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportViewMode((m) => (m === 'edit' ? 'preview' : 'edit'))
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                            reportViewMode === 'preview'
+                              ? 'bg-amber-600 border-amber-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                          title="Toggle between raw markdown editor and safe preview"
+                        >
+                          {reportViewMode === 'preview' ? (
+                            <>
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3 h-3" />
+                              Preview
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const parsed = parseDsaAiReport(selectedEntry.aiReport);
+                            if (!parsed.found) {
+                              nodeData.onToast?.('No SCORE or IMPROVE_NEXT section found in report.');
+                              return;
+                            }
+                            const patch: Partial<DsaProblemEntry> = {};
+                            if (parsed.aiScore !== null) patch.aiScore = parsed.aiScore;
+                            if (parsed.improveItems.length > 0) {
+                              patch.improveItems = parsed.improveItems;
+                              patch.improveNext = parsed.improveNext;
+                            }
+                            updateSelectedEntry(patch);
+                            nodeData.onToast?.('Updated score & action items from report.');
+                          }}
+                          disabled={!selectedEntry.aiReport.trim()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
+                          title="Re-extract SCORE and IMPROVE_NEXT bullets from the AI report"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Re-read from report
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const promptText = buildDsaAiPrompt(selectedEntry);
+                            void (async () => {
+                              try {
+                                await navigator.clipboard.writeText(promptText);
+                                nodeData.onToast?.('Copied AI prompt to clipboard');
+                              } catch {
+                                const ta = document.createElement('textarea');
+                                ta.value = promptText;
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                document.execCommand('copy');
+                                document.body.removeChild(ta);
+                                nodeData.onToast?.('Copied AI prompt to clipboard');
+                              }
+                            })();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
+                        >
+                          <ClipboardCopy className="w-3 h-3" />
+                          Copy AI prompt
+                        </button>
+                      </div>
+                    </div>
+                    {reportViewMode === 'preview' ? (
+                      <div className="nodrag nowheel select-text min-h-[152px] max-h-64 overflow-y-auto px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 text-xs leading-relaxed space-y-2">
+                        {selectedEntry.aiReport.trim() === '' ? (
+                          <p className="text-slate-400 dark:text-slate-500 italic">
+                            No AI analysis report to preview yet.
+                          </p>
+                        ) : (
+                          parseMinimalMarkdownBlocks(selectedEntry.aiReport).map((block, bIdx) => {
+                            if (block.type === 'heading') {
+                              const sizeCls =
+                                block.level === 1
+                                  ? 'text-sm font-bold text-slate-900 dark:text-white'
+                                  : block.level === 2
+                                    ? 'text-xs font-bold text-slate-900 dark:text-slate-100'
+                                    : 'text-xs font-semibold text-slate-800 dark:text-slate-200';
+                              return (
+                                <h4 key={bIdx} className={sizeCls}>
+                                  {renderInlineTokens(block.inlines)}
+                                </h4>
+                              );
+                            }
+                            if (block.type === 'list') {
+                              return (
+                                <ul key={bIdx} className="list-disc pl-4 space-y-1 text-slate-700 dark:text-slate-200">
+                                  {block.items.map((item, liIdx) => (
+                                    <li key={liIdx}>{renderInlineTokens(item)}</li>
+                                  ))}
+                                </ul>
+                              );
+                            }
+                            if (block.type === 'codeBlock') {
+                              return (
+                                <pre
+                                  key={bIdx}
+                                  className="nowheel p-2 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto"
+                                >
+                                  <code>{block.code}</code>
+                                </pre>
+                              );
+                            }
+                            return (
+                              <p key={bIdx} className="text-slate-700 dark:text-slate-200">
+                                {renderInlineTokens(block.inlines)}
+                              </p>
+                            );
+                          })
+                        )}
+                      </div>
                     ) : (
-                      parseMinimalMarkdownBlocks(selectedEntry.aiReport).map((block, bIdx) => {
-                        if (block.type === 'heading') {
-                          const sizeCls =
-                            block.level === 1
-                              ? 'text-sm font-bold text-slate-900 dark:text-white'
-                              : block.level === 2
-                                ? 'text-xs font-bold text-slate-900 dark:text-slate-100'
-                                : 'text-xs font-semibold text-slate-800 dark:text-slate-200';
-                          return (
-                            <h4 key={bIdx} className={sizeCls}>
-                              {renderInlineTokens(block.inlines)}
-                            </h4>
+                      <textarea
+                        id={`dsa-report-${id}`}
+                        rows={focusLayout ? 9 : 7}
+                        value={selectedEntry.aiReport}
+                        onChange={(e) => {
+                          const nextReport = e.target.value;
+                          const parsed = parseDsaAiReport(nextReport);
+                          const patch: Partial<DsaProblemEntry> = { aiReport: nextReport };
+                          if (selectedEntry.aiScore === undefined && parsed.aiScore !== null) {
+                            patch.aiScore = parsed.aiScore;
+                          }
+                          if (
+                            selectedEntry.improveNext.trim() === '' &&
+                            selectedEntry.improveItems.length === 0 &&
+                            parsed.improveItems.length > 0
+                          ) {
+                            patch.improveItems = parsed.improveItems;
+                            patch.improveNext = parsed.improveNext;
+                          }
+                          updateSelectedEntry(patch);
+                        }}
+                        placeholder="Paste the AI interview critique here..."
+                        className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                      />
+                    )}
+                    {selectedEntry.aiReport.trim() !== '' &&
+                      (() => {
+                        const parsedPreview = parseDsaAiReport(selectedEntry.aiReport);
+                        const parts: string[] = [];
+                        if (parsedPreview.aiScore !== null) {
+                          parts.push(`score ${parsedPreview.aiScore}`);
+                        }
+                        if (parsedPreview.improveItems.length > 0) {
+                          parts.push(
+                            `${parsedPreview.improveItems.length} ${
+                              parsedPreview.improveItems.length === 1
+                                ? 'improve point'
+                                : 'improve points'
+                            }`
                           );
                         }
-                        if (block.type === 'list') {
-                          return (
-                            <ul key={bIdx} className="list-disc pl-4 space-y-1 text-slate-700 dark:text-slate-200">
-                              {block.items.map((item, liIdx) => (
-                                <li key={liIdx}>{renderInlineTokens(item)}</li>
-                              ))}
-                            </ul>
-                          );
+                        if (parsedPreview.drillSummary) {
+                          parts.push(`drill ${parsedPreview.drillSummary}`);
                         }
-                        if (block.type === 'codeBlock') {
+                        if (parts.length > 0) {
                           return (
-                            <pre
-                              key={bIdx}
-                              className="nowheel p-2 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto"
-                            >
-                              <code>{block.code}</code>
-                            </pre>
+                            <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                              Read from report: {parts.join(' · ')}
+                            </p>
                           );
                         }
                         return (
-                          <p key={bIdx} className="text-slate-700 dark:text-slate-200">
-                            {renderInlineTokens(block.inlines)}
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Could not read the format. Fill the score and improve points manually.
                           </p>
                         );
-                      })
+                      })()}
+                  </div>
+
+                  {/* What to improve next textarea + Checklist items */}
+                  <div className="space-y-2">
+                    <label
+                      htmlFor={`dsa-improve-${id}`}
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      What to improve next
+                    </label>
+                    {selectedEntry.improveItems.length > 0 && (
+                      <div className="space-y-1 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2">
+                        {selectedEntry.improveItems.map((item) => (
+                          <label
+                            key={item.id}
+                            className="flex items-start gap-2 text-xs cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={item.done}
+                              onChange={() =>
+                                updateSelectedEntry({
+                                  improveItems: selectedEntry.improveItems.map((it) =>
+                                    it.id === item.id ? { ...it, done: !it.done } : it
+                                  ),
+                                })
+                              }
+                              className="mt-0.5 accent-emerald-600 rounded"
+                            />
+                            <span
+                              className={
+                                item.done
+                                  ? 'line-through text-slate-400 dark:text-slate-500'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }
+                            >
+                              {item.text}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     )}
+                    <textarea
+                      id={`dsa-improve-${id}`}
+                      rows={focusLayout ? 5 : 4}
+                      value={selectedEntry.improveNext}
+                      onChange={(e) => updateSelectedEntry({ improveNext: e.target.value })}
+                      placeholder="Key action items to apply before your next solve or revision..."
+                      className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
+                    />
                   </div>
-                ) : (
-                  <textarea
-                    id={`dsa-report-${id}`}
-                    rows={focusLayout ? 9 : 7}
-                    value={selectedEntry.aiReport}
-                    onChange={(e) => {
-                      const nextReport = e.target.value;
-                      const parsed = parseDsaAiReport(nextReport);
-                      const patch: Partial<DsaProblemEntry> = { aiReport: nextReport };
-                      if (selectedEntry.aiScore === undefined && parsed.aiScore !== null) {
-                        patch.aiScore = parsed.aiScore;
-                      }
-                      if (
-                        selectedEntry.improveNext.trim() === '' &&
-                        selectedEntry.improveItems.length === 0 &&
-                        parsed.improveItems.length > 0
-                      ) {
-                        patch.improveItems = parsed.improveItems;
-                        patch.improveNext = parsed.improveNext;
-                      }
-                      updateSelectedEntry(patch);
-                    }}
-                    placeholder="Paste the AI interview critique here..."
-                    className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
-                  />
-                )}
-                {selectedEntry.aiReport.trim() !== '' &&
-                  (() => {
-                    const parsedPreview = parseDsaAiReport(selectedEntry.aiReport);
-                    const parts: string[] = [];
-                    if (parsedPreview.aiScore !== null) {
-                      parts.push(`score ${parsedPreview.aiScore}`);
-                    }
-                    if (parsedPreview.improveItems.length > 0) {
-                      parts.push(
-                        `${parsedPreview.improveItems.length} ${
-                          parsedPreview.improveItems.length === 1
-                            ? 'improve point'
-                            : 'improve points'
-                        }`
-                      );
-                    }
-                    if (parsedPreview.drillSummary) {
-                      parts.push(`drill ${parsedPreview.drillSummary}`);
-                    }
-                    if (parts.length > 0) {
-                      return (
-                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                          Read from report: {parts.join(' · ')}
-                        </p>
-                      );
-                    }
-                    return (
-                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                        Could not read the format. Fill the score and improve points manually.
-                      </p>
-                    );
-                  })()}
-              </div>
 
-              {/* 13. Big "What to improve next" textarea + Checklist items */}
-              <div className="space-y-2">
-                <label
-                  htmlFor={`dsa-improve-${id}`}
-                  className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
-                >
-                  What to improve next
-                </label>
-                {selectedEntry.improveItems.length > 0 && (
-                  <div className="space-y-1 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2">
-                    {selectedEntry.improveItems.map((item) => (
-                      <label
-                        key={item.id}
-                        className="flex items-start gap-2 text-xs cursor-pointer select-none"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={item.done}
-                          onChange={() =>
-                            updateSelectedEntry({
-                              improveItems: selectedEntry.improveItems.map((it) =>
-                                it.id === item.id ? { ...it, done: !it.done } : it
-                              ),
-                            })
-                          }
-                          className="mt-0.5 accent-emerald-600 rounded"
-                        />
-                        <span
-                          className={
-                            item.done
-                              ? 'line-through text-slate-400 dark:text-slate-500'
-                              : 'text-slate-700 dark:text-slate-200'
-                          }
-                        >
-                          {item.text}
-                        </span>
-                      </label>
-                    ))}
+                  {/* Applied last time's advice? Yes/Partly/No */}
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Applied last time&apos;s advice?
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {APPLIED_OPTIONS.map((opt) => {
+                        const active = selectedEntry.appliedPrevious === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedEntry({
+                                appliedPrevious: active ? undefined : opt.value,
+                              })
+                            }
+                            className={`px-3 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                              active
+                                ? opt.value === 'yes'
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : opt.value === 'partly'
+                                    ? 'bg-amber-600 border-amber-600 text-white'
+                                    : 'bg-rose-600 border-rose-600 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-                <textarea
-                  id={`dsa-improve-${id}`}
-                  rows={focusLayout ? 5 : 4}
-                  value={selectedEntry.improveNext}
-                  onChange={(e) => updateSelectedEntry({ improveNext: e.target.value })}
-                  placeholder="Key action items to apply before your next solve or revision..."
-                  className="nodrag nowheel w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs leading-relaxed outline-none focus:border-amber-500"
-                />
-              </div>
-
-              {/* 14. "Applied last time's advice?" Yes/Partly/No */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Applied last time&apos;s advice?
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {APPLIED_OPTIONS.map((opt) => {
-                    const active = selectedEntry.appliedPrevious === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          updateSelectedEntry({
-                            appliedPrevious: active ? undefined : opt.value,
-                          })
-                        }
-                        className={`px-3 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                          active
-                            ? opt.value === 'yes'
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : opt.value === 'partly'
-                                ? 'bg-amber-600 border-amber-600 text-white'
-                                : 'bg-rose-600 border-rose-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
                 </div>
-              </div>
+              )}
             </div>
           </div>
         )}
