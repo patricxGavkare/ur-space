@@ -6,6 +6,45 @@ interface Size {
   height: number;
 }
 
+/** Returns true if an individual node's position is locked. */
+export function isNodePositionLocked(node?: Pick<Node, 'data'> | null): boolean {
+  return Boolean((node?.data as Record<string, unknown> | undefined)?.positionLocked);
+}
+
+/** Pure helper returning true only when neither global lock nor per-card lock blocks dragging. */
+export function isNodeMovable(
+  node: Pick<Node, 'data' | 'draggable'> | null | undefined,
+  globalLock = false
+): boolean {
+  if (!node) return false;
+  return !globalLock && !isNodePositionLocked(node);
+}
+
+/**
+ * Clones a node for duplication, always clearing positionLocked so the copy
+ * starts unlocked while preserving the rest of the node's data and styling.
+ */
+export function duplicateNodeForCanvas(
+  node: Node,
+  newId: string,
+  offset: { x: number; y: number } = { x: 24, y: 24 }
+): Node {
+  const clonedData = JSON.parse(JSON.stringify(node.data ?? {})) as Record<string, unknown>;
+  delete clonedData.positionLocked;
+  return {
+    ...node,
+    id: newId,
+    selected: false,
+    draggable: true,
+    position: {
+      x: Math.round(node.position.x + offset.x),
+      y: Math.round(node.position.y + offset.y),
+    },
+    ...(node.style ? { style: { ...node.style } } : {}),
+    data: clonedData,
+  };
+}
+
 const DEFAULT_SIZES: Record<string, Size> = {
   sticky: { width: 216, height: 136 },
   todo: { width: 288, height: 270 },

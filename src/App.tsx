@@ -118,6 +118,7 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     const data = { ...(n.data as Record<string, unknown>) };
     delete data.onDelete;
     delete data.onUpdate;
+    delete data.onTogglePositionLock;
     delete data.onActivity;
     delete data.onEditSketch;
     delete data.onToast;

@@ -20,6 +20,7 @@ export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
 export interface NodeCallbacks {
   onDelete?: (id: string) => void;
   onUpdate?: (id: string, patch: Record<string, unknown>, recordHistory?: boolean) => void;
+  onTogglePositionLock?: (id: string) => void;
   onActivity?: (action: string, targetNodeId?: string) => void;
   onEditSketch?: (id: string) => void;
   onToast?: (message: string) => void;
@@ -35,6 +36,7 @@ export interface StickyData extends Record<string, unknown> {
   content: string;
   color: StickyColor;
   font?: 'hand' | 'clean';
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
@@ -47,6 +49,7 @@ export interface TodoItem {
 export interface TodoData extends Record<string, unknown> {
   title: string;
   items: TodoItem[];
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
@@ -71,6 +74,7 @@ export interface HabitData extends Record<string, unknown> {
   title: string;
   habits: HabitItem[];
   showHeatmap?: boolean;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
@@ -85,6 +89,7 @@ export interface FileLinkData extends Record<string, unknown> {
   note?: string;
   imageAspect?: number;
   manuallyResized?: boolean;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
@@ -94,6 +99,7 @@ export interface GroupZoneData extends Record<string, unknown> {
   color: string;
   fontSize?: number;
   controlsCollapsed?: boolean;
+  positionLocked?: boolean;
 }
 
 export interface SketchStroke {
@@ -107,21 +113,25 @@ export interface SketchData extends Record<string, unknown> {
   strokes: SketchStroke[];
   canvasW: number;
   canvasH: number;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
 export interface JournalNodeData extends Record<string, unknown> {
   title?: string;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
 export interface SleepNodeData extends Record<string, unknown> {
   title?: string;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
 export interface DsaNodeData extends Record<string, unknown> {
   title?: string;
+  positionLocked?: boolean;
   updatedAt?: string;
 }
 
