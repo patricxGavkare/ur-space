@@ -819,4 +819,207 @@ export function evaluateDayInStore(
   };
 }
 
+export interface ChecklistHeatCell {
+  date: string;
+  heading: string;
+  hasEntry: boolean;
+  done: number;
+  total: number;
+  pct: number;
+  missedTexts: string[];
+}
+
+export interface ChecklistDaySummary {
+  date: string;
+  heading: string;
+  done: number;
+  total: number;
+  pct: number;
+  missedTexts: string[];
+  tasks: DayTask[];
+}
+
+export interface ChecklistSkippedTaskStat {
+  key: string;
+  text: string;
+  totalCount: number;
+  missedCount: number;
+  missRatePct: number;
+}
+
+export interface DailyChecklistHistorySummary {
+  thresholdPct: number;
+  currentStreak: number;
+  bestStreak: number;
+  totalLoggedDays: number;
+  avgCompletionPct: number;
+  heat30Days: ChecklistHeatCell[];
+  days: ChecklistDaySummary[];
+  topSkipped: ChecklistSkippedTaskStat[];
+}
+
+function summarizeDayStats(day: DayList | undefined): {
+  done: number;
+  total: number;
+  pct: number;
+  missedTexts: string[];
+} {
+  if (!day || !Array.isArray(day.tasks) || day.tasks.length === 0) {
+    return { done: 0, total: 0, pct: 0, missedTexts: [] };
+  }
+  let done = 0;
+  const missedTexts: string[] = [];
+  for (const t of day.tasks) {
+    if (t.done) {
+      done += 1;
+    } else {
+      missedTexts.push(t.text);
+    }
+  }
+  const total = day.tasks.length;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  return { done, total, pct, missedTexts };
+}
+
+/**
+ * Computes streaks (days >= thresholdPct), 30-day heat strip, per-day list with missed items,
+ * and top 5 most-skipped tasks. Skipped calendar days without a DayList count as no data (never 0%).
+ */
+export function computeDailyChecklistHistory(
+  store: DailyChecklistStore,
+  todayKey: string
+): DailyChecklistHistorySummary {
+  const rawThreshold = Number(store.settings.streakThresholdPct ?? 80);
+  const thresholdPct = Number.isFinite(rawThreshold)
+    ? Math.max(1, Math.min(100, Math.round(rawThreshold)))
+    : 80;
+
+  const validDatesAsc = Object.keys(store.days)
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= todayKey)
+    .sort();
+
+  const qualifies = (dateKey: string): boolean => {
+    const day = store.days[dateKey];
+    if (!day || day.tasks.length === 0) return false;
+    const { pct } = summarizeDayStats(day);
+    return pct >= thresholdPct;
+  };
+
+  let bestStreak = 0;
+  let running = 0;
+  let prevQualifyingDate: string | null = null;
+  for (const dateKey of validDatesAsc) {
+    if (qualifies(dateKey)) {
+      if (prevQualifyingDate && shiftDateKey(prevQualifyingDate, 1) === dateKey) {
+        running += 1;
+      } else {
+        running = 1;
+      }
+      prevQualifyingDate = dateKey;
+      if (running > bestStreak) bestStreak = running;
+    } else {
+      running = 0;
+      prevQualifyingDate = null;
+    }
+  }
+
+  let currentStreak = 0;
+  let cursor = qualifies(todayKey) ? todayKey : shiftDateKey(todayKey, -1);
+  while (qualifies(cursor)) {
+    currentStreak += 1;
+    cursor = shiftDateKey(cursor, -1);
+  }
+
+  const heat30Days: ChecklistHeatCell[] = [];
+  for (let i = 29; i >= 0; i--) {
+    const dKey = shiftDateKey(todayKey, -i);
+    const day = store.days[dKey];
+    if (!day) {
+      heat30Days.push({
+        date: dKey,
+        heading: formatChecklistHeadingDate(dKey),
+        hasEntry: false,
+        done: 0,
+        total: 0,
+        pct: 0,
+        missedTexts: [],
+      });
+    } else {
+      const stats = summarizeDayStats(day);
+      heat30Days.push({
+        date: dKey,
+        heading: formatChecklistHeadingDate(dKey),
+        hasEntry: true,
+        ...stats,
+      });
+    }
+  }
+
+  const tplNameMap = new Map(store.template.map((t) => [t.id, t.text]));
+  const taskTotals = new Map<string, { text: string; totalCount: number; missedCount: number }>();
+  const daysDesc: ChecklistDaySummary[] = [];
+  let pctSum = 0;
+  let pctDays = 0;
+
+  for (let i = validDatesAsc.length - 1; i >= 0; i--) {
+    const dKey = validDatesAsc[i];
+    const day = store.days[dKey];
+    if (!day) continue;
+    const stats = summarizeDayStats(day);
+    if (stats.total > 0) {
+      pctSum += stats.pct;
+      pctDays += 1;
+    }
+    daysDesc.push({
+      date: dKey,
+      heading: formatChecklistHeadingDate(dKey),
+      ...stats,
+      tasks: day.tasks,
+    });
+
+    for (const task of day.tasks) {
+      const key = task.templateId ? `tpl:${task.templateId}` : `txt:${task.text.trim().toLowerCase()}`;
+      const displayText =
+        (task.templateId ? tplNameMap.get(task.templateId) : undefined) || task.text;
+      const existing = taskTotals.get(key) ?? {
+        text: displayText,
+        totalCount: 0,
+        missedCount: 0,
+      };
+      existing.totalCount += 1;
+      if (!task.done) existing.missedCount += 1;
+      taskTotals.set(key, existing);
+    }
+  }
+
+  const topSkipped: ChecklistSkippedTaskStat[] = Array.from(taskTotals.entries())
+    .map(([key, item]) => ({
+      key,
+      text: item.text,
+      totalCount: item.totalCount,
+      missedCount: item.missedCount,
+      missRatePct:
+        item.totalCount > 0 ? Math.round((item.missedCount / item.totalCount) * 100) : 0,
+    }))
+    .filter((s) => s.missedCount > 0 && s.totalCount > 0)
+    .sort((a, b) => {
+      if (b.missRatePct !== a.missRatePct) return b.missRatePct - a.missRatePct;
+      if (b.missedCount !== a.missedCount) return b.missedCount - a.missedCount;
+      return b.totalCount - a.totalCount;
+    })
+    .slice(0, 5);
+
+  return {
+    thresholdPct,
+    currentStreak,
+    bestStreak,
+    totalLoggedDays: validDatesAsc.length,
+    avgCompletionPct: pctDays > 0 ? Math.round(pctSum / pctDays) : 0,
+    heat30Days,
+    days: daysDesc,
+    topSkipped,
+  };
+}
+
+
 

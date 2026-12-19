@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Circle,
   GripVertical,
+  History,
   Lock,
   Plus,
   Settings2,
@@ -60,6 +61,7 @@ import {
 } from '../../utils/dailyChecklistLogic';
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
+import { DailyChecklistHistoryModal } from '../DailyChecklistHistoryModal';
 
 type DailyChecklistCardData = DailyChecklistNodeData & NodeCallbacks;
 
@@ -80,6 +82,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
   const [activeDate, setActiveDate] = useState<string>(() => getEffectiveDateKey(new Date(), 0));
   const [unlockedPastDate, setUnlockedPastDate] = useState<string | null>(null);
   const [editingRoutine, setEditingRoutine] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [newOneOffText, setNewOneOffText] = useState('');
   const [newRoutineText, setNewRoutineText] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -421,6 +424,15 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
           {saveStatus === 'saving' && (
             <span className="text-[11px] text-slate-400 dark:text-slate-300 mr-1">Saving</span>
           )}
+          <button
+            type="button"
+            onClick={() => setIsHistoryOpen(true)}
+            title="View checklist history"
+            aria-label="Checklist history"
+            className="p-1 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition"
+          >
+            <History className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => setEditingRoutine((prev) => !prev)}
@@ -919,6 +931,14 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
           selected ? '!opacity-100' : ''
         }`}
       />
+
+      {isHistoryOpen && store && (
+        <DailyChecklistHistoryModal
+          store={store}
+          todayKey={todayKey}
+          onClose={() => setIsHistoryOpen(false)}
+        />
+      )}
     </div>
   );
 };
