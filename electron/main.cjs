@@ -5,6 +5,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { createLogger } = require('./logger.cjs');
 const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
+const { createUiStateManager } = require('./uiState.cjs');
 
 let mainWindow = null;
 
@@ -41,7 +42,28 @@ function getUserDataPaths() {
     userData,
     secretsFile: path.join(userData, 'secrets.json'),
     thumbsDir: path.join(userData, 'thumbs'),
+    uiStateFile: path.join(userData, 'ui-state.json'),
   };
+}
+
+const uiStateManager = createUiStateManager({
+  getFilePath: () => getUserDataPaths().uiStateFile,
+  getDocumentsDir: () => {
+    try {
+      return app.getPath('documents');
+    } catch {
+      return undefined;
+    }
+  },
+  logger,
+});
+
+function getDialogDefaultPath(kind) {
+  return uiStateManager.getDialogDefaultPath(kind);
+}
+
+function rememberDialogDir(kind, pickedPath) {
+  return uiStateManager.rememberDialogDir(kind, pickedPath);
 }
 
 function createWindow() {
