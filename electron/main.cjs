@@ -6,6 +6,7 @@ const { pathToFileURL } = require('url');
 const { createLogger } = require('./logger.cjs');
 const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
 const { createUiStateManager } = require('./uiState.cjs');
+const { getFileIdentity } = require('./fileRelink.cjs');
 
 let mainWindow = null;
 
@@ -649,6 +650,10 @@ ipcMain.handle('export:pdf', async (_event, payload) => {
 });
 
 // 6. File Existence & Cached Native Thumbnails
+ipcMain.handle('file:identity', async (_event, filePath) => {
+  return getFileIdentity(filePath);
+});
+
 ipcMain.handle('file:exists', async (_event, filePath) => {
   if (!filePath || typeof filePath !== 'string') return false;
   try {

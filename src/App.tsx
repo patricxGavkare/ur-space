@@ -98,6 +98,7 @@ import {
   sortZonesFirst,
   tidyImagesInZone,
 } from './utils/canvasLayout';
+import { extractParentDir } from './utils/filePath';
 
 function cloneSnapshot(nodes: Node[], edges: Edge[]): CanvasSnapshot {
   return {
@@ -959,6 +960,32 @@ function CanvasApp({
     dragSnapshotRef.current = cloneSnapshot(nodesRef.current, edgesRef.current);
   }, [flushPendingEditSnapshot]);
 
+  const stampFileNodesIdentity = useCallback(
+    (createdNodes: Node[]) => {
+      const electronApi = getElectronBridge();
+      if (!electronApi?.fileIdentity) return;
+      for (const created of createdNodes) {
+        const fp = String((created.data as { filePath?: unknown })?.filePath || '');
+        if (!fp) continue;
+        const parentDir = extractParentDir(fp);
+        void electronApi.fileIdentity(fp).then((identity) => {
+          if (!identity) return;
+          handleUpdateNode(
+            created.id,
+            {
+              fileId: identity.fileId,
+              size: identity.size,
+              mtimeMs: identity.mtimeMs,
+              ...(parentDir !== undefined ? { lastDir: parentDir } : {}),
+            },
+            false
+          );
+        });
+      }
+    },
+    [handleUpdateNode]
+  );
+
   const onNodeDragStop: OnNodeDrag<Node> = useCallback(
     (_event, node) => {
       if (dragSnapshotRef.current) {
@@ -1076,6 +1103,7 @@ function CanvasApp({
             }
             return next;
           });
+          stampFileNodesIdentity(createdFileNodes);
 
           const activityLabel =
             pickedFiles.length === 1
@@ -1162,7 +1190,15 @@ function CanvasApp({
         return newNode.type === 'groupZone' ? next : applyZoneContainment(next, newNode.id);
       });
     },
-    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
+    [
+      flushPendingEditSnapshot,
+      screenToFlowPosition,
+      pushSnapshot,
+      setNodes,
+      stampFileNodesIdentity,
+      logActivity,
+      showToast,
+    ]
   );
 
   // Dynamic AI Workspace Generation
@@ -1584,17 +1620,9 @@ function CanvasApp({
       });
 
       const firstPath = String((newFileNodes[0]?.data as { filePath?: unknown })?.filePath || '');
-      const lastSep = Math.max(firstPath.lastIndexOf('\\'), firstPath.lastIndexOf('/'));
-      if (lastSep >= 0) {
-        const firstDir =
-          lastSep === 0
-            ? '/'
-            : lastSep === 2 && firstPath[1] === ':'
-              ? firstPath.slice(0, 3)
-              : firstPath.slice(0, lastSep);
-        if (firstDir) {
-          void electronApi?.rememberDir?.(firstDir);
-        }
+      const firstDir = extractParentDir(firstPath);
+      if (firstDir) {
+        void electronApi?.rememberDir?.(firstDir);
       }
 
       pushSnapshot();
@@ -1605,13 +1633,14 @@ function CanvasApp({
         }
         return next;
       });
+      stampFileNodesIdentity(newFileNodes);
 
       const label =
         files.length === 1 ? `Pinned "${files[0].name}"` : `Pinned ${files.length} files`;
       logActivity(label);
       showToast(label);
     },
-    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, logActivity, showToast]
+    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, stampFileNodesIdentity, logActivity, showToast]
   );
 
   const handleChangeWheelMode = useCallback((mode: CanvasWheelMode) => {

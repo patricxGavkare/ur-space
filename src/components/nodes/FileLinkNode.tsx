@@ -26,6 +26,7 @@ import {
 import { getElectronBridge } from '../../services/storage';
 import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
 import { computeImageCardSize } from '../../utils/canvasLayout';
+import { extractParentDir } from '../../utils/filePath';
 import { ImageLightbox } from '../ImageLightbox';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
@@ -72,10 +73,31 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const previewHiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const onImageMetricsRef = useRef(nodeData.onImageMetrics);
+  const onUpdateRef = useRef(nodeData.onUpdate);
+  const identityStateRef = useRef({
+    fileId: nodeData.fileId,
+    size: nodeData.size,
+    mtimeMs: nodeData.mtimeMs,
+    lastDir: nodeData.lastDir,
+  });
 
   useEffect(() => {
     onImageMetricsRef.current = nodeData.onImageMetrics;
-  }, [nodeData.onImageMetrics]);
+    onUpdateRef.current = nodeData.onUpdate;
+    identityStateRef.current = {
+      fileId: nodeData.fileId,
+      size: nodeData.size,
+      mtimeMs: nodeData.mtimeMs,
+      lastDir: nodeData.lastDir,
+    };
+  }, [
+    nodeData.onImageMetrics,
+    nodeData.onUpdate,
+    nodeData.fileId,
+    nodeData.size,
+    nodeData.mtimeMs,
+    nodeData.lastDir,
+  ]);
 
   useEffect(() => {
     if (!isImageCard) return;
@@ -227,6 +249,32 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       if (cancelled) return;
 
       setIsMissing(!exists);
+
+      if (exists && electronApi.fileIdentity) {
+        const identity = await electronApi.fileIdentity(filePath);
+        if (!cancelled && identity) {
+          const parentDir = extractParentDir(filePath);
+          const prev = identityStateRef.current;
+          const needsStamp =
+            prev.fileId !== identity.fileId ||
+            prev.size !== identity.size ||
+            prev.mtimeMs === undefined ||
+            Math.abs(prev.mtimeMs - identity.mtimeMs) > 1 ||
+            (parentDir !== undefined && prev.lastDir !== parentDir);
+          if (needsStamp) {
+            onUpdateRef.current?.(
+              id,
+              {
+                fileId: identity.fileId,
+                size: identity.size,
+                mtimeMs: identity.mtimeMs,
+                ...(parentDir !== undefined ? { lastDir: parentDir } : {}),
+              },
+              false
+            );
+          }
+        }
+      }
 
       const supportsThumbnail =
         fileType === 'image' || fileType === 'pdf' || fileType === 'word';

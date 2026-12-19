@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('electron', {
   annotationsAcceptRecovery: () => ipcRenderer.invoke('annotations:accept-recovery'),
   secretSet: (name, value) => ipcRenderer.invoke('secret:set', name, value),
   secretGet: (name) => ipcRenderer.invoke('secret:get', name),
+  fileIdentity: (filePath) => ipcRenderer.invoke('file:identity', filePath),
   fileExists: (filePath) => ipcRenderer.invoke('file:exists', filePath),
   fileThumbnail: (filePath, size) => ipcRenderer.invoke('file:thumbnail', filePath, size),
   fileReadImage: (filePath) => ipcRenderer.invoke('file:read-image', filePath),

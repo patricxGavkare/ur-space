@@ -78,6 +78,10 @@ export interface FileLinkData extends Record<string, unknown> {
   fileName: string;
   filePath: string;
   fileType: 'pdf' | 'word' | 'code' | 'image' | 'generic';
+  fileId?: string | null;
+  size?: number;
+  mtimeMs?: number;
+  lastDir?: string;
   note?: string;
   imageAspect?: number;
   manuallyResized?: boolean;
@@ -179,6 +183,12 @@ export interface SelectedFileInfo extends Record<string, unknown> {
   fileType: FileLinkData['fileType'];
 }
 
+export interface FileIdentityResult {
+  fileId: string | null;
+  size: number;
+  mtimeMs: number;
+}
+
 export interface FileThumbnailResult {
   dataUrl: string;
   width: number;
@@ -219,6 +229,7 @@ export interface ElectronBridge {
   annotationsAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
+  fileIdentity?: (filePath: string) => Promise<FileIdentityResult | null>;
   fileExists?: (filePath: string) => Promise<boolean>;
   fileThumbnail?: (filePath: string, size?: number) => Promise<FileThumbnailResult | string | null>;
   fileReadImage?: (filePath: string) => Promise<string | null>;
