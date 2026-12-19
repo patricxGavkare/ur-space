@@ -86,6 +86,13 @@ import {
   loadAnnotationsStoreAsync,
   saveAnnotationsStoreDetailedAsync,
 } from './services/annotationStorage';
+import {
+  acceptDailyChecklistRecoveryAsync,
+  DAILY_CHECKLIST_UPDATED_EVENT,
+  flushDailyChecklistSaveSync,
+  loadDailyChecklistStoreAsync,
+  saveDailyChecklistStoreDetailedAsync,
+} from './services/dailyChecklistStorage';
 import { exportAllDataJson, parseAndValidateFullBackup } from './services/fullBackup';
 import { RECHECK_MISSING_FILES_EVENT } from './services/fileRelinkQueue';
 import { generateWorkspacePlan } from './services/gemini';
@@ -364,6 +371,7 @@ function CanvasApp({
       flushSleepSaveSync();
       flushDsaSaveSync();
       flushAnnotationsSaveSync();
+      flushDailyChecklistSaveSync();
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1346,6 +1354,11 @@ function CanvasApp({
           data: { title: 'DSA Journal' },
           activity: 'Added DSA Journal card',
         },
+        dailyChecklist: {
+          size: { width: 340, height: 440 },
+          data: { title: 'Daily Checklist' },
+          activity: 'Added Daily Checklist card',
+        },
       };
 
       const tpl = templates[type];
@@ -1555,18 +1568,27 @@ function CanvasApp({
         nodesRef.current,
         edgesRef.current
       );
-      const [journalRes, sleepRes, dsaRes, annotationsRes] = await Promise.all([
+      const [journalRes, sleepRes, dsaRes, annotationsRes, dailyChecklistRes] = await Promise.all([
         loadJournalStoreAsync(),
         loadSleepStoreAsync(),
         loadDsaStoreAsync(),
         loadAnnotationsStoreAsync(),
+        loadDailyChecklistStoreAsync(),
       ]);
       const journalStore = 'store' in journalRes ? journalRes.store : null;
       const sleepStore = 'store' in sleepRes ? sleepRes.store : null;
       const dsaStore = 'store' in dsaRes ? dsaRes.store : null;
       const annotationsStore = 'store' in annotationsRes ? annotationsRes.store : null;
+      const dailyChecklistStore = 'store' in dailyChecklistRes ? dailyChecklistRes.store : null;
 
-      const json = exportAllDataJson(synced, journalStore, sleepStore, dsaStore, annotationsStore);
+      const json = exportAllDataJson(
+        synced,
+        journalStore,
+        sleepStore,
+        dsaStore,
+        annotationsStore,
+        dailyChecklistStore
+      );
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1574,7 +1596,7 @@ function CanvasApp({
       link.download = `ur-space-all-data-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      showToast('Exported ALL data (workspaces, journal, sleep, dsa, annotations, habits)');
+      showToast('Exported ALL data (workspaces, journal, sleep, dsa, annotations, checklist, habits)');
     })();
   }, [showToast]);
 
@@ -1639,6 +1661,18 @@ function CanvasApp({
               window.dispatchEvent(new Event(ANNOTATIONS_UPDATED_EVENT));
             }
 
+            if (validated.dailyChecklist) {
+              await loadDailyChecklistStoreAsync();
+              await acceptDailyChecklistRecoveryAsync(validated.dailyChecklist);
+              const dcSave = await saveDailyChecklistStoreDetailedAsync(validated.dailyChecklist, {
+                force: true,
+              });
+              if (!dcSave.ok) {
+                throw new Error('Failed to write restored daily checklist store to disk.');
+              }
+              window.dispatchEvent(new Event(DAILY_CHECKLIST_UPDATED_EVENT));
+            }
+
             // 4. Update React canvas state and preserve active workspace viewport
             recoveredInfoRef.current = null;
             diskConflictRef.current = false;
@@ -1680,6 +1714,9 @@ function CanvasApp({
               validated.journal ? `${s.journalEntryCount} journal entry/entries` : 'journal unchanged',
               validated.sleep ? `${s.sleepEntryCount} sleep log(s)` : 'sleep unchanged',
               validated.dsa ? `${s.dsaEntryCount} DSA problem(s)` : 'DSA unchanged',
+              validated.dailyChecklist
+                ? `${s.dailyChecklistDayCount} checklist day(s)`
+                : 'checklist unchanged',
               `${s.habitTrackerCount} habit tracker(s) (${s.totalHabits} habit(s))`,
             ].join(' · ');
 

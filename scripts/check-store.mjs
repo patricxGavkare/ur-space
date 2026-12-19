@@ -408,8 +408,64 @@ async function main() {
       assert.equal(syncOk, true);
     }
 
+    // 8. Daily Checklist store (dailyChecklist.json) resilience: corrupt recovery + accept gate + sync save
+    {
+      const dir = path.join(rootDir, 'dailyChecklistStore');
+      fs.mkdirSync(dir, { recursive: true });
+      const dcFile = path.join(dir, 'dailyChecklist.json');
+      const isValidDailyChecklist = (parsed) =>
+        Boolean(
+          parsed &&
+            typeof parsed === 'object' &&
+            Array.isArray(parsed.template) &&
+            parsed.settings &&
+            typeof parsed.settings === 'object' &&
+            !Array.isArray(parsed.settings) &&
+            parsed.days &&
+            typeof parsed.days === 'object' &&
+            !Array.isArray(parsed.days)
+        );
+      const backupDc = {
+        template: [{ id: 't1', text: '1 new DSA question', weekdays: [0, 1, 2, 3, 4, 5, 6], links: [{ kind: 'dsaFirstSolves', min: 1 }] }],
+        settings: { dayStartHour: 0, carryOver: false, streakThresholdPct: 80 },
+        days: {
+          '2026-12-19': {
+            date: '2026-12-19',
+            tasks: [{ id: 'dt1', templateId: 't1', text: '1 new DSA question', done: false, doneBy: null, oneOff: false, manualOverride: false }],
+          },
+        },
+      };
+      fs.writeFileSync(path.join(dir, 'dailyChecklist.bak1.json'), JSON.stringify(backupDc), 'utf8');
+      fs.writeFileSync(dcFile, '{ corrupt dailyChecklist json', 'utf8');
+
+      const ipc = createFakeIpcMain();
+      registerJsonFileStore({
+        ipcMain: ipc,
+        getUserDataDir: () => dir,
+        channelPrefix: 'dailyChecklist',
+        filePrefix: 'dailyChecklist',
+        isValid: isValidDailyChecklist,
+        retryDelayMs: 5,
+      });
+
+      const loaded = await ipc.invoke('dailyChecklist:load');
+      assert.equal(loaded.recoveredFrom, 'dailyChecklist.bak1.json');
+      assert.equal(loaded.template.length, 1);
+
+      const blocked = await ipc.invoke('dailyChecklist:save', backupDc);
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.reason, 'recovery-pending');
+
+      await ipc.invoke('dailyChecklist:accept-recovery');
+      const savedOk = await ipc.invoke('dailyChecklist:save', backupDc);
+      assert.equal(savedOk.ok, true);
+
+      const syncOk = ipc.sendSync('dailyChecklist:save-sync', backupDc);
+      assert.equal(syncOk, true);
+    }
+
     console.log(
-      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning, dsa.json, annotations.json).'
+      'Store resilience checks PASSED (normal save/load, corrupt recovery + accept gate, transient read retry, mtime conflict guard, missing file null, sync save, 10-backup & 14-day log pruning, dsa.json, annotations.json, dailyChecklist.json).'
     );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });

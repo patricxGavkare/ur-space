@@ -138,6 +138,7 @@ const DEFAULT_SIZES: Record<string, Size> = {
   journal: { width: 1100, height: 760 },
   sleep: { width: 680, height: 560 },
   dsa: { width: 1000, height: 720 },
+  dailyChecklist: { width: 340, height: 440 },
   groupZone: { width: 420, height: 300 },
 };
 

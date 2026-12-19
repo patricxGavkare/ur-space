@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { AnnotationsLoadResponse, AnnotationsStore } from './annotations';
+import type { DailyChecklistLoadResponse, DailyChecklistStore } from './dailyChecklist';
 import type { DsaLoadResponse, DsaStore } from './dsa';
 import type { JournalLoadResponse, JournalStore } from './journal';
 import type { SleepLoadResponse, SleepStore } from './sleep';
@@ -13,7 +14,8 @@ export type NodeType =
   | 'sketch'
   | 'journal'
   | 'sleep'
-  | 'dsa';
+  | 'dsa'
+  | 'dailyChecklist';
 
 export type StickyColor = 'yellow' | 'blue' | 'green' | 'purple' | 'pink';
 
@@ -130,6 +132,12 @@ export interface SleepNodeData extends Record<string, unknown> {
 }
 
 export interface DsaNodeData extends Record<string, unknown> {
+  title?: string;
+  positionLocked?: boolean;
+  updatedAt?: string;
+}
+
+export interface DailyChecklistNodeData extends Record<string, unknown> {
   title?: string;
   positionLocked?: boolean;
   updatedAt?: string;
@@ -256,6 +264,13 @@ export interface ElectronBridge {
   ) => Promise<boolean | IpcSaveResult>;
   annotationsSaveSync?: (data: AnnotationsStore, options?: { force?: boolean }) => boolean;
   annotationsAcceptRecovery?: () => Promise<boolean>;
+  dailyChecklistLoad?: () => Promise<DailyChecklistLoadResponse>;
+  dailyChecklistSave?: (
+    data: DailyChecklistStore,
+    options?: { force?: boolean }
+  ) => Promise<boolean | IpcSaveResult>;
+  dailyChecklistSaveSync?: (data: DailyChecklistStore, options?: { force?: boolean }) => boolean;
+  dailyChecklistAcceptRecovery?: () => Promise<boolean>;
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileIdentity?: (filePath: string) => Promise<FileIdentityResult | null>;

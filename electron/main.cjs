@@ -372,7 +372,21 @@ function isValidAnnotationsStoreObject(parsed) {
   );
 }
 
-// 4. File-based Workspace, Journal, Sleep, DSA & Annotations Stores
+function isValidDailyChecklistStoreObject(parsed) {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      Array.isArray(parsed.template) &&
+      parsed.settings &&
+      typeof parsed.settings === 'object' &&
+      !Array.isArray(parsed.settings) &&
+      parsed.days &&
+      typeof parsed.days === 'object' &&
+      !Array.isArray(parsed.days)
+  );
+}
+
+// 4. File-based Workspace, Journal, Sleep, DSA, Annotations & Daily Checklist Stores
 const storeHandles = [
   registerJsonFileStore({
     ipcMain,
@@ -412,6 +426,14 @@ const storeHandles = [
     channelPrefix: 'annotations',
     filePrefix: 'annotations',
     isValid: isValidAnnotationsStoreObject,
+    logger,
+  }),
+  registerJsonFileStore({
+    ipcMain,
+    getUserDataDir: () => app.getPath('userData'),
+    channelPrefix: 'dailyChecklist',
+    filePrefix: 'dailyChecklist',
+    isValid: isValidDailyChecklistStoreObject,
     logger,
   }),
 ];

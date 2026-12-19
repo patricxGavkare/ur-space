@@ -1,5 +1,6 @@
 import type { AnnotationsStore } from '../types/annotations';
 import type { HabitItem, Workspace, WorkspaceStore } from '../types/canvas';
+import type { DailyChecklistStore } from '../types/dailyChecklist';
 import type { DsaStore } from '../types/dsa';
 import type { JournalStore } from '../types/journal';
 import type { SleepStore } from '../types/sleep';
@@ -22,6 +23,7 @@ export interface FullBackupPayload {
   sleep: SleepStore | null;
   dsa?: DsaStore | null;
   annotations?: AnnotationsStore | null;
+  dailyChecklist?: DailyChecklistStore | null;
   habitData: ExportedHabitTrackerEntry[];
 }
 
@@ -34,6 +36,8 @@ export interface FullBackupRestoreSummary {
   dsaEntryCount: number;
   annotationDocCount: number;
   annotationItemCount: number;
+  dailyChecklistDayCount: number;
+  dailyChecklistTemplateCount: number;
   habitTrackerCount: number;
   totalHabits: number;
 }
@@ -44,6 +48,7 @@ export interface ValidatedFullBackup {
   sleep: SleepStore | null;
   dsa: DsaStore | null;
   annotations: AnnotationsStore | null;
+  dailyChecklist: DailyChecklistStore | null;
   summary: FullBackupRestoreSummary;
 }
 
@@ -87,7 +92,8 @@ export function exportAllDataJson(
   journalStore: JournalStore | null,
   sleepStore: SleepStore | null,
   dsaStore: DsaStore | null = null,
-  annotationsStore: AnnotationsStore | null = null
+  annotationsStore: AnnotationsStore | null = null,
+  dailyChecklistStore: DailyChecklistStore | null = null
 ): string {
   const payload: FullBackupPayload = {
     app: 'UR_SPACE',
@@ -98,6 +104,7 @@ export function exportAllDataJson(
     sleep: sleepStore,
     dsa: dsaStore,
     annotations: annotationsStore,
+    dailyChecklist: dailyChecklistStore,
     habitData: extractHabitDataFromWorkspaces(workspaceStore),
   };
   return JSON.stringify(payload, null, 2);
@@ -186,6 +193,13 @@ function validateAnnotationsStore(raw: unknown): AnnotationsStore {
   return raw as unknown as AnnotationsStore;
 }
 
+function validateDailyChecklistStore(raw: unknown): DailyChecklistStore {
+  if (!isRecord(raw) || !Array.isArray(raw.template) || !isRecord(raw.settings) || !isRecord(raw.days)) {
+    throw new Error('Invalid backup: dailyChecklist section is malformed.');
+  }
+  return raw as unknown as DailyChecklistStore;
+}
+
 export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBackup {
   let parsed: unknown;
   try {
@@ -222,6 +236,11 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
     annotations = validateAnnotationsStore(parsed.annotations);
   }
 
+  let dailyChecklist: DailyChecklistStore | null = null;
+  if (parsed.dailyChecklist !== undefined && parsed.dailyChecklist !== null) {
+    dailyChecklist = validateDailyChecklistStore(parsed.dailyChecklist);
+  }
+
   if (parsed.habitData !== undefined && parsed.habitData !== null) {
     if (!Array.isArray(parsed.habitData)) {
       throw new Error('Invalid backup: habitData must be an array.');
@@ -247,6 +266,8 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
         0
       )
     : 0;
+  const dailyChecklistDayCount = dailyChecklist ? Object.keys(dailyChecklist.days).length : 0;
+  const dailyChecklistTemplateCount = dailyChecklist ? dailyChecklist.template.length : 0;
 
   return {
     workspaces,
@@ -254,6 +275,7 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
     sleep,
     dsa,
     annotations,
+    dailyChecklist,
     summary: {
       workspaceCount: workspaces.workspaces.length,
       nodeCount: totalNodes,
@@ -263,6 +285,8 @@ export function parseAndValidateFullBackup(jsonText: string): ValidatedFullBacku
       dsaEntryCount,
       annotationDocCount,
       annotationItemCount,
+      dailyChecklistDayCount,
+      dailyChecklistTemplateCount,
       habitTrackerCount: extractedHabits.length,
       totalHabits,
     },
