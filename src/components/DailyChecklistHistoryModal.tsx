@@ -53,7 +53,7 @@ export const DailyChecklistHistoryModal: React.FC<DailyChecklistHistoryModalProp
               <History className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold tracking-tight">Daily Checklist History</h2>
+              <h2 className="text-sm font-bold tracking-tight">Daily To-Do List History</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Read-only view · Streak requires {summary.thresholdPct}% or higher completion
               </p>

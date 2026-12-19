@@ -1375,8 +1375,8 @@ function CanvasApp({
         },
         dailyChecklist: {
           size: { width: 340, height: 440 },
-          data: { title: 'Daily Checklist' },
-          activity: 'Added Daily Checklist card',
+          data: { title: 'Daily To-Do List' },
+          activity: 'Added Daily To-Do List card',
         },
       };
 

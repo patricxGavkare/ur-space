@@ -62,7 +62,7 @@ import {
   applyStarterBundle,
   AUTO_LINK_OPTIONS,
   computeDailyChecklistHistory,
-  deleteOneOffTask,
+  deleteDayTask,
   describeAutoLinkProgress,
   ensureDay,
   evaluateDayInStore,
@@ -480,9 +480,9 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     nodeData.onActivity?.(`Added daily task "${trimmed}"`, id);
   };
 
-  const handleDeleteOneOff = (taskId: string) => {
+  const handleDeleteTask = (taskId: string) => {
     if (!store || !canEditViewedDay) return;
-    persistStore(deleteOneOffTask(store, activeDate, taskId));
+    persistStore(deleteDayTask(store, activeDate, taskId));
   };
 
   const handleStartRenameTask = (task: DayTask) => {
@@ -752,16 +752,17 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDeleteOneOff(task.id)}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-500 transition"
-                  title="Remove task"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
               </>
             )}
+
+            <button
+              type="button"
+              onClick={() => handleDeleteTask(task.id)}
+              className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-500 transition"
+              title="Remove task"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
           </div>
         )}
       </div>
@@ -799,9 +800,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
           className="nodrag cursor-default font-semibold tracking-[-0.02em] text-sm truncate mr-1.5 flex items-center gap-1.5"
         >
           <span className="truncate">
-            {editingRoutine
-              ? 'Edit Routine'
-              : `Checklist for ${formatChecklistHeadingDate(activeDate)}`}
+            {editingRoutine ? 'Edit Routine' : 'Daily To-Do List'}
           </span>
         </div>
         <div className="nodrag flex items-center gap-0.5 shrink-0">
@@ -1204,28 +1203,28 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
         </div>
       ) : (
         <>
-          {/* Journal-Style Date Navigator Capsule */}
-          <div className="nodrag flex items-center justify-between gap-1.5 mb-2.5 shrink-0">
-            <div className="flex items-center gap-0.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5 shadow-xs flex-1 min-w-0 justify-between">
+          {/* Compact Journal-Style Date Navigator Capsule */}
+          <div className="nodrag flex items-center justify-between gap-2 mb-2.5 shrink-0">
+            <div className="inline-flex items-center gap-0.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-lg px-1 py-0.5 shadow-xs max-w-full">
               <button
                 type="button"
                 onClick={() => navigateToDate(shiftDateKey(activeDate, -1))}
-                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition shrink-0"
+                className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition shrink-0"
                 title="Previous day"
                 aria-label="Previous day"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
 
-              <div className="relative flex items-center justify-center min-w-0 flex-1">
+              <div className="relative flex items-center">
                 <button
                   type="button"
                   onClick={handleOpenDatePicker}
                   title="Pick a date"
-                  className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-700/60 transition min-w-0"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-200/50 dark:hover:bg-slate-700/60 transition"
                 >
-                  <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                  <span className="text-[11px] font-semibold tracking-tight truncate">
+                  <Calendar className="w-3 h-3 text-indigo-500 shrink-0" />
+                  <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
                     {formatReadableDate(activeDate)}
                   </span>
                 </button>
@@ -1246,20 +1245,20 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                 type="button"
                 disabled={activeDate >= todayKey}
                 onClick={() => navigateToDate(shiftDateKey(activeDate, 1))}
-                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 disabled:opacity-35 transition shrink-0"
+                className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 disabled:opacity-35 transition shrink-0"
                 title="Next day"
                 aria-label="Next day"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
 
-              <div className="w-[1px] h-3.5 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+              <div className="w-[1px] h-3 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
               <button
                 type="button"
                 onClick={() => navigateToDate(todayKey)}
                 disabled={isViewingToday}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition shrink-0 ${
+                className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition shrink-0 ${
                   isViewingToday
                     ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 cursor-default'
                     : 'hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
@@ -1275,7 +1274,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                 onClick={() =>
                   setUnlockedPastDate((prev) => (prev === activeDate ? null : activeDate))
                 }
-                className={`px-2 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition shrink-0 ${
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition shrink-0 ${
                   isReadOnlyPast
                     ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
                     : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'

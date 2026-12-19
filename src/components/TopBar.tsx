@@ -137,7 +137,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   : n.type === 'habit'
                   ? 'Habits'
                   : n.type === 'dailyChecklist'
-                    ? 'Daily Checklist'
+                    ? 'Daily To-Do List'
                     : n.type === 'todo'
                       ? 'To-Do'
                       : n.type === 'sketch'
@@ -467,7 +467,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 [
                   { type: 'sticky' as const, label: 'Sticky Note', icon: StickyNote, dotClass: 'bg-amber-400' },
                   { type: 'todo' as const, label: 'To-Do List', icon: CheckSquare, dotClass: 'bg-blue-400' },
-                  { type: 'dailyChecklist' as const, label: 'Daily Checklist', icon: ListChecks, dotClass: 'bg-emerald-400' },
+                  { type: 'dailyChecklist' as const, label: 'Daily To-Do List', icon: ListChecks, dotClass: 'bg-emerald-400' },
                   { type: 'habit' as const, label: 'Habit Tracker', icon: Flame, dotClass: 'bg-orange-400' },
                   { type: 'fileLink' as const, label: 'Pin File', icon: FileUp, dotClass: '' },
                   { type: 'groupZone' as const, label: 'Group Zone', icon: Layers, dotClass: '' },

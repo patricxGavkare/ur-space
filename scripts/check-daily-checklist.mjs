@@ -449,6 +449,10 @@ async function main() {
       false
     );
 
+    const deletedCountBefore = upgradedStore.days['2026-12-19'].tasks.length;
+    upgradedStore = logicMod.deleteDayTask(upgradedStore, '2026-12-19', promoteTarget.id);
+    assert.equal(upgradedStore.days['2026-12-19'].tasks.length, deletedCountBefore - 1);
+
     console.log(
       'Daily Checklist checks PASSED (midnight/dayStartHour rollover, weekdays, no back-fill, carry-over, template edit rules, evaluateLinks, blank DSA ignored, manualOverride, streaks, DST days, serialization, corrupt input, and zero NaN).'
     );

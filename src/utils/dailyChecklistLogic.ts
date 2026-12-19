@@ -623,6 +623,30 @@ export function deleteOneOffTask(
   };
 }
 
+/** Deletes any task (one-off or routine instance) from `dateKey`. */
+export function deleteDayTask(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string
+): DailyChecklistStore {
+  const day = store.days[dateKey];
+  if (!day) return store;
+  const filtered = day.tasks.filter((t) => t.id !== taskId);
+  if (filtered.length === day.tasks.length) return store;
+
+  return {
+    ...store,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: filtered,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
 export type HabitStoreInput =
   | HabitItem[]
   | ExportedHabitTrackerEntry[]
