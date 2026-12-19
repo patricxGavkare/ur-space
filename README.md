@@ -27,6 +27,14 @@ From that sketch, it evolved into a hardened, local-first Electron + React TypeS
 
 ---
 
+## 🖼️ Product Tour
+
+| Spatial Canvas & Habit Tracker | Full Workspace (DSA Journal, Sleep & Energy, Checklists) |
+| :---: | :---: |
+| ![UR_SPACE Spatial Canvas](docs/preview-dark.png) | ![UR_SPACE Analytics & Tracking Cards](docs/preview-workspace-cards.png) |
+
+---
+
 ## ✨ Core Features
 
 ### 🪐 Spatial Canvas & Visual Organization
