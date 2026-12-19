@@ -322,6 +322,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           const origW = typeof thumbRes === 'object' && thumbRes ? thumbRes.width : 0;
           const origH = typeof thumbRes === 'object' && thumbRes ? thumbRes.height : 0;
           setFailedThumbUrl(null);
+          setPreviewRenderFailed(false);
           setThumbnailUrl(resolvedUrl);
           setResolvedThumbKey(`${filePath}|${fileType}`);
           if (fileType === 'image' && origW > 0 && origH > 0) {
@@ -391,6 +392,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     );
     setCandidateMatches([]);
     setIsMissing(false);
+    setPreviewRenderFailed(false);
+    setRecheckTick((t) => t + 1);
 
     if (options.isAuto) {
       onActivityRef.current?.(`Relinked automatically: "${oldBase}" -> "${newBase}"`, id);
