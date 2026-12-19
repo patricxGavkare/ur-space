@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Link2,
   Pencil,
+  RefreshCw,
 } from 'lucide-react';
 import type { FileLinkData, NodeCallbacks, ResolvedFileMatch } from '../../types/canvas';
 import type { ImageAnnotationDoc } from '../../types/annotations';
@@ -26,6 +27,7 @@ import {
 import {
   emitAutoRelinkToast,
   enqueueFileResolve,
+  RECHECK_MISSING_FILES_EVENT,
 } from '../../services/fileRelinkQueue';
 import { getElectronBridge } from '../../services/storage';
 import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
@@ -43,6 +45,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [copied, setCopied] = useState(false);
   const [isMissing, setIsMissing] = useState(false);
   const [candidateMatches, setCandidateMatches] = useState<ResolvedFileMatch[]>([]);
+  const [isCheckingAgain, setIsCheckingAgain] = useState(false);
+  const [recheckTick, setRecheckTick] = useState(0);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
   const [resolvedThumbKey, setResolvedThumbKey] = useState<string>('');
@@ -82,6 +86,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     ((newPath: string, options: { isAuto: boolean; sourcePath: string }) => Promise<void>) | null
   >(null);
   const runResolveMovedRef = useRef<((targetPath: string) => Promise<void>) | null>(null);
+  const checkAndResolveRef = useRef<((forceRetry: boolean) => Promise<void>) | null>(null);
   const onUpdateRef = useRef(nodeData.onUpdate);
   const onActivityRef = useRef(nodeData.onActivity);
   const identityStateRef = useRef({
@@ -337,7 +342,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return () => {
       cancelled = true;
     };
-  }, [filePath, fileType, electronApi, id]);
+  }, [filePath, fileType, electronApi, id, recheckTick]);
 
   const getFileIcon = (sizeClass = 'w-4 h-4') => {
     switch (fileType) {
@@ -435,10 +440,55 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
   };
 
+  const checkAndResolve = async (forceRetry: boolean) => {
+    const targetPath = filePath;
+    if (!targetPath || !electronApi?.fileExists) return;
+
+    if (autoResolveTimerRef.current !== null) {
+      window.clearTimeout(autoResolveTimerRef.current);
+      autoResolveTimerRef.current = null;
+    }
+
+    if (forceRetry) {
+      suppressedAutoPathRef.current = null;
+      attemptedAutoPathRef.current = null;
+    }
+
+    setIsCheckingAgain(true);
+    try {
+      const exists = await electronApi.fileExists(targetPath);
+      if (exists) {
+        setIsMissing(false);
+        setCandidateMatches([]);
+        setRecheckTick((t) => t + 1);
+        return;
+      }
+
+      setIsMissing(true);
+      if (!forceRetry && suppressedAutoPathRef.current === targetPath) {
+        return;
+      }
+      await runResolveMoved(targetPath);
+    } finally {
+      setIsCheckingAgain(false);
+    }
+  };
+
   useEffect(() => {
     applyRelinkedPathRef.current = applyRelinkedPath;
     runResolveMovedRef.current = runResolveMoved;
+    checkAndResolveRef.current = checkAndResolve;
   });
+
+  // Re-check card existence & queue missing resolution on app start and throttled window focus
+  useEffect(() => {
+    const handleRecheck = (e: Event) => {
+      const detail = (e as CustomEvent<{ forceRetry?: boolean }>).detail;
+      void checkAndResolveRef.current?.(Boolean(detail?.forceRetry));
+    };
+    window.addEventListener(RECHECK_MISSING_FILES_EVENT, handleRecheck);
+    return () => window.removeEventListener(RECHECK_MISSING_FILES_EVENT, handleRecheck);
+  }, []);
 
   // Auto-resolve once per missing event with a 3 second debounce
   useEffect(() => {
@@ -862,18 +912,32 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     }`}
                   >
                     {isMissing && electronApi?.selectFile ? (
-                      <button
-                        type="button"
-                        onClick={handleRelink}
-                        className={`flex-1 py-1 px-2.5 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                          candidateMatches.length > 0
-                            ? 'bg-amber-600 hover:bg-amber-700'
-                            : 'bg-red-600 hover:bg-red-700'
-                        }`}
-                      >
-                        <Link2 className="w-3.5 h-3.5 shrink-0" />
-                        {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleRelink}
+                          className={`flex-1 py-1 px-2.5 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                            candidateMatches.length > 0
+                              ? 'bg-amber-600 hover:bg-amber-700'
+                              : 'bg-red-600 hover:bg-red-700'
+                          }`}
+                        >
+                          <Link2 className="w-3.5 h-3.5 shrink-0" />
+                          {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
+                        </button>
+                        {electronApi.fileResolveMoved && (
+                          <button
+                            type="button"
+                            disabled={isCheckingAgain}
+                            onClick={() => void checkAndResolve(true)}
+                            className="py-1 px-2 bg-white/15 hover:bg-white/25 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap shrink-0"
+                            title="Check again for moved or renamed file"
+                          >
+                            <RefreshCw className={`w-3 h-3 shrink-0 ${isCheckingAgain ? 'animate-spin' : ''}`} />
+                            <span>{isCheckingAgain ? 'Checking...' : 'Check again'}</span>
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -952,18 +1016,32 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       {!isImageCard && (
         <div className="nodrag flex items-center gap-1.5 shrink-0 mt-auto min-w-0 pt-1">
           {isMissing && electronApi?.selectFile ? (
-            <button
-              type="button"
-              onClick={handleRelink}
-              className={`flex-1 py-1.5 px-3 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                candidateMatches.length > 0
-                  ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-red-600 hover:bg-red-700'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5 shrink-0" />
-              {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleRelink}
+                className={`flex-1 py-1.5 px-3 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  candidateMatches.length > 0
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
+              </button>
+              {electronApi.fileResolveMoved && (
+                <button
+                  type="button"
+                  disabled={isCheckingAgain}
+                  onClick={() => void checkAndResolve(true)}
+                  className="py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap shrink-0"
+                  title="Check again for moved or renamed file"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isCheckingAgain ? 'animate-spin' : ''}`} />
+                  <span>{isCheckingAgain ? 'Checking...' : 'Check again'}</span>
+                </button>
+              )}
+            </>
           ) : (
             <button
               type="button"

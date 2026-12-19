@@ -86,6 +86,7 @@ import {
   saveAnnotationsStoreDetailedAsync,
 } from './services/annotationStorage';
 import { exportAllDataJson, parseAndValidateFullBackup } from './services/fullBackup';
+import { RECHECK_MISSING_FILES_EVENT } from './services/fileRelinkQueue';
 import { generateWorkspacePlan } from './services/gemini';
 import {
   applyZoneContainment,
@@ -259,6 +260,7 @@ function CanvasApp({
   const isSaveInFlightRef = useRef(false);
   const isFirstRenderRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
+  const lastFocusRecheckRef = useRef<number>(0);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -406,6 +408,26 @@ function CanvasApp({
     window.addEventListener('ur-space:toast', handleToastEvent);
     return () => window.removeEventListener('ur-space:toast', handleToastEvent);
   }, [showToast]);
+
+  // Trigger sequential missing-file checks after workspace load and on window focus (throttled 10s)
+  useEffect(() => {
+    const startupTimer = window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent(RECHECK_MISSING_FILES_EVENT, { detail: { forceRetry: false } }));
+    }, 150);
+
+    const handleWindowFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRecheckRef.current < 10_000) return;
+      lastFocusRecheckRef.current = now;
+      window.dispatchEvent(new CustomEvent(RECHECK_MISSING_FILES_EVENT, { detail: { forceRetry: false } }));
+    };
+
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      window.clearTimeout(startupTimer);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
