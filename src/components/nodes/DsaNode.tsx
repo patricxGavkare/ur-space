@@ -367,55 +367,61 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     if (!bridge?.fileExists) return;
 
     const verifyAudioPath = async () => {
-      const exists = await bridge.fileExists!(activeAudioPath);
-      if (cancelled) return;
-      if (exists) {
-        setMissingAudioPath(null);
-        const ident = await bridge.fileIdentity?.(activeAudioPath);
-        if (!cancelled && ident) {
-          audioIdentityRef.current[activeAudioPath] = ident;
+      try {
+        const exists = await bridge.fileExists!(activeAudioPath);
+        if (cancelled) return;
+        if (exists) {
+          setMissingAudioPath(null);
+          const ident = await bridge.fileIdentity?.(activeAudioPath);
+          if (!cancelled && ident) {
+            audioIdentityRef.current[activeAudioPath] = ident;
+          }
+          return;
         }
-        return;
-      }
 
-      setMissingAudioPath(activeAudioPath);
-      const cachedIdent = audioIdentityRef.current[activeAudioPath] ?? null;
-      const resolved = await resolveMovedFilePath(
-        `dsa-audio:${activeEntryId}`,
-        activeAudioPath,
-        cachedIdent
-      );
-      if (!cancelled && resolved) {
-        const oldName = getPathBasename(activeAudioPath);
-        const newName = getPathBasename(resolved);
-        const newIdent = await bridge.fileIdentity?.(resolved);
-        if (newIdent) {
-          audioIdentityRef.current[resolved] = newIdent;
-        }
-        setMissingAudioPath(null);
-        setDsaStore((prev) => {
-          if (!prev) return prev;
-          const now = new Date().toISOString();
-          const list = prev.entries[selectedDate] ?? [];
-          const next = {
-            ...prev,
-            entries: {
-              ...prev.entries,
-              [selectedDate]: list.map((item) =>
-                item.id === activeEntryId
-                  ? { ...item, audioFilePath: resolved, updatedAt: now }
-                  : item
-              ),
-            },
-          };
-          scheduleDsaSave(next, (status) => {
-            if (status === 'conflict') setPendingConflictStore(next);
-            else if (status === 'saved') setPendingConflictStore(null);
-            setSaveState(status);
+        setMissingAudioPath(activeAudioPath);
+        const cachedIdent = audioIdentityRef.current[activeAudioPath] ?? null;
+        const resolved = await resolveMovedFilePath(
+          `dsa-audio:${activeEntryId}`,
+          activeAudioPath,
+          cachedIdent
+        );
+        if (!cancelled && resolved) {
+          const oldName = getPathBasename(activeAudioPath);
+          const newName = getPathBasename(resolved);
+          const newIdent = await bridge.fileIdentity?.(resolved);
+          if (newIdent) {
+            audioIdentityRef.current[resolved] = newIdent;
+          }
+          setMissingAudioPath(null);
+          setDsaStore((prev) => {
+            if (!prev) return prev;
+            const now = new Date().toISOString();
+            const list = prev.entries[selectedDate] ?? [];
+            const next = {
+              ...prev,
+              entries: {
+                ...prev.entries,
+                [selectedDate]: list.map((item) =>
+                  item.id === activeEntryId
+                    ? { ...item, audioFilePath: resolved, updatedAt: now }
+                    : item
+                ),
+              },
+            };
+            scheduleDsaSave(next, (status) => {
+              if (status === 'conflict') setPendingConflictStore(next);
+              else if (status === 'saved') setPendingConflictStore(null);
+              setSaveState(status);
+            });
+            return next;
           });
-          return next;
-        });
-        nodeData.onToast?.(`Relinked explanation audio: ${oldName} -> ${newName}`);
+          nodeData.onToast?.(`Relinked explanation audio: ${oldName} -> ${newName}`);
+        }
+      } catch {
+        if (!cancelled) {
+          setMissingAudioPath(activeAudioPath);
+        }
       }
     };
 
@@ -1344,8 +1350,8 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     </div>
                   </div>
 
-                  {/* Audio file path with Browse + Open + missing badge */}
-                  <div className="space-y-1">
+                  {/* Audio file path with Browse + Open + File not found state */}
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                         <FileAudio className="w-3.5 h-3.5 text-amber-500" />
@@ -1353,7 +1359,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       </span>
                       {activeAudioPath && audioMissing && (
                         <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold uppercase tracking-wide">
-                          missing
+                          File not found
                         </span>
                       )}
                     </div>
@@ -1363,12 +1369,17 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         value={selectedEntry.audioFilePath ?? ''}
                         onChange={(e) => updateSelectedEntry({ audioFilePath: e.target.value })}
                         placeholder="C:\Recordings\two-sum.m4a"
-                        className="nodrag flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none focus:border-amber-500"
+                        className={`nodrag flex-1 px-2.5 py-1.5 rounded-lg border bg-slate-50 dark:bg-slate-950/60 text-xs font-mono outline-none ${
+                          activeAudioPath && audioMissing
+                            ? 'border-rose-400 dark:border-rose-600 focus:border-rose-500'
+                            : 'border-slate-200 dark:border-slate-700 focus:border-amber-500'
+                        }`}
                       />
                       <button
                         type="button"
                         onClick={() => void handleBrowseAudio()}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold transition shrink-0"
+                        title="Browse audio recording (opens last used audio folder)"
                       >
                         <FolderSearch className="w-3.5 h-3.5" />
                         Browse
@@ -1376,7 +1387,8 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <button
                         type="button"
                         onClick={() => void handleOpenAudio()}
-                        disabled={!activeAudioPath}
+                        disabled={!activeAudioPath || audioMissing}
+                        title={audioMissing ? 'File not found' : 'Open audio recording'}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
@@ -1397,6 +1409,27 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         }}
                       />
                     </div>
+                    {activeAudioPath && audioMissing && (
+                      <div
+                        role="status"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-rose-300/80 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/50 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-200"
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span className="truncate font-medium">
+                            File not found: {getPathBasename(activeAudioPath) || activeAudioPath}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleBrowseAudio()}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-200 text-[10.5px] font-semibold shrink-0 transition"
+                        >
+                          <FolderSearch className="w-3 h-3" />
+                          Browse
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* AI tool chips */}
