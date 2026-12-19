@@ -864,6 +864,85 @@ async function main() {
     console.log(
       'DSA report checks PASSED (range filtering, blank ignoring, summary math/no NaN, shareSafe markers, dsa.csv/Markdown/PDF/XLSX, 1-entry & empty-range edge cases, and zero banned wording).'
     );
+
+    // 10. Daily Checklist report checks (full + shareSafe + Excel + PDF + CSV + MD + zero banned wording)
+    const SECRET_CHECKLIST_TASK = 'SECRET_CHECKLIST_PRIVATE_TASK_XYZ';
+    const dcStore = {
+      template: [
+        { id: 't1', text: SECRET_CHECKLIST_TASK, weekdays: [0, 1, 2, 3, 4, 5, 6], links: [{ kind: 'dsaAny', min: 1 }] },
+        { id: 't2', text: 'Evening reflection', weekdays: [0, 1, 2, 3, 4, 5, 6], links: [] },
+      ],
+      settings: { dayStartHour: 0, carryOver: false, streakThresholdPct: 80 },
+      days: {
+        '2026-12-01': {
+          date: '2026-12-01',
+          tasks: [
+            { id: 'd1', templateId: 't1', text: SECRET_CHECKLIST_TASK, done: true, doneBy: 'auto', oneOff: false, manualOverride: false },
+            { id: 'd2', templateId: 't2', text: 'Evening reflection', done: true, doneBy: 'manual', oneOff: false, manualOverride: false },
+          ],
+        },
+        '2026-12-02': {
+          date: '2026-12-02',
+          tasks: [
+            { id: 'd3', templateId: 't1', text: SECRET_CHECKLIST_TASK, done: false, doneBy: null, oneOff: false, manualOverride: false },
+            { id: 'd4', templateId: 't2', text: 'Evening reflection', done: true, doneBy: 'manual', oneOff: false, manualOverride: false },
+          ],
+        },
+      },
+    };
+
+    const stDcFull = await stmtMod.buildStatement({
+      dailyChecklistStore: dcStore,
+      from: '2026-12-01',
+      to: '2026-12-02',
+      include: { sleep: false, journal: false, habits: false, dsa: false, dailyChecklist: true },
+      includeEmptyDays: true,
+      shareSafe: false,
+    });
+    assertNoNaN(stDcFull, 'stDcFull');
+    assert.equal(stDcFull.totals.dailyChecklist.loggedDays, 2);
+    assert.equal(stDcFull.totals.dailyChecklist.completedTasks, 3);
+    assert.equal(stDcFull.totals.dailyChecklist.totalTasks, 4);
+    assert.equal(stDcFull.totals.dailyChecklist.autoCompletedTasks, 1);
+    assert.equal(stDcFull.totals.dailyChecklist.avgCompletionPct, 75);
+
+    const stDcShare = await stmtMod.buildStatement({
+      dailyChecklistStore: dcStore,
+      from: '2026-12-01',
+      to: '2026-12-02',
+      include: { sleep: false, journal: false, habits: false, dsa: false, dailyChecklist: true },
+      includeEmptyDays: true,
+      shareSafe: true,
+    });
+    assert.ok(!JSON.stringify(stDcShare).includes(SECRET_CHECKLIST_TASK));
+    const mdDcShare = filesMod.buildStatementMarkdown(stDcShare);
+    const csvDcShare = filesMod.buildStatementCsvFiles(stDcShare);
+    const pdfDcShare = pdfMod.buildPdfHtml(stDcShare);
+    assert.ok(!mdDcShare.includes(SECRET_CHECKLIST_TASK));
+    assert.ok(!pdfDcShare.includes(SECRET_CHECKLIST_TASK));
+    assert.ok(csvDcShare.some((f) => f.name === 'daily_checklist.csv' && f.content.startsWith('\uFEFF') && !f.content.includes(SECRET_CHECKLIST_TASK)));
+    assertNoBannedWording(stripPdfStylesAndTags(pdfDcShare), 'PDF HTML Daily Checklist (shareSafe)');
+    assertNoBannedWording(mdDcShare, 'Markdown Daily Checklist (shareSafe)');
+
+    const wbDc = new ExcelJS.Workbook();
+    await wbDc.xlsx.load(await excelMod.buildExcelWorkbook(stDcFull));
+    assert.ok(wbDc.worksheets.some((w) => w.name === 'Daily Checklist Log'));
+    assert.ok(wbDc.worksheets.some((w) => w.name === 'Daily Checklist Tasks'));
+    wbDc.eachSheet((ws) => {
+      assertNoBannedWording(ws.name, `wbDc sheet "${ws.name}"`);
+      ws.eachRow((row) => {
+        row.eachCell((cell) => {
+          const rawVal = cell.value;
+          const text =
+            rawVal && typeof rawVal === 'object' && 'richText' in rawVal
+              ? rawVal.richText.map((r) => r.text).join('')
+              : String(rawVal ?? '');
+          assertNoBannedWording(text, `wbDc ${ws.name}!${cell.address}`);
+        });
+      });
+    });
+
+    console.log('Daily Checklist report checks PASSED (summary math, shareSafe redaction, daily_checklist.csv/MD/PDF/XLSX, and zero banned wording).');
   } finally {
     await server.close();
   }

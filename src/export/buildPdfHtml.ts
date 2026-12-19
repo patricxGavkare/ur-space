@@ -582,6 +582,15 @@ export function buildPdfHtml(statement: Statement): string {
       }
     );
   }
+  if (s.include.dailyChecklist) {
+    const dc = s.comparison.dailyChecklist;
+    compRows.push({
+      label: 'Checklist Completion',
+      cur: dc.avgCompletionPct.current !== null ? `${dc.avgCompletionPct.current}%` : '—',
+      prev: dc.avgCompletionPct.previous !== null ? `${dc.avgCompletionPct.previous}%` : '—',
+      delta: fmtDeltaArrow(dc.avgCompletionPct.delta, '%'),
+    });
+  }
 
   const ledgerBodyRows = s.dailyRows
     .map((row) => {
@@ -605,10 +614,13 @@ export function buildPdfHtml(statement: Statement): string {
       const dsaCells = s.include.dsa
         ? `<td class="num">${row.dsa ? `${row.dsa.problemsCount} (${row.dsa.minutes}m)` : '—'}</td>`
         : '';
+      const checklistCells = s.include.dailyChecklist
+        ? `<td class="num">${row.dailyChecklist ? `${row.dailyChecklist.doneCount}/${row.dailyChecklist.totalCount} (${row.dailyChecklist.pct}%)` : '—'}</td>`
+        : '';
       return `<tr>
         <td class="nowrap"><strong>${esc(row.date)}</strong> <span class="muted">${esc(row.dayOfWeek)}</span></td>
         <td><span class="badge ${badgeCls}">${esc(row.status)}</span></td>
-        ${sleepCells}${journalCells}${habitCells}${dsaCells}
+        ${sleepCells}${journalCells}${habitCells}${dsaCells}${checklistCells}
       </tr>`;
     })
     .join('');
@@ -819,6 +831,105 @@ export function buildPdfHtml(statement: Statement): string {
       </table>
     </section>
     ${aiReportsAppendixHtml}`;
+  }
+
+  let checklistSectionHtml = '';
+  if (s.include.dailyChecklist) {
+    const dcT = s.totals.dailyChecklist;
+    const dcRowsHtml =
+      s.dailyChecklist.days.length > 0
+        ? s.dailyChecklist.days
+            .map((d) => {
+              const missedCol = s.shareSafe
+                ? ''
+                : `<td>${esc(d.missedTexts.join(', ') || 'None')}</td>`;
+              return `<tr>
+                <td class="nowrap">${esc(d.date)}</td>
+                <td class="num">${d.doneCount}</td>
+                <td class="num">${d.totalCount}</td>
+                <td class="num">${d.pct}%</td>
+                <td class="num">${d.autoCount}</td>
+                ${missedCol}
+              </tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="${s.shareSafe ? 5 : 6}" class="muted">No checklist days logged in this period.</td></tr>`;
+
+    const svgBars = (() => {
+      const daysList = s.dailyChecklist.days;
+      if (daysList.length === 0) return '<p class="muted">No checklist data in range.</p>';
+      const w = 680;
+      const h = 110;
+      const padL = 26;
+      const padB = 18;
+      const innerW = w - padL - 10;
+      const innerH = h - padB - 10;
+      const barW = Math.max(3, Math.floor(innerW / Math.max(1, daysList.length)) - 2);
+      const step = innerW / Math.max(1, daysList.length);
+      const rects = daysList
+        .map((d, idx) => {
+          const x = Math.round(padL + idx * step);
+          const barH = Math.round((d.pct / 100) * innerH);
+          const y = 10 + innerH - barH;
+          const fill =
+            d.pct >= dcT.thresholdPct ? '#10b981' : d.pct >= 40 ? '#f59e0b' : '#f43f5e';
+          return `<rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="2" fill="${fill}" />`;
+        })
+        .join('');
+      return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="Daily checklist completion chart">
+        <line x1="${padL}" y1="10" x2="${padL}" y2="${10 + innerH}" stroke="#cbd5e1" stroke-width="1" />
+        <line x1="${padL}" y1="${10 + innerH}" x2="${w - 10}" y2="${10 + innerH}" stroke="#cbd5e1" stroke-width="1" />
+        ${rects}
+      </svg>`;
+    })();
+
+    checklistSectionHtml = `<section class="section">
+      <h2>Daily Checklist Summary</h2>
+      <div class="kpi-grid" style="margin-bottom:12px;">
+        <div class="kpi">
+          <div class="kpi-label">Logged Days</div>
+          <div class="kpi-value">${dcT.loggedDays}</div>
+          <div class="kpi-note">${dcT.goalMetDays} reached >= ${dcT.thresholdPct}%</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Avg Completion</div>
+          <div class="kpi-value">${dcT.avgCompletionPct !== null ? `${dcT.avgCompletionPct}%` : '—'}</div>
+          <div class="kpi-note">${dcT.completedTasks}/${dcT.totalTasks} tasks</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Current Streak</div>
+          <div class="kpi-value">${dcT.currentStreak}d</div>
+          <div class="kpi-note">Best: ${dcT.bestStreak}d</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Auto-ticked</div>
+          <div class="kpi-value">${dcT.autoCompletedTasks}</div>
+          <div class="kpi-note">Verified automatically</div>
+        </div>
+      </div>
+
+      <div class="chart-box" style="margin-bottom:14px;">
+        <div class="chart-title">Daily Checklist Completion (%)</div>
+        ${svgBars}
+      </div>
+
+      <h2>Daily Checklist Log</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th class="num">Done</th>
+            <th class="num">Total</th>
+            <th class="num">Completion</th>
+            <th class="num">Auto</th>
+            ${s.shareSafe ? '' : '<th>Missed Tasks</th>'}
+          </tr>
+        </thead>
+        <tbody>
+          ${dcRowsHtml}
+        </tbody>
+      </table>
+    </section>`;
   }
 
   return `<!DOCTYPE html>
@@ -1211,6 +1322,7 @@ export function buildPdfHtml(statement: Statement): string {
           ${s.include.journal ? '<th class="num">Pillars</th><th class="num">Habits</th>' : ''}
           ${s.include.habits ? '<th class="num">Tracker</th>' : ''}
           ${s.include.dsa ? '<th class="num">DSA</th>' : ''}
+          ${s.include.dailyChecklist ? '<th class="num">Checklist</th>' : ''}
         </tr>
       </thead>
       <tbody>
@@ -1218,13 +1330,19 @@ export function buildPdfHtml(statement: Statement): string {
         <tr class="totals-row">
           <td>Totals / Summary</td>
           <td>${s.period.loggedDays}/${s.period.totalDays} logged</td>
-          ${sleepTotalsCells}${journalTotalsCells}${habitTotalsCells}${dsaTotalsCells}
+          ${sleepTotalsCells}${journalTotalsCells}${habitTotalsCells}${dsaTotalsCells}${
+            s.include.dailyChecklist
+              ? `<td class="num">${s.totals.dailyChecklist.avgCompletionPct !== null ? `Avg ${s.totals.dailyChecklist.avgCompletionPct}%` : '—'}</td>`
+              : ''
+          }
         </tr>
       </tbody>
     </table>
   </section>
 
   ${dsaSectionHtml}
+
+  ${checklistSectionHtml}
 
   ${journalEntriesHtml}
 

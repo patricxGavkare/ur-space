@@ -1,4 +1,10 @@
 import {
+  createDefaultDailyChecklistStore,
+  DEFAULT_DAILY_CHECKLIST_SETTINGS,
+  type DailyChecklistStore,
+} from '../types/dailyChecklist';
+import { computeDailyChecklistHistory } from '../utils/dailyChecklistLogic';
+import {
   DEFAULT_DSA_CONFIG,
   DSA_PRESET_TOPICS,
   type DsaAiTool,
@@ -68,6 +74,7 @@ export interface StatementInclude {
   journal: boolean;
   habits: boolean;
   dsa?: boolean;
+  dailyChecklist?: boolean;
 }
 
 export interface BuildStatementParams {
@@ -75,6 +82,7 @@ export interface BuildStatementParams {
   journalStore?: JournalStore | null;
   habitData?: ExportedHabitTrackerEntry[] | null;
   dsaStore?: DsaStore | null;
+  dailyChecklistStore?: DailyChecklistStore | null;
   from: string;
   to: string;
   include: StatementInclude;
@@ -257,6 +265,49 @@ export interface StatementDsaTotals {
   revisionsDueCount: number;
 }
 
+export interface StatementDailyChecklistDayTask {
+  text: string;
+  done: boolean;
+  doneBy: 'manual' | 'auto' | null;
+  oneOff: boolean;
+  carried: boolean;
+}
+
+export interface StatementDailyChecklistDay {
+  date: string;
+  doneCount: number;
+  totalCount: number;
+  pct: number;
+  autoCount: number;
+  carriedCount: number;
+  completedTexts: string[];
+  missedTexts: string[];
+  tasks: StatementDailyChecklistDayTask[];
+}
+
+export interface StatementDailyChecklistTaskStat {
+  key: string;
+  text: string;
+  scheduledCount: number;
+  doneCount: number;
+  missedCount: number;
+  completionPct: number;
+  missRatePct: number;
+}
+
+export interface StatementDailyChecklistTotals {
+  loggedDays: number;
+  emptyDays: number;
+  totalTasks: number;
+  completedTasks: number;
+  autoCompletedTasks: number;
+  avgCompletionPct: number | null;
+  currentStreak: number;
+  bestStreak: number;
+  thresholdPct: number;
+  goalMetDays: number;
+}
+
 export interface StatementDailyRow {
   date: string;
   dayOfWeek: string;
@@ -266,11 +317,13 @@ export interface StatementDailyRow {
   journalLogged: boolean;
   habitsLogged: boolean;
   dsaLogged: boolean;
+  dailyChecklistLogged: boolean;
   runningSleepDebtMinutes: number | null;
   sleep: StatementSleepDay | null;
   journal: StatementJournalDay | null;
   habits: StatementHabitsDay | null;
   dsa: StatementDsaDay | null;
+  dailyChecklist: StatementDailyChecklistDay | null;
 }
 
 export interface StatementOpeningClosing {
@@ -389,6 +442,10 @@ export interface StatementPeriodComparison {
     avgAiScore: StatementMetricDelta;
     adviceAppliedRatePct: StatementMetricDelta;
   };
+  dailyChecklist: {
+    loggedDays: StatementMetricDelta;
+    avgCompletionPct: StatementMetricDelta;
+  };
 }
 
 export interface StatementBestWeekHighlight {
@@ -484,11 +541,17 @@ export interface Statement {
     journal: StatementJournalTotals;
     habits: StatementHabitsTotals;
     dsa: StatementDsaTotals;
+    dailyChecklist: StatementDailyChecklistTotals;
   };
   dsa: {
     entries: StatementDsaEntry[];
     weekly: StatementDsaWeeklyRollup[];
     dailySeries: StatementDsaDailyPoint[];
+  };
+  dailyChecklist: {
+    days: StatementDailyChecklistDay[];
+    tasks: StatementDailyChecklistTaskStat[];
+    thresholdPct: number;
   };
   weekly: StatementRollup[];
   monthly: StatementRollup[];
@@ -507,11 +570,13 @@ interface InternalComputedDay {
   journalLogged: boolean;
   habitsLogged: boolean;
   dsaLogged: boolean;
+  dailyChecklistLogged: boolean;
   runningSleepDebtMinutes: number | null;
   sleep: StatementSleepDay | null;
   journal: StatementJournalDay | null;
   habits: StatementHabitsDay | null;
   dsa: StatementDsaDay | null;
+  dailyChecklist: StatementDailyChecklistDay | null;
 }
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -1059,6 +1124,9 @@ interface PeriodComputationResult {
   dsaEntries: StatementDsaEntry[];
   dsaWeekly: StatementDsaWeeklyRollup[];
   dsaDailySeries: StatementDsaDailyPoint[];
+  dailyChecklistDays: StatementDailyChecklistDay[];
+  dailyChecklistTasks: StatementDailyChecklistTaskStat[];
+  dailyChecklistThresholdPct: number;
 }
 
 function computePeriodData(args: {
@@ -1068,6 +1136,7 @@ function computePeriodData(args: {
   habitTrackers: ExportedHabitTrackerEntry[];
   allFlatHabits: HabitItem[];
   dsaStore: DsaStore;
+  dailyChecklistStore: DailyChecklistStore;
   from: string;
   to: string;
   include: StatementInclude;
@@ -1080,6 +1149,7 @@ function computePeriodData(args: {
     habitTrackers,
     allFlatHabits,
     dsaStore,
+    dailyChecklistStore,
     from,
     to,
     include,
@@ -1292,7 +1362,52 @@ function computePeriodData(args: {
       };
     }
 
-    const anyLogged = sleepLogged || journalLogged || habitsActive || dsaLogged;
+    const rawChecklistDay = include.dailyChecklist ? dailyChecklistStore.days[dateKey] : undefined;
+    const dailyChecklistLogged = Boolean(include.dailyChecklist && rawChecklistDay);
+    let dailyChecklistDay: StatementDailyChecklistDay | null = null;
+    if (dailyChecklistLogged && rawChecklistDay) {
+      const rawTasks = Array.isArray(rawChecklistDay.tasks) ? rawChecklistDay.tasks : [];
+      let doneCount = 0;
+      let autoCount = 0;
+      let carriedCount = 0;
+      const completedTexts: string[] = [];
+      const missedTexts: string[] = [];
+      const mappedTasks: StatementDailyChecklistDayTask[] = rawTasks.map((t, taskIdx) => {
+        const safeText = shareSafe ? `Task #${taskIdx + 1}` : t.text;
+        const done = Boolean(t.done);
+        const carried = Boolean(t.carried);
+        if (done) {
+          doneCount += 1;
+          if (t.doneBy === 'auto') autoCount += 1;
+          if (!shareSafe) completedTexts.push(t.text);
+        } else if (!shareSafe) {
+          missedTexts.push(t.text);
+        }
+        if (carried) carriedCount += 1;
+        return {
+          text: safeText,
+          done,
+          doneBy: done ? t.doneBy ?? 'manual' : null,
+          oneOff: Boolean(t.oneOff),
+          carried,
+        };
+      });
+      const totalCount = mappedTasks.length;
+      const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+      dailyChecklistDay = {
+        date: dateKey,
+        doneCount,
+        totalCount,
+        pct,
+        autoCount,
+        carriedCount,
+        completedTexts,
+        missedTexts,
+        tasks: mappedTasks,
+      };
+    }
+
+    const anyLogged = sleepLogged || journalLogged || habitsActive || dsaLogged || dailyChecklistLogged;
     const locked = Boolean(sleepDay?.locked || journalDay?.locked);
     const status: StatementDayStatus = !anyLogged ? 'No log' : locked ? 'Locked' : 'Logged';
 
@@ -1306,11 +1421,13 @@ function computePeriodData(args: {
       journalLogged,
       habitsLogged: habitsActive,
       dsaLogged,
+      dailyChecklistLogged,
       runningSleepDebtMinutes: include.sleep ? runningDebt : null,
       sleep: sleepDay,
       journal: journalDay,
       habits: habitsDay,
       dsa: dsaDay,
+      dailyChecklist: dailyChecklistDay,
     });
   }
 
@@ -1665,6 +1782,108 @@ function computePeriodData(args: {
     revisionsDueCount: dsaRevisionsDue,
   };
 
+  const dailyChecklistThresholdPct = Math.max(
+    1,
+    Math.min(100, Math.round(dailyChecklistStore.settings.streakThresholdPct ?? 80))
+  );
+  const dailyChecklistDays: StatementDailyChecklistDay[] = [];
+  const dcTaskMap = new Map<
+    string,
+    { text: string; scheduledCount: number; doneCount: number; missedCount: number }
+  >();
+  let dcTotalTasks = 0;
+  let dcCompletedTasks = 0;
+  let dcAutoCompletedTasks = 0;
+  let dcPctSum = 0;
+  let dcPctDays = 0;
+  let dcGoalMetDays = 0;
+
+  if (include.dailyChecklist) {
+    for (const day of days) {
+      const dc = day.dailyChecklist;
+      if (!dc) continue;
+      dailyChecklistDays.push(dc);
+      dcTotalTasks += dc.totalCount;
+      dcCompletedTasks += dc.doneCount;
+      dcAutoCompletedTasks += dc.autoCount;
+      if (dc.totalCount > 0) {
+        dcPctSum += dc.pct;
+        dcPctDays += 1;
+        if (dc.pct >= dailyChecklistThresholdPct) dcGoalMetDays += 1;
+      }
+      const rawDay = dailyChecklistStore.days[day.date];
+      if (rawDay) {
+        rawDay.tasks.forEach((task, idx) => {
+          const mapKey = shareSafe
+            ? task.templateId
+              ? `tpl:${task.templateId}`
+              : `task:${idx + 1}`
+            : task.templateId
+              ? `tpl:${task.templateId}`
+              : `txt:${task.text.trim().toLowerCase()}`;
+          const label = shareSafe
+            ? task.templateId
+              ? `Routine task (${task.templateId})`
+              : `One-off task #${idx + 1}`
+            : task.text;
+          const prevStat = dcTaskMap.get(mapKey) ?? {
+            text: label,
+            scheduledCount: 0,
+            doneCount: 0,
+            missedCount: 0,
+          };
+          prevStat.scheduledCount += 1;
+          if (task.done) prevStat.doneCount += 1;
+          else prevStat.missedCount += 1;
+          dcTaskMap.set(mapKey, prevStat);
+        });
+      }
+    }
+  }
+
+  const dcHistoryUpToTo = include.dailyChecklist
+    ? computeDailyChecklistHistory(
+        {
+          ...dailyChecklistStore,
+          days: Object.fromEntries(
+            Object.entries(dailyChecklistStore.days).filter(([k]) => k <= to)
+          ),
+        },
+        to
+      )
+    : null;
+
+  const dailyChecklistTasks: StatementDailyChecklistTaskStat[] = Array.from(dcTaskMap.entries())
+    .map(([key, stat]) => ({
+      key,
+      text: stat.text,
+      scheduledCount: stat.scheduledCount,
+      doneCount: stat.doneCount,
+      missedCount: stat.missedCount,
+      completionPct:
+        stat.scheduledCount > 0 ? Math.round((stat.doneCount / stat.scheduledCount) * 100) : 0,
+      missRatePct:
+        stat.scheduledCount > 0 ? Math.round((stat.missedCount / stat.scheduledCount) * 100) : 0,
+    }))
+    .sort((a, b) => {
+      if (b.missRatePct !== a.missRatePct) return b.missRatePct - a.missRatePct;
+      if (b.scheduledCount !== a.scheduledCount) return b.scheduledCount - a.scheduledCount;
+      return a.text.localeCompare(b.text);
+    });
+
+  const dailyChecklistTotals: StatementDailyChecklistTotals = {
+    loggedDays: dailyChecklistDays.length,
+    emptyDays: include.dailyChecklist ? Math.max(0, totalCalendarDays - dailyChecklistDays.length) : 0,
+    totalTasks: dcTotalTasks,
+    completedTasks: dcCompletedTasks,
+    autoCompletedTasks: dcAutoCompletedTasks,
+    avgCompletionPct: include.dailyChecklist && dcPctDays > 0 ? Math.round(dcPctSum / dcPctDays) : null,
+    currentStreak: dcHistoryUpToTo?.currentStreak ?? 0,
+    bestStreak: dcHistoryUpToTo?.bestStreak ?? 0,
+    thresholdPct: dailyChecklistThresholdPct,
+    goalMetDays: dcGoalMetDays,
+  };
+
   return {
     days,
     opening,
@@ -1674,10 +1893,14 @@ function computePeriodData(args: {
       journal: journalTotals,
       habits: habitsTotals,
       dsa: dsaTotals,
+      dailyChecklist: dailyChecklistTotals,
     },
     dsaEntries,
     dsaWeekly,
     dsaDailySeries,
+    dailyChecklistDays,
+    dailyChecklistTasks,
+    dailyChecklistThresholdPct,
   };
 }
 
@@ -1691,6 +1914,7 @@ function buildCanonicalIncludedData(args: {
   journalStore: JournalStore;
   habitTrackers: ExportedHabitTrackerEntry[];
   dsaStore: DsaStore;
+  dailyChecklistStore: DailyChecklistStore;
 }): Record<string, unknown> {
   const {
     from,
@@ -1702,6 +1926,7 @@ function buildCanonicalIncludedData(args: {
     journalStore,
     habitTrackers,
     dsaStore,
+    dailyChecklistStore,
   } = args;
   const payload: Record<string, unknown> = {
     from,
@@ -1765,6 +1990,32 @@ function buildCanonicalIncludedData(args: {
     };
   }
 
+  if (include.dailyChecklist) {
+    const daysInPeriod: Record<string, unknown> = {};
+    for (const key of Object.keys(dailyChecklistStore.days).sort()) {
+      if (key >= from && key <= to) {
+        const day = dailyChecklistStore.days[key];
+        daysInPeriod[key] = shareSafe
+          ? {
+              date: day.date,
+              tasks: day.tasks.map((t, idx) => ({
+                id: t.id,
+                text: `Task #${idx + 1}`,
+                done: t.done,
+                doneBy: t.doneBy,
+                oneOff: t.oneOff,
+                manualOverride: t.manualOverride,
+              })),
+            }
+          : day;
+      }
+    }
+    payload.dailyChecklist = {
+      settings: dailyChecklistStore.settings,
+      days: daysInPeriod,
+    };
+  }
+
   return payload;
 }
 
@@ -1810,11 +2061,23 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
         entries: {},
       };
 
+  const dailyChecklistStore: DailyChecklistStore = params.dailyChecklistStore
+    ? {
+        template: params.dailyChecklistStore.template ?? [],
+        settings: {
+          ...DEFAULT_DAILY_CHECKLIST_SETTINGS,
+          ...params.dailyChecklistStore.settings,
+        },
+        days: params.dailyChecklistStore.days ?? {},
+      }
+    : createDefaultDailyChecklistStore();
+
   const normalizedInclude: StatementInclude = {
     sleep: Boolean(params.include.sleep),
     journal: Boolean(params.include.journal),
     habits: Boolean(params.include.habits),
     dsa: Boolean(params.include.dsa),
+    dailyChecklist: Boolean(params.include.dailyChecklist),
   };
 
   const rawHabitTrackers = (params.habitData ?? []).map((t) => ({
@@ -1849,6 +2112,7 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     habitTrackers: rawHabitTrackers,
     allFlatHabits,
     dsaStore,
+    dailyChecklistStore,
     from,
     to,
     include: normalizedInclude,
@@ -1869,6 +2133,7 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     habitTrackers: rawHabitTrackers,
     allFlatHabits,
     dsaStore,
+    dailyChecklistStore,
     from: previousFrom,
     to: previousTo,
     include: normalizedInclude,
@@ -2000,6 +2265,18 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
       adviceAppliedRatePct: makeDelta(
         curT.dsa.adviceAppliedRatePct,
         prevT.dsa.adviceAppliedRatePct,
+        0
+      ),
+    },
+    dailyChecklist: {
+      loggedDays: makeDelta(
+        normalizedInclude.dailyChecklist ? curT.dailyChecklist.loggedDays : null,
+        normalizedInclude.dailyChecklist ? prevT.dailyChecklist.loggedDays : null,
+        0
+      ),
+      avgCompletionPct: makeDelta(
+        curT.dailyChecklist.avgCompletionPct,
+        prevT.dailyChecklist.avgCompletionPct,
         0
       ),
     },
@@ -2141,6 +2418,7 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     journalStore,
     habitTrackers: rawHabitTrackers,
     dsaStore,
+    dailyChecklistStore,
   });
   const statementId = await computeShortSha256Hex(canonicalJsonStringify(canonicalIncluded), 10);
 
@@ -2157,11 +2435,13 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
     journalLogged: d.journalLogged,
     habitsLogged: d.habitsLogged,
     dsaLogged: d.dsaLogged,
+    dailyChecklistLogged: d.dailyChecklistLogged,
     runningSleepDebtMinutes: d.runningSleepDebtMinutes,
     sleep: d.sleep,
     journal: d.journal,
     habits: d.habits,
     dsa: d.dsa,
+    dailyChecklist: d.dailyChecklist,
   }));
 
   const defaultGoalForPeriod = getGoalMinutesForDate(sleepStore.config as SleepConfig, to);
@@ -2196,6 +2476,11 @@ export async function buildStatement(params: BuildStatementParams): Promise<Stat
       entries: currentPeriod.dsaEntries,
       weekly: currentPeriod.dsaWeekly,
       dailySeries: currentPeriod.dsaDailySeries,
+    },
+    dailyChecklist: {
+      days: currentPeriod.dailyChecklistDays,
+      tasks: currentPeriod.dailyChecklistTasks,
+      thresholdPct: currentPeriod.dailyChecklistThresholdPct,
     },
     weekly,
     monthly,

@@ -639,6 +639,14 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
       }
     );
   }
+  if (statement.include.dailyChecklist) {
+    const dc = statement.totals.dailyChecklist;
+    tiles.push({
+      label: 'Daily Checklist',
+      value: dc.avgCompletionPct !== null ? `${dc.avgCompletionPct}% avg (${dc.loggedDays}d)` : `${dc.loggedDays}d`,
+      note: `${dc.completedTasks}/${dc.totalTasks} tasks · Streak ${dc.currentStreak}d (best ${dc.bestStreak}d)`,
+    });
+  }
 
   tiles.forEach((tile, idx) => {
     const rowGroup = Math.floor(idx / 3);
@@ -827,6 +835,16 @@ function buildSummarySheet(wb: ExcelJS.Workbook, statement: Statement): void {
         note: 'Rated attempts',
       }
     );
+  }
+  if (statement.include.dailyChecklist) {
+    const dc = statement.comparison.dailyChecklist;
+    compEntries.push({
+      label: 'Daily Checklist %',
+      cur: dc.avgCompletionPct.current !== null ? `${dc.avgCompletionPct.current}%` : '—',
+      prev: dc.avgCompletionPct.previous !== null ? `${dc.avgCompletionPct.previous}%` : '—',
+      arrow: formatComparisonArrow(dc.avgCompletionPct.delta, '%'),
+      note: 'Average daily task completion',
+    });
   }
 
   const compDataStartRow = compTitleRow + 2;
@@ -1839,6 +1857,10 @@ export async function buildExcelWorkbook(statement: Statement): Promise<Uint8Arr
       buildDsaReportsSheet(wb, statement);
     }
   }
+  if (statement.include.dailyChecklist) {
+    buildDailyChecklistLogSheet(wb, statement);
+    buildDailyChecklistTasksSheet(wb, statement);
+  }
   buildRollupSheet(wb, 'Weekly', statement.weekly);
   buildRollupSheet(wb, 'Monthly', statement.monthly);
   buildCorrelationsSheet(wb, statement);
@@ -1846,4 +1868,156 @@ export async function buildExcelWorkbook(statement: Statement): Promise<Uint8Arr
 
   const buffer = await wb.xlsx.writeBuffer();
   return buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+}
+
+function buildDailyChecklistLogSheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  const ws = wb.addWorksheet('Daily Checklist Log');
+  const headers = [
+    'Date',
+    'Done',
+    'Total',
+    'Completion %',
+    'Auto-ticked',
+    'Carried',
+    ...(statement.shareSafe ? [] : ['Missed Tasks']),
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.dailyChecklist.days.length; i++) {
+    const d = statement.dailyChecklist.days[i];
+    const row = ws.getRow(rowIdx);
+
+    row.getCell(1).value = toExcelDate(d.date);
+    row.getCell(1).numFmt = 'dd mmm yyyy';
+
+    row.getCell(2).value = d.doneCount;
+    row.getCell(2).numFmt = '0';
+    row.getCell(3).value = d.totalCount;
+    row.getCell(3).numFmt = '0';
+    row.getCell(4).value = d.pct;
+    row.getCell(4).numFmt = '0"%"';
+    row.getCell(5).value = d.autoCount;
+    row.getCell(5).numFmt = '0';
+    row.getCell(6).value = d.carriedCount;
+    row.getCell(6).numFmt = '0';
+
+    if (!statement.shareSafe) {
+      row.getCell(7).value = d.missedTexts.join(', ');
+      row.getCell(7).alignment = { wrapText: true, vertical: 'top' };
+    }
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= firstDataRow) {
+    applySubtotalTotalsAndAverages({
+      ws,
+      firstDataRow,
+      lastDataRow,
+      colCount: headers.length,
+      sumCols: [2, 3, 5, 6],
+      avgCols: [2, 3, 4],
+      integerCols: [2, 3, 5, 6],
+      decimalCols: [4],
+    });
+
+    ws.addConditionalFormatting({
+      ref: `D${firstDataRow}:D${lastDataRow}`,
+      rules: [
+        {
+          type: 'colorScale',
+          priority: 1,
+          cfvo: [
+            { type: 'num', value: 0 },
+            { type: 'num', value: 50 },
+            { type: 'num', value: 100 },
+          ],
+          color: [
+            { argb: 'FFFCA5A5' },
+            { argb: 'FFFDE68A' },
+            { argb: 'FF86EFAC' },
+          ],
+        },
+      ],
+    });
+  }
+
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: statement.shareSafe ? [14, 10, 10, 15, 13, 10] : [14, 10, 10, 15, 13, 10, 42],
+  });
+}
+
+function buildDailyChecklistTasksSheet(wb: ExcelJS.Workbook, statement: Statement): void {
+  const ws = wb.addWorksheet('Daily Checklist Tasks');
+  const headers = [
+    'Task',
+    'Scheduled Days',
+    'Done',
+    'Missed',
+    'Completion %',
+    'Miss Rate %',
+  ];
+
+  const headerRowNumber = 1;
+  const headerRow = ws.getRow(headerRowNumber);
+  headerRow.values = headers;
+  styleHeaderRow(headerRow, headers.length);
+
+  const firstDataRow = 2;
+  let rowIdx = firstDataRow;
+
+  for (let i = 0; i < statement.dailyChecklist.tasks.length; i++) {
+    const t = statement.dailyChecklist.tasks[i];
+    const row = ws.getRow(rowIdx);
+    row.getCell(1).value = t.text;
+    row.getCell(1).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(2).value = t.scheduledCount;
+    row.getCell(2).numFmt = '0';
+    row.getCell(3).value = t.doneCount;
+    row.getCell(3).numFmt = '0';
+    row.getCell(4).value = t.missedCount;
+    row.getCell(4).numFmt = '0';
+    row.getCell(5).value = t.completionPct;
+    row.getCell(5).numFmt = '0"%"';
+    row.getCell(6).value = t.missRatePct;
+    row.getCell(6).numFmt = '0"%"';
+
+    styleDataBandRow(row, headers.length, i % 2 === 1);
+    rowIdx += 1;
+  }
+
+  const lastDataRow = rowIdx - 1;
+  if (lastDataRow >= firstDataRow) {
+    applySubtotalTotalsAndAverages({
+      ws,
+      firstDataRow,
+      lastDataRow,
+      colCount: headers.length,
+      sumCols: [2, 3, 4],
+      avgCols: [5, 6],
+      integerCols: [2, 3, 4],
+      decimalCols: [5, 6],
+    });
+  }
+
+  finalizeTableSheet({
+    ws,
+    headerRowNumber,
+    lastDataRow,
+    colCount: headers.length,
+    columnWidths: [34, 15, 10, 10, 14, 14],
+  });
 }

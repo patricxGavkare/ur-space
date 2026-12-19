@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Download,
   GripVertical,
   History,
   Lock,
@@ -62,6 +63,7 @@ import {
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 import { DailyChecklistHistoryModal } from '../DailyChecklistHistoryModal';
+import { ExportStatementDialog } from '../ExportStatementDialog';
 
 type DailyChecklistCardData = DailyChecklistNodeData & NodeCallbacks;
 
@@ -83,6 +85,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
   const [unlockedPastDate, setUnlockedPastDate] = useState<string | null>(null);
   const [editingRoutine, setEditingRoutine] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [newOneOffText, setNewOneOffText] = useState('');
   const [newRoutineText, setNewRoutineText] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -424,6 +427,15 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
           {saveStatus === 'saving' && (
             <span className="text-[11px] text-slate-400 dark:text-slate-300 mr-1">Saving</span>
           )}
+          <button
+            type="button"
+            onClick={() => setIsExportOpen(true)}
+            title="Export report"
+            aria-label="Export report"
+            className="p-1 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => setIsHistoryOpen(true)}
@@ -937,6 +949,16 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
           store={store}
           todayKey={todayKey}
           onClose={() => setIsHistoryOpen(false)}
+        />
+      )}
+
+      {isExportOpen && (
+        <ExportStatementDialog
+          origin="dailyChecklist"
+          initialPreset="last_30"
+          initialInclude={{ dailyChecklist: true }}
+          initialDailyChecklistStore={store}
+          onClose={() => setIsExportOpen(false)}
         />
       )}
     </div>

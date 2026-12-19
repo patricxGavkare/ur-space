@@ -366,6 +366,38 @@ export function buildStatementCsvFiles(
     });
   }
 
+  if (statement.include.dailyChecklist) {
+    const dcHeaders = [
+      'date',
+      'done_count',
+      'total_count',
+      'completion_pct',
+      'auto_completed',
+      'carried_tasks',
+      ...(statement.shareSafe ? [] : ['completed_tasks', 'missed_tasks']),
+    ];
+
+    const dcRows = statement.dailyChecklist.days.map((d) => {
+      const base: Array<string | number | boolean | null | undefined> = [
+        d.date,
+        d.doneCount,
+        d.totalCount,
+        d.pct,
+        d.autoCount,
+        d.carriedCount,
+      ];
+      if (!statement.shareSafe) {
+        base.push(d.completedTexts.join('; '), d.missedTexts.join('; '));
+      }
+      return base;
+    });
+
+    files.push({
+      name: 'daily_checklist.csv',
+      content: toCsvText(dcHeaders, dcRows),
+    });
+  }
+
   return files;
 }
 
@@ -419,7 +451,13 @@ export function buildStatementMarkdown(statement: Statement): string {
   );
   lines.push('');
 
-  if (statement.include.sleep || statement.include.journal || statement.include.habits || statement.include.dsa) {
+  if (
+    statement.include.sleep ||
+    statement.include.journal ||
+    statement.include.habits ||
+    statement.include.dsa ||
+    statement.include.dailyChecklist
+  ) {
     lines.push(`## Period vs Previous Period Deltas`);
     lines.push('');
     lines.push(`| Metric | Current | Previous | Change |`);
@@ -463,6 +501,12 @@ export function buildStatementMarkdown(statement: Statement): string {
         `| DSA Avg AI Score | ${d.avgAiScore.current ?? '—'} | ${d.avgAiScore.previous ?? '—'} | ${formatDeltaText(d.avgAiScore.delta)} |`
       );
     }
+    if (statement.include.dailyChecklist) {
+      const dc = statement.comparison.dailyChecklist;
+      lines.push(
+        `| Daily Checklist Completion | ${dc.avgCompletionPct.current !== null ? `${dc.avgCompletionPct.current}%` : '—'} | ${dc.avgCompletionPct.previous !== null ? `${dc.avgCompletionPct.previous}%` : '—'} | ${formatDeltaText(dc.avgCompletionPct.delta, '%')} |`
+      );
+    }
     lines.push('');
   }
 
@@ -473,6 +517,7 @@ export function buildStatementMarkdown(statement: Statement): string {
   if (statement.include.journal) cols.push('Pillars', 'Habits');
   if (statement.include.habits) cols.push('Tracker Done');
   if (statement.include.dsa) cols.push('DSA');
+  if (statement.include.dailyChecklist) cols.push('Checklist');
   lines.push(`| ${cols.join(' | ')} |`);
   lines.push(`| ${cols.map(() => '---').join(' | ')} |`);
 
@@ -497,6 +542,13 @@ export function buildStatementMarkdown(statement: Statement): string {
     }
     if (statement.include.dsa) {
       vals.push(row.dsa ? `${row.dsa.problemsCount} (${row.dsa.minutes}m)` : '—');
+    }
+    if (statement.include.dailyChecklist) {
+      vals.push(
+        row.dailyChecklist
+          ? `${row.dailyChecklist.doneCount}/${row.dailyChecklist.totalCount} (${row.dailyChecklist.pct}%)`
+          : '—'
+      );
     }
     lines.push(`| ${vals.join(' | ')} |`);
   }
@@ -784,6 +836,43 @@ export function buildStatementMarkdown(statement: Statement): string {
         }
       }
     }
+  }
+
+  if (statement.include.dailyChecklist) {
+    const dcTotals = statement.totals.dailyChecklist;
+    lines.push(`## Daily Checklist`);
+    lines.push('');
+    lines.push(
+      `- **Logged Days:** ${dcTotals.loggedDays} (${dcTotals.goalMetDays} reached >= ${dcTotals.thresholdPct}%)`
+    );
+    lines.push(
+      `- **Avg Completion:** ${dcTotals.avgCompletionPct !== null ? `${dcTotals.avgCompletionPct}%` : '—'} · Tasks done ${dcTotals.completedTasks}/${dcTotals.totalTasks} (${dcTotals.autoCompletedTasks} auto-ticked)`
+    );
+    lines.push(
+      `- **Streaks (>= ${dcTotals.thresholdPct}%):** Current ${dcTotals.currentStreak}d · Best ${dcTotals.bestStreak}d`
+    );
+    lines.push('');
+
+    lines.push(`### Daily Checklist Log`);
+    lines.push('');
+    if (statement.dailyChecklist.days.length === 0) {
+      lines.push(`*No checklist days logged in this period.*`);
+    } else if (statement.shareSafe) {
+      lines.push(`| Date | Done | Total | Completion % | Auto-ticked |`);
+      lines.push(`| --- | --- | --- | --- | --- |`);
+      for (const d of statement.dailyChecklist.days) {
+        lines.push(`| ${d.date} | ${d.doneCount} | ${d.totalCount} | ${d.pct}% | ${d.autoCount} |`);
+      }
+    } else {
+      lines.push(`| Date | Done | Total | Completion % | Auto-ticked | Missed Tasks |`);
+      lines.push(`| --- | --- | --- | --- | --- | --- |`);
+      for (const d of statement.dailyChecklist.days) {
+        lines.push(
+          `| ${d.date} | ${d.doneCount} | ${d.totalCount} | ${d.pct}% | ${d.autoCount} | ${escapeMarkdownTableCell(d.missedTexts.join(', ') || 'None')} |`
+        );
+      }
+    }
+    lines.push('');
   }
 
   if (!statement.correlations.hidden) {

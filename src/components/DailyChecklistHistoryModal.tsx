@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Flame, History, Trophy, X } from 'lucide-react';
+import { Download, Flame, History, Trophy, X } from 'lucide-react';
 import type { DailyChecklistStore } from '../types/dailyChecklist';
 import { computeDailyChecklistHistory } from '../utils/dailyChecklistLogic';
+import { ExportStatementDialog } from './ExportStatementDialog';
 
 interface DailyChecklistHistoryModalProps {
   store: DailyChecklistStore;
@@ -15,6 +16,7 @@ export const DailyChecklistHistoryModal: React.FC<DailyChecklistHistoryModalProp
   todayKey,
   onClose,
 }) => {
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const summary = computeDailyChecklistHistory(store, todayKey);
 
   useEffect(() => {
@@ -58,14 +60,24 @@ export const DailyChecklistHistoryModal: React.FC<DailyChecklistHistoryModalProp
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close checklist history"
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsExportOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium flex items-center gap-1.5 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export report</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close checklist history"
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -250,6 +262,15 @@ export const DailyChecklistHistoryModal: React.FC<DailyChecklistHistoryModalProp
           </div>
         </div>
       </div>
+      {isExportOpen && (
+        <ExportStatementDialog
+          origin="dailyChecklist"
+          initialPreset="last_30"
+          initialInclude={{ dailyChecklist: true }}
+          initialDailyChecklistStore={store}
+          onClose={() => setIsExportOpen(false)}
+        />
+      )}
     </div>,
     document.body
   );
