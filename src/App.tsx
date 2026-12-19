@@ -1549,7 +1549,10 @@ function CanvasApp({
       const dropPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const electronApi = (
         window as unknown as {
-          electron?: { getPathForFile?: (file: File) => string };
+          electron?: {
+            getPathForFile?: (file: File) => string;
+            rememberDir?: (dirPath: string) => Promise<boolean>;
+          };
         }
       ).electron;
 
@@ -1579,6 +1582,20 @@ function CanvasApp({
           },
         };
       });
+
+      const firstPath = String((newFileNodes[0]?.data as { filePath?: unknown })?.filePath || '');
+      const lastSep = Math.max(firstPath.lastIndexOf('\\'), firstPath.lastIndexOf('/'));
+      if (lastSep >= 0) {
+        const firstDir =
+          lastSep === 0
+            ? '/'
+            : lastSep === 2 && firstPath[1] === ':'
+              ? firstPath.slice(0, 3)
+              : firstPath.slice(0, lastSep);
+        if (firstDir) {
+          void electronApi?.rememberDir?.(firstDir);
+        }
+      }
 
       pushSnapshot();
       setNodes((nds) => {

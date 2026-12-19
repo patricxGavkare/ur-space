@@ -299,6 +299,10 @@ ipcMain.handle('select-audio-file', async () => {
   return result.filePaths[0];
 });
 
+ipcMain.handle('ui:remember-dir', async (_event, dirPath) => {
+  return uiStateManager.rememberExistingDir('files', dirPath);
+});
+
 function isValidWorkspaceStoreObject(parsed) {
   return Boolean(parsed && typeof parsed === 'object' && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0);
 }

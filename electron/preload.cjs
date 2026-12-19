@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('electron', {
   selectFiles: () => ipcRenderer.invoke('select-files'),
   selectAudioFile: () => ipcRenderer.invoke('select-audio-file'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  rememberDir: (dirPath) => ipcRenderer.invoke('ui:remember-dir', dirPath),
   storeLoad: () => ipcRenderer.invoke('store:load'),
   storeSave: (data, options) => ipcRenderer.invoke('store:save', data, options),
   storeSaveSync: (data, options) => ipcRenderer.sendSync('store:save-sync', data, options),

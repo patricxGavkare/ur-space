@@ -146,9 +146,30 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     }
   }
 
+  function rememberExistingDir(kind, dirPath) {
+    const key = KIND_TO_KEY[kind];
+    if (!key || typeof dirPath !== 'string' || !dirPath.trim()) {
+      return false;
+    }
+    try {
+      const resolved = path.resolve(dirPath.trim());
+      if (!isExistingDir(resolved)) {
+        return false;
+      }
+      const prev = readState();
+      return writeStateAtomic({
+        ...prev,
+        [key]: resolved,
+      });
+    } catch {
+      return false;
+    }
+  }
+
   return {
     getDialogDefaultPath,
     rememberDialogDir,
+    rememberExistingDir,
     readState,
     getDocumentsDir,
     isExistingDir,

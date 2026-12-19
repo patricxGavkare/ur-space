@@ -193,6 +193,7 @@ export interface ElectronBridge {
   selectFiles?: () => Promise<SelectedFileInfo[]>;
   selectAudioFile?: () => Promise<string | null>;
   getPathForFile?: (file: File) => string;
+  rememberDir?: (dirPath: string) => Promise<boolean>;
   storeLoad?: () => Promise<StoreLoadResponse>;
   storeSave?: (data: WorkspaceStore, options?: { force?: boolean }) => Promise<boolean | IpcSaveResult>;
   storeSaveSync?: (data: WorkspaceStore, options?: { force?: boolean }) => boolean;
