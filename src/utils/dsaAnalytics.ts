@@ -33,6 +33,26 @@ export function normalizeProblemTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/**
+ * Formats a concise problem label (`#876 Middle of the Linked List`, `#876`,
+ * `Middle of the Linked List`, or `'Untitled problem'` when both are empty).
+ */
+export function formatDsaProblemLabel(
+  entry: Pick<DsaProblemEntry, 'lcNumber' | 'title'>
+): string {
+  const trimmedTitle = entry.title.trim();
+  if (entry.lcNumber !== undefined && trimmedTitle) {
+    return `#${entry.lcNumber} ${trimmedTitle}`;
+  }
+  if (entry.lcNumber !== undefined) {
+    return `#${entry.lcNumber}`;
+  }
+  if (trimmedTitle) {
+    return trimmedTitle;
+  }
+  return 'Untitled problem';
+}
+
 function formatImproveSummary(entry: DsaProblemEntry): string {
   if (entry.improveItems.length > 0) {
     return entry.improveItems.map((item) => item.text).join(' · ');

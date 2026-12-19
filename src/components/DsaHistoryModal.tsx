@@ -19,6 +19,7 @@ import {
 } from '../utils/journalAnalytics';
 import {
   computeDsaHistoryReport,
+  formatDsaProblemLabel,
   parseMinimalMarkdownBlocks,
   type InlineMarkdownToken,
 } from '../utils/dsaAnalytics';
@@ -337,8 +338,7 @@ export const DsaHistoryModal: React.FC<DsaHistoryModalProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                                {entry.lcNumber !== undefined ? `#${entry.lcNumber} ` : ''}
-                                {entry.title.trim() || 'Untitled problem'}
+                                {formatDsaProblemLabel(entry)}
                               </span>
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${

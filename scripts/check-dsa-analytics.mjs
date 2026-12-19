@@ -199,6 +199,49 @@ DRILL: LeetCode #19 Remove Nth Node From End of List (reinforces fixed-offset fa
     assert.equal('BETTER_ANSWER' in geminiSections, false);
     assert.ok(geminiSections.SCORE?.startsWith('6/10'));
 
+    // Problem label formatting & legacy pre-upgrade entry compatibility
+    assert.equal(
+      mod.formatDsaProblemLabel({ lcNumber: 876, title: 'Middle of the Linked List' }),
+      '#876 Middle of the Linked List'
+    );
+    assert.equal(mod.formatDsaProblemLabel({ lcNumber: 876, title: '' }), '#876');
+    assert.equal(mod.formatDsaProblemLabel({ title: 'Two Sum' }), 'Two Sum');
+    assert.equal(mod.formatDsaProblemLabel({ title: '   ' }), 'Untitled problem');
+
+    const legacyStore = {
+      config: { weeklyGoal: 5, customTopics: [], reviewIntervals: [1, 3, 7, 21] },
+      entries: {
+        '2026-12-10': [
+          {
+            id: 'legacy-1',
+            date: '2026-12-10',
+            lcNumber: 876,
+            title: 'Middle of the Linked List',
+            difficulty: 'Easy',
+            topics: ['Linked List', 'Two Pointers'],
+            attemptType: 'first',
+            result: 'alone',
+            minutes: 18,
+            confidence: 4,
+            mistakeTags: [],
+            aiReport: '',
+            improveNext: '',
+            improveItems: [],
+            createdAt: '2026-12-10T10:00:00.000Z',
+            updatedAt: '2026-12-10T10:00:00.000Z',
+          },
+        ],
+      },
+    };
+    const legacyDue = mod.computeDueForRevision(legacyStore, '2026-12-19');
+    const legacyStreak = mod.computeDsaStreakAndGoal(legacyStore, '2026-12-19');
+    const legacyStats = mod.computeDsaStatsSummary(legacyStore);
+    const legacyHistory = mod.computeDsaHistoryReport(legacyStore, 'all', '2026-12-19');
+    assert.equal(legacyDue.length, 1);
+    assert.equal(legacyStats.totalProblems, 1);
+    assert.equal(legacyStreak.loggedDaysTotal, 1);
+    assert.equal(legacyHistory.entriesNewestFirst.length, 1);
+
     // Empty string case (no NaN, no crash)
     const pEmptyExact = mod.parseDsaAiReport('');
     assert.equal(pEmptyExact.found, false);

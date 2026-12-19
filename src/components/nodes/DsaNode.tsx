@@ -70,6 +70,7 @@ import {
   computeDsaWeakTopics,
   computeDueForRevision,
   findCarryOverImproveContext,
+  formatDsaProblemLabel,
   parseDsaAiReport,
   parseMinimalMarkdownBlocks,
   parseReviewIntervalsInput,
@@ -722,19 +723,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }));
   };
 
-  const chipLabel = (entry: DsaProblemEntry) => {
-    const trimmedTitle = entry.title.trim();
-    if (entry.lcNumber !== undefined && trimmedTitle) {
-      return `#${entry.lcNumber} ${trimmedTitle}`;
-    }
-    if (entry.lcNumber !== undefined) {
-      return `#${entry.lcNumber}`;
-    }
-    if (trimmedTitle) {
-      return trimmedTitle;
-    }
-    return 'Untitled problem';
-  };
+  const chipLabel = (entry: DsaProblemEntry) => formatDsaProblemLabel(entry);
 
   const toggleTopic = (topic: string) => {
     if (!selectedEntry) return;
