@@ -489,3 +489,106 @@ export function updateChecklistSettings(
   };
 }
 
+/**
+ * Manually toggles a task on `dateKey`. Unticking an auto-linked or auto-completed task
+ * sets `manualOverride = true` so evaluateLinks will not auto-tick it again that day.
+ */
+export function toggleDayTask(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string
+): DailyChecklistStore {
+  const day = store.days[dateKey];
+  if (!day) return store;
+
+  let changed = false;
+  const tplMap = new Map(store.template.map((t) => [t.id, t]));
+  const nextTasks = day.tasks.map((task) => {
+    if (task.id !== taskId) return task;
+    changed = true;
+    const nextDone = !task.done;
+    const tpl = task.templateId ? tplMap.get(task.templateId) : undefined;
+    const hasAutoLinks = Boolean(tpl && tpl.links.length > 0);
+    const shouldOverride = !nextDone && (task.doneBy === 'auto' || hasAutoLinks);
+    return {
+      ...task,
+      done: nextDone,
+      doneBy: nextDone ? ('manual' as const) : null,
+      manualOverride: nextDone ? false : shouldOverride,
+    };
+  });
+
+  if (!changed) return store;
+  return {
+    ...store,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: nextTasks,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+/** Adds a one-off task to `dateKey` ONLY (does not modify template). */
+export function addOneOffTask(
+  store: DailyChecklistStore,
+  dateKey: string,
+  text: string
+): DailyChecklistStore {
+  const trimmed = text.trim();
+  if (!trimmed) return store;
+  const ensured = store.days[dateKey] ? store : ensureDay(store, dateKey).store;
+  const day = ensured.days[dateKey];
+  if (!day) return store;
+
+  return {
+    ...ensured,
+    days: {
+      ...ensured.days,
+      [dateKey]: {
+        ...day,
+        tasks: [
+          ...day.tasks,
+          {
+            id: createDailyChecklistId('dt'),
+            text: trimmed,
+            done: false,
+            doneBy: null,
+            oneOff: true,
+            manualOverride: false,
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+/** Deletes a one-off task on `dateKey`. Routine tasks are deleted from Edit routine. */
+export function deleteOneOffTask(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string
+): DailyChecklistStore {
+  const day = store.days[dateKey];
+  if (!day) return store;
+  const filtered = day.tasks.filter((t) => !(t.id === taskId && t.oneOff));
+  if (filtered.length === day.tasks.length) return store;
+
+  return {
+    ...store,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: filtered,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+
