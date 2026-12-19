@@ -645,7 +645,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         minWidth={isImageCard ? 160 : 240}
         minHeight={isImageCard ? 120 : 220}
         keepAspectRatio={isImageCard}
-        isVisible={selected}
+        isVisible={selected && !positionLocked}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />
@@ -821,7 +821,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     }
                   }}
                   title={filePath || displayTitle}
-                  className="relative w-full h-full flex items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing focus:outline-none"
+                  className={`relative w-full h-full flex items-center justify-center overflow-hidden focus:outline-none ${
+                    positionLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+                  }`}
                 >
                   <img
                     src={thumbnailUrl}

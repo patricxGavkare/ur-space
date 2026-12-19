@@ -44,6 +44,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const isHand = fontMode === 'hand';
 
   const syncAutoHeight = useCallback(() => {
+    if (positionLocked) return;
     const ta = textareaRef.current;
     const card = cardRef.current;
     if (!ta || !card) return;
@@ -81,7 +82,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         },
       };
     });
-  }, [id, updateNode]);
+  }, [id, positionLocked, updateNode]);
 
   useEffect(() => {
     syncAutoHeight();
@@ -98,7 +99,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       <NodeResizer
         minWidth={170}
         minHeight={STICKY_MIN_HEIGHT}
-        isVisible={selected}
+        isVisible={selected && !positionLocked}
         onResizeEnd={() => {
           userEditedRef.current = true;
           syncAutoHeight();
@@ -195,9 +196,11 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         }`}
       />
 
-      <div className="absolute bottom-1 right-1.5 opacity-45 group-hover/card:opacity-80 pointer-events-none text-xs dark:text-slate-300">
-        ⤡
-      </div>
+      {!positionLocked && (
+        <div className="absolute bottom-1 right-1.5 opacity-45 group-hover/card:opacity-80 pointer-events-none text-xs dark:text-slate-300">
+          ⤡
+        </div>
+      )}
 
       <Handle
         type="source"

@@ -38,6 +38,11 @@ img {
   pointer-events: none !important;
 }
 
+.react-flow__node.selectable:not(.draggable),
+.react-flow__node:not(.draggable) {
+  cursor: default;
+}
+
 .sticky-ruled-lines {
   background-image: repeating-linear-gradient(
     to bottom,

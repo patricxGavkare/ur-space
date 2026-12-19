@@ -99,6 +99,7 @@ import {
   isNodePositionLocked,
   sortZonesFirst,
   tidyImagesInZone,
+  withSyncedDraggables,
 } from './utils/canvasLayout';
 import { extractParentDir } from './utils/filePath';
 
@@ -235,7 +236,7 @@ function CanvasApp({
   );
 
   const [nodes, setNodes, onNodesChangeBase] = useNodesState<Node>(
-    sortZonesFirst(activeWorkspace.nodes)
+    withSyncedDraggables(sortZonesFirst(activeWorkspace.nodes))
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(activeWorkspace.edges);
   const { setCenter, fitView, setViewport, screenToFlowPosition } = useReactFlow();
@@ -472,7 +473,7 @@ function CanvasApp({
       const previous = prevPast[prevPast.length - 1];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setFuture((prevFuture) => [currentSnap, ...prevFuture]);
-      setNodes(previous.nodes);
+      setNodes(withSyncedDraggables(previous.nodes));
       setEdges(previous.edges);
       return prevPast.slice(0, prevPast.length - 1);
     });
@@ -485,7 +486,7 @@ function CanvasApp({
       const next = prevFuture[0];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setPast((prevPast) => [...prevPast, currentSnap]);
-      setNodes(next.nodes);
+      setNodes(withSyncedDraggables(next.nodes));
       setEdges(next.edges);
       return prevFuture.slice(1);
     });
@@ -709,6 +710,7 @@ function CanvasApp({
             (Math.round(curW) === 320 && Math.round(curH) === 240);
 
           const alreadyResized =
+            isNodePositionLocked(n) ||
             prevData.manuallyResized === true ||
             (prevData.imageAspect === undefined && !isLegacyDefault);
 
@@ -985,6 +987,23 @@ function CanvasApp({
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
     (changes) => {
+      const lockedNodeIds = new Set(
+        nodesRef.current.filter((n) => isNodePositionLocked(n)).map((n) => n.id)
+      );
+      if (lockedNodeIds.size > 0) {
+        for (const change of changes.getByType('position')) {
+          if (lockedNodeIds.has(change.id)) {
+            changes.remove(change);
+          }
+        }
+        for (const change of changes.getByType('dimensions')) {
+          if (lockedNodeIds.has(change.id) && change.resizing !== undefined) {
+            changes.remove(change);
+          }
+        }
+        if (changes.isEmpty()) return;
+      }
+
       const dimensionChanges = changes.getByType('dimensions');
       const finishedFileResizeIds = new Set<string>();
       for (const change of dimensionChanges) {
@@ -1084,7 +1103,9 @@ function CanvasApp({
         pushSnapshot(dragSnapshotRef.current);
         dragSnapshotRef.current = null;
       }
-      setNodes((nds) => applyZoneContainment(nds, node.id));
+      if (!isNodePositionLocked(node)) {
+        setNodes((nds) => applyZoneContainment(nds, node.id));
+      }
     },
     [pushSnapshot, setNodes]
   );
@@ -1378,7 +1399,7 @@ function CanvasApp({
 
       const nextStore = { ...synced, activeWorkspaceId: workspaceId };
       setStore(nextStore);
-      setNodes(sortZonesFirst(target.nodes));
+      setNodes(withSyncedDraggables(sortZonesFirst(target.nodes)));
       setEdges(target.edges);
       setPast([]);
       setFuture([]);
@@ -1446,7 +1467,7 @@ function CanvasApp({
       });
 
       if (synced.activeWorkspaceId === id) {
-        setNodes(nextActive.nodes);
+        setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes)));
         setEdges(nextActive.edges);
         setPast([]);
         setFuture([]);
@@ -1560,7 +1581,7 @@ function CanvasApp({
                 (w) => w.id === validated.workspaces.activeWorkspaceId
               ) || validated.workspaces.workspaces[0];
 
-            setNodes(sortZonesFirst(nextActive.nodes));
+            setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes)));
             setEdges(nextActive.edges);
             setPast([]);
             setFuture([]);

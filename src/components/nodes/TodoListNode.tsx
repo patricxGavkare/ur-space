@@ -61,7 +61,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       <NodeResizer
         minWidth={240}
         minHeight={200}
-        isVisible={selected}
+        isVisible={selected && !positionLocked}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
       />

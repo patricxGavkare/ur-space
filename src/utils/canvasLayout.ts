@@ -20,6 +20,18 @@ export function isNodeMovable(
   return !globalLock && !isNodePositionLocked(node);
 }
 
+/** Syncs every node's React Flow `draggable` flag with its lock state. */
+export function withSyncedDraggables(nodes: Node[], globalLock = false): Node[] {
+  let changed = false;
+  const next = nodes.map((n) => {
+    const movable = isNodeMovable(n, globalLock);
+    if (n.draggable === movable) return n;
+    changed = true;
+    return { ...n, draggable: movable };
+  });
+  return changed ? next : nodes;
+}
+
 /**
  * Clones a node for duplication, always clearing positionLocked so the copy
  * starts unlocked while preserving the rest of the node's data and styling.
@@ -164,7 +176,7 @@ export function sortZonesFirst(nodes: Node[]): Node[] {
 export function applyZoneContainment(nodes: Node[], movedNodeId: string): Node[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const movedNode = nodeMap.get(movedNodeId);
-  if (!movedNode) return nodes;
+  if (!movedNode || isNodePositionLocked(movedNode)) return nodes;
 
   const absPos = getAbsolutePosition(movedNode, nodeMap);
   const size = getNodeDimensions(movedNode);
@@ -384,43 +396,71 @@ export function autoArrangeNodes(nodes: Node[]): Node[] {
     const zone = updatedMap.get(zoneId);
     if (!zone) continue;
 
+    const lockedChildren = children.filter((c) => isNodePositionLocked(c));
+    const movableChildren = children.filter((c) => !isNodePositionLocked(c));
+
+    let lockedMaxRight = 0;
+    let lockedMaxBottom = 0;
+    for (const lockedChild of lockedChildren) {
+      const size = getNodeDimensions(lockedChild);
+      lockedMaxRight = Math.max(lockedMaxRight, Math.round(lockedChild.position.x + size.width));
+      lockedMaxBottom = Math.max(lockedMaxBottom, Math.round(lockedChild.position.y + size.height));
+    }
+
     let colX = 28;
-    let rowY = 64;
+    let rowY = lockedChildren.length > 0 ? Math.max(64, lockedMaxBottom + 24) : 64;
     let rowMaxH = 0;
-    let maxW = 0;
-    const cols = Math.min(2, Math.max(1, Math.ceil(Math.sqrt(children.length))));
+    let maxW = lockedMaxRight;
+    if (movableChildren.length > 0) {
+      const cols = Math.min(2, Math.max(1, Math.ceil(Math.sqrt(movableChildren.length))));
 
-    children.forEach((child, idx) => {
-      const size = getNodeDimensions(child);
-      if (idx > 0 && idx % cols === 0) {
-        colX = 28;
-        rowY += rowMaxH + 24;
-        rowMaxH = 0;
-      }
+      movableChildren.forEach((child, idx) => {
+        const size = getNodeDimensions(child);
+        if (idx > 0 && idx % cols === 0) {
+          colX = 28;
+          rowY += rowMaxH + 24;
+          rowMaxH = 0;
+        }
 
-      updatedMap.set(child.id, {
-        ...child,
-        position: { x: colX, y: rowY },
+        updatedMap.set(child.id, {
+          ...child,
+          position: { x: colX, y: rowY },
+        });
+
+        colX += size.width + 24;
+        maxW = Math.max(maxW, colX);
+        rowMaxH = Math.max(rowMaxH, size.height);
       });
+    }
 
-      colX += size.width + 24;
-      maxW = Math.max(maxW, colX);
-      rowMaxH = Math.max(rowMaxH, size.height);
-    });
-
-    const totalH = rowY + rowMaxH + 32;
-    const zSize = getNodeDimensions(zone);
-    updatedMap.set(zoneId, {
-      ...zone,
-      style: {
-        ...zone.style,
-        width: Math.max(zSize.width, maxW + 12),
-        height: Math.max(zSize.height, totalH),
-      },
-    });
+    if (!isNodePositionLocked(zone)) {
+      const totalH = Math.max(rowY + rowMaxH + 32, lockedMaxBottom + 32);
+      const zSize = getNodeDimensions(zone);
+      updatedMap.set(zoneId, {
+        ...zone,
+        style: {
+          ...zone.style,
+          width: Math.max(zSize.width, maxW + 12, lockedMaxRight + 24),
+          height: Math.max(zSize.height, totalH),
+        },
+      });
+    }
   }
 
-  // Now arrange top-level nodes into clean columns
+  // Now arrange top-level nodes into clean columns, skipping locked nodes without overlapping them
+  const lockedTopRects = topLevelNodes
+    .map((n) => updatedMap.get(n.id) || n)
+    .filter((n) => isNodePositionLocked(n))
+    .map((n) => {
+      const size = getNodeDimensions(n);
+      return {
+        left: n.position.x,
+        top: n.position.y,
+        right: n.position.x + size.width,
+        bottom: n.position.y + size.height,
+      };
+    });
+
   let cursorX = 80;
   let cursorY = 120;
   let colMaxWidth = 0;
@@ -428,12 +468,29 @@ export function autoArrangeNodes(nodes: Node[]): Node[] {
 
   for (const topNode of topLevelNodes) {
     const latest = updatedMap.get(topNode.id) || topNode;
+    if (isNodePositionLocked(latest)) continue;
     const size = getNodeDimensions(latest);
 
-    if (cursorY > 120 && cursorY + size.height > maxColHeight) {
-      cursorX += colMaxWidth + 60;
-      cursorY = 120;
-      colMaxWidth = 0;
+    let placed = false;
+    while (!placed) {
+      if (cursorY > 120 && cursorY + size.height > maxColHeight) {
+        cursorX += Math.max(colMaxWidth, size.width, 200) + 60;
+        cursorY = 120;
+        colMaxWidth = 0;
+      }
+
+      const blocker = lockedTopRects.find(
+        (r) =>
+          cursorX < r.right + 40 &&
+          cursorX + size.width + 40 > r.left &&
+          cursorY < r.bottom + 40 &&
+          cursorY + size.height + 40 > r.top
+      );
+      if (blocker) {
+        cursorY = Math.round(blocker.bottom + 40);
+        continue;
+      }
+      placed = true;
     }
 
     updatedMap.set(latest.id, {
@@ -457,7 +514,7 @@ function expandAncestorZones(updatedMap: Map<string, Node>, startZoneId: string,
   while (childNode?.parentId && !visited.has(childNode.parentId)) {
     visited.add(childNode.parentId);
     const parent = updatedMap.get(childNode.parentId);
-    if (!parent || parent.type !== 'groupZone') break;
+    if (!parent || parent.type !== 'groupZone' || isNodePositionLocked(parent)) break;
     const pSize = getNodeDimensions(parent);
     const cSize = getNodeDimensions(childNode);
     const neededW = Math.max(pSize.width, Math.round(childNode.position.x + cSize.width + pad));
@@ -495,7 +552,14 @@ export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
   const imageChildren = nodes.filter(isImageCard);
   if (imageChildren.length < 2) return nodes;
 
-  const otherChildren = nodes.filter((n) => n.parentId === zoneId && !isImageCard(n));
+  const lockedImageChildren = imageChildren.filter((n) => isNodePositionLocked(n));
+  const movableImageChildren = imageChildren.filter((n) => !isNodePositionLocked(n));
+  if (movableImageChildren.length === 0) return nodes;
+
+  const fixedChildren = [
+    ...nodes.filter((n) => n.parentId === zoneId && !isImageCard(n)),
+    ...lockedImageChildren,
+  ];
 
   const GAP = 16;
   const PAD = 24;
@@ -504,19 +568,19 @@ export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
 
   let startY = headerInset;
   let minOtherWidth = 0;
-  for (const other of otherChildren) {
+  for (const other of fixedChildren) {
     const size = getNodeDimensions(other);
     startY = Math.max(startY, Math.round(other.position.y + size.height + GAP));
     minOtherWidth = Math.max(minOtherWidth, Math.round(other.position.x + size.width + PAD));
   }
 
-  const ordered = [...imageChildren].sort(
+  const ordered = [...movableImageChildren].sort(
     (a, b) =>
       Math.round(a.position.y / 80) - Math.round(b.position.y / 80) ||
       a.position.x - b.position.x
   );
 
-  const cols = Math.max(2, Math.min(ordered.length, Math.ceil(Math.sqrt(ordered.length))));
+  const cols = Math.max(1, Math.min(ordered.length, Math.ceil(Math.sqrt(ordered.length))));
   const updatedMap = new Map(nodes.map((n) => [n.id, n]));
 
   let curX = PAD;
@@ -543,21 +607,23 @@ export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
     rowMaxH = Math.max(rowMaxH, size.height);
   });
 
-  const zSize = getNodeDimensions(zone);
-  const reqW = Math.max(zSize.width, Math.round(maxRight + PAD), minOtherWidth);
-  const reqH = Math.max(zSize.height, Math.round(curY + rowMaxH + PAD));
+  if (!isNodePositionLocked(zone)) {
+    const zSize = getNodeDimensions(zone);
+    const reqW = Math.max(zSize.width, Math.round(maxRight + PAD), minOtherWidth);
+    const reqH = Math.max(zSize.height, Math.round(curY + rowMaxH + PAD));
 
-  updatedMap.set(zone.id, {
-    ...zone,
-    style: {
-      ...zone.style,
-      width: reqW,
-      height: reqH,
-    },
-  });
+    updatedMap.set(zone.id, {
+      ...zone,
+      style: {
+        ...zone.style,
+        width: reqW,
+        height: reqH,
+      },
+    });
 
-  // Expand any enclosing ancestor zones if this zone grew beyond them
-  expandAncestorZones(updatedMap, zone.id, PAD);
+    // Expand any enclosing ancestor zones if this zone grew beyond them
+    expandAncestorZones(updatedMap, zone.id, PAD);
+  }
 
   return sortZonesFirst(Array.from(updatedMap.values()));
 }
@@ -568,7 +634,7 @@ export function tidyImagesInZone(nodes: Node[], zoneId: string): Node[] {
  */
 export function fitZoneToContents(nodes: Node[], zoneId: string): Node[] {
   const zone = nodes.find((n) => n.id === zoneId && n.type === 'groupZone');
-  if (!zone) return nodes;
+  if (!zone || isNodePositionLocked(zone)) return nodes;
 
   const children = nodes.filter((n) => n.parentId === zoneId);
   if (children.length === 0) return nodes;

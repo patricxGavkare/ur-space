@@ -138,7 +138,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       <NodeResizer
         minWidth={220}
         minHeight={150}
-        isVisible={selected}
+        isVisible={selected && !positionLocked}
         color={zoneColor}
         lineStyle={{ borderColor: zoneColor, borderStyle: 'dashed' }}
         handleStyle={{
