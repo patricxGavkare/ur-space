@@ -6,6 +6,34 @@ interface Size {
   height: number;
 }
 
+export interface FreeSpotViewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  centerX?: number;
+  centerY?: number;
+}
+
+export interface FindFreeSpotOptions {
+  margin?: number;
+  step?: number;
+  startPoint?: { x: number; y: number };
+  isZone?: boolean;
+  allowInsideZones?: boolean;
+  preferZoneId?: string;
+  confineToZone?: boolean;
+  maxIterations?: number;
+}
+
+export type FreeSpotStrategy = 'viewport-free' | 'viewport-in-zone' | 'zone-free' | 'beyond-view';
+
+export interface FreeSpotResult {
+  x: number;
+  y: number;
+  strategy: FreeSpotStrategy;
+}
+
 /** Returns true if an individual node's position is locked. */
 export function isNodePositionLocked(node?: Pick<Node, 'data'> | null): boolean {
   return Boolean((node?.data as Record<string, unknown> | undefined)?.positionLocked);
@@ -701,4 +729,475 @@ export function fitZoneToContents(nodes: Node[], zoneId: string): Node[] {
   expandAncestorZones(updatedMap, zone.id, PAD);
 
   return sortZonesFirst(Array.from(updatedMap.values()));
+}
+
+interface IndexedRect {
+  idx: number;
+  id: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const SPATIAL_CELL_SIZE = 256;
+const SPATIAL_CELL_SPAN_LIMIT = 16;
+
+function encodeCellKey(gx: number, gy: number): number {
+  return (gx + 500000) * 1000001 + (gy + 500000);
+}
+
+class RectSpatialIndex {
+  private readonly rects: IndexedRect[];
+  private readonly cells = new Map<number, IndexedRect[]>();
+  private readonly largeRects: IndexedRect[] = [];
+  private readonly seenStamp: Uint32Array;
+  private stamp = 0;
+
+  constructor(rects: IndexedRect[]) {
+    this.rects = rects;
+    this.seenStamp = new Uint32Array(rects.length);
+    for (const r of rects) {
+      const gx0 = Math.floor(r.left / SPATIAL_CELL_SIZE);
+      const gx1 = Math.floor(r.right / SPATIAL_CELL_SIZE);
+      const gy0 = Math.floor(r.top / SPATIAL_CELL_SIZE);
+      const gy1 = Math.floor(r.bottom / SPATIAL_CELL_SIZE);
+      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > SPATIAL_CELL_SPAN_LIMIT * SPATIAL_CELL_SPAN_LIMIT) {
+        this.largeRects.push(r);
+        continue;
+      }
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const key = encodeCellKey(gx, gy);
+          let bucket = this.cells.get(key);
+          if (!bucket) {
+            bucket = [];
+            this.cells.set(key, bucket);
+          }
+          bucket.push(r);
+        }
+      }
+    }
+  }
+
+  hasOverlap(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pad: number,
+    ignoreIds?: Set<string>
+  ): boolean {
+    if (this.rects.length === 0) return false;
+    const left = x - pad;
+    const top = y - pad;
+    const right = x + w + pad;
+    const bottom = y + h + pad;
+
+    for (const r of this.largeRects) {
+      if (ignoreIds?.has(r.id)) continue;
+      if (r.left < right && r.right > left && r.top < bottom && r.bottom > top) {
+        return true;
+      }
+    }
+
+    this.stamp += 1;
+    if (this.stamp === 0xffffffff) {
+      this.seenStamp.fill(0);
+      this.stamp = 1;
+    }
+    const token = this.stamp;
+
+    const gx0 = Math.floor(left / SPATIAL_CELL_SIZE);
+    const gx1 = Math.floor(right / SPATIAL_CELL_SIZE);
+    const gy0 = Math.floor(top / SPATIAL_CELL_SIZE);
+    const gy1 = Math.floor(bottom / SPATIAL_CELL_SIZE);
+
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const bucket = this.cells.get(encodeCellKey(gx, gy));
+        if (!bucket) continue;
+        for (const r of bucket) {
+          if (this.seenStamp[r.idx] === token) continue;
+          this.seenStamp[r.idx] = token;
+          if (ignoreIds?.has(r.id)) continue;
+          if (r.left < right && r.right > left && r.top < bottom && r.bottom > top) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  findRightmostBlocker(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pad: number,
+    ignoreIds?: Set<string>
+  ): number | null {
+    const left = x - pad;
+    const top = y - pad;
+    const right = x + w + pad;
+    const bottom = y + h + pad;
+    let maxRight: number | null = null;
+
+    for (const r of this.largeRects) {
+      if (ignoreIds?.has(r.id)) continue;
+      if (r.left < right && r.right > left && r.top < bottom && r.bottom > top) {
+        maxRight = maxRight === null ? r.right : Math.max(maxRight, r.right);
+      }
+    }
+
+    const gx0 = Math.floor(left / SPATIAL_CELL_SIZE);
+    const gx1 = Math.floor(right / SPATIAL_CELL_SIZE);
+    const gy0 = Math.floor(top / SPATIAL_CELL_SIZE);
+    const gy1 = Math.floor(bottom / SPATIAL_CELL_SIZE);
+
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const bucket = this.cells.get(encodeCellKey(gx, gy));
+        if (!bucket) continue;
+        for (const r of bucket) {
+          if (ignoreIds?.has(r.id)) continue;
+          if (r.left < right && r.right > left && r.top < bottom && r.bottom > top) {
+            maxRight = maxRight === null ? r.right : Math.max(maxRight, r.right);
+          }
+        }
+      }
+    }
+    return maxRight;
+  }
+}
+
+function clampFinite(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function spiralSearchBounds(
+  startX: number,
+  startY: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  step: number,
+  maxIterations: number,
+  accept: (x: number, y: number) => boolean
+): { x: number; y: number } | null {
+  if (minX > maxX || minY > maxY) return null;
+
+  const sx = Math.round(clampFinite(startX, minX, maxX));
+  const sy = Math.round(clampFinite(startY, minY, maxY));
+
+  const leftSteps = Math.floor((sx - minX) / step);
+  const rightSteps = Math.floor((maxX - sx) / step);
+  const upSteps = Math.floor((sy - minY) / step);
+  const downSteps = Math.floor((maxY - sy) / step);
+  const maxRing = Math.max(leftSteps, rightSteps, upSteps, downSteps);
+
+  let checks = 0;
+  if (accept(sx, sy)) return { x: sx, y: sy };
+  checks += 1;
+
+  for (let ring = 1; ring <= maxRing && checks < maxIterations; ring++) {
+    const candidates: Array<{ gx: number; gy: number; dist: number }> = [];
+    const gxMin = Math.max(-ring, -leftSteps);
+    const gxMax = Math.min(ring, rightSteps);
+    const gyMin = Math.max(-ring + 1, -upSteps);
+    const gyMax = Math.min(ring - 1, downSteps);
+
+    if (-ring >= -upSteps) {
+      for (let gx = gxMin; gx <= gxMax; gx++) {
+        candidates.push({ gx, gy: -ring, dist: gx * gx + ring * ring });
+      }
+    }
+    if (ring <= downSteps) {
+      for (let gx = gxMin; gx <= gxMax; gx++) {
+        candidates.push({ gx, gy: ring, dist: gx * gx + ring * ring });
+      }
+    }
+    if (-ring >= -leftSteps) {
+      for (let gy = gyMin; gy <= gyMax; gy++) {
+        candidates.push({ gx: -ring, gy, dist: ring * ring + gy * gy });
+      }
+    }
+    if (ring <= rightSteps) {
+      for (let gy = gyMin; gy <= gyMax; gy++) {
+        candidates.push({ gx: ring, gy, dist: ring * ring + gy * gy });
+      }
+    }
+
+    candidates.sort((a, b) => a.dist - b.dist || a.gy - b.gy || a.gx - b.gx);
+    for (const c of candidates) {
+      if (checks >= maxIterations) return null;
+      checks += 1;
+      const cx = Math.round(sx + c.gx * step);
+      const cy = Math.round(sy + c.gy * step);
+      if (cx < minX || cx > maxX || cy < minY || cy > maxY) continue;
+      if (accept(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Deterministically finds a non-overlapping spot on the canvas for a new rectangle
+ * of size `size`, spiraling out from the viewport center (or `startPoint`) before
+ * falling back inside zones or to free space on the right (`strategy: 'beyond-view'`).
+ */
+export function findFreeSpot(
+  nodes: Node[],
+  size: Size,
+  viewport: FreeSpotViewport,
+  options: FindFreeSpotOptions = {}
+): FreeSpotResult {
+  const w = Number.isFinite(size.width) && size.width > 0 ? Math.round(size.width) : 260;
+  const h = Number.isFinite(size.height) && size.height > 0 ? Math.round(size.height) : 200;
+  const margin = Number.isFinite(options.margin) && (options.margin ?? 0) >= 0
+    ? Math.round(options.margin as number)
+    : 24;
+  const step = Number.isFinite(options.step) && (options.step ?? 0) >= 8
+    ? Math.round(options.step as number)
+    : 40;
+  const maxIterations = Number.isFinite(options.maxIterations) && (options.maxIterations ?? 0) > 0
+    ? Math.round(options.maxIterations as number)
+    : 2500;
+  const isZone = Boolean(options.isZone);
+  const allowInsideZones = options.allowInsideZones !== false && !isZone;
+
+  const vpX = Number.isFinite(viewport.x) ? viewport.x : 0;
+  const vpY = Number.isFinite(viewport.y) ? viewport.y : 0;
+  const vpW = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 1280;
+  const vpH = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 800;
+
+  const defaultCenterX = Number.isFinite(viewport.centerX)
+    ? (viewport.centerX as number)
+    : vpX + vpW / 2;
+  const defaultCenterY = Number.isFinite(viewport.centerY)
+    ? (viewport.centerY as number)
+    : vpY + vpH / 2;
+
+  const startCenterX =
+    options.startPoint && Number.isFinite(options.startPoint.x)
+      ? options.startPoint.x
+      : defaultCenterX;
+  const startCenterY =
+    options.startPoint && Number.isFinite(options.startPoint.y)
+      ? options.startPoint.y
+      : defaultCenterY;
+
+  const centeredX = Math.round(startCenterX - w / 2);
+  const centeredY = Math.round(startCenterY - h / 2);
+
+  if (nodes.length === 0) {
+    return { x: centeredX, y: centeredY, strategy: 'viewport-free' };
+  }
+
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const cardRects: IndexedRect[] = [];
+  const zoneRects: IndexedRect[] = [];
+  const zoneRectById = new Map<string, IndexedRect>();
+
+  for (const n of nodes) {
+    const abs = getAbsolutePosition(n, nodeMap);
+    const dim = getNodeDimensions(n);
+    const left = Number.isFinite(abs.x) ? abs.x : 0;
+    const top = Number.isFinite(abs.y) ? abs.y : 0;
+    const width = Number.isFinite(dim.width) && dim.width > 0 ? dim.width : 200;
+    const height = Number.isFinite(dim.height) && dim.height > 0 ? dim.height : 140;
+    if (n.type === 'groupZone') {
+      const rect: IndexedRect = {
+        idx: zoneRects.length,
+        id: n.id,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+      };
+      zoneRects.push(rect);
+      zoneRectById.set(n.id, rect);
+    } else {
+      cardRects.push({
+        idx: cardRects.length,
+        id: n.id,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+      });
+    }
+  }
+
+  const cardIndex = new RectSpatialIndex(cardRects);
+  const zoneIndex = new RectSpatialIndex(zoneRects);
+
+  // Build ancestor set when placing inside a specific zone so the enclosing zone(s) do not self-block
+  const collectZoneAndAncestors = (zoneId: string): Set<string> => {
+    const ignored = new Set<string>();
+    let curId: string | undefined = zoneId;
+    while (curId && !ignored.has(curId)) {
+      ignored.add(curId);
+      curId = nodeMap.get(curId)?.parentId;
+    }
+    return ignored;
+  };
+
+  if (options.preferZoneId && zoneRectById.has(options.preferZoneId)) {
+    const prefRect = zoneRectById.get(options.preferZoneId)!;
+    const prefNode = nodeMap.get(options.preferZoneId)!;
+    const zFont = Number((prefNode.data as Record<string, unknown> | undefined)?.fontSize ?? 14);
+    const topInset = Math.max(66, Math.round((Number.isFinite(zFont) ? zFont : 14) + 46));
+    const pad = 24;
+    const ignoreZoneIds = collectZoneAndAncestors(options.preferZoneId);
+
+    const minZx = Math.round(prefRect.left + pad);
+    const maxZx = Math.round(prefRect.right - pad - w);
+    const minZy = Math.round(prefRect.top + topInset);
+    const maxZy = Math.round(prefRect.bottom - pad - h);
+
+    const spotInZone = spiralSearchBounds(
+      centeredX,
+      centeredY,
+      minZx,
+      maxZx,
+      minZy,
+      maxZy,
+      step,
+      maxIterations,
+      (x, y) =>
+        !cardIndex.hasOverlap(x, y, w, h, margin) &&
+        !zoneIndex.hasOverlap(x, y, w, h, margin, ignoreZoneIds)
+    );
+    if (spotInZone) {
+      return { x: spotInZone.x, y: spotInZone.y, strategy: 'zone-free' };
+    }
+
+    if (options.confineToZone) {
+      const directChildren = nodes.filter((n) => n.parentId === options.preferZoneId);
+      let childMaxBottom = minZy;
+      for (const child of directChildren) {
+        const cAbs = getAbsolutePosition(child, nodeMap);
+        const cDim = getNodeDimensions(child);
+        if (Number.isFinite(cAbs.y) && Number.isFinite(cDim.height)) {
+          childMaxBottom = Math.max(childMaxBottom, Math.round(cAbs.y + cDim.height + margin));
+        }
+      }
+      let candX = minZx;
+      let candY = childMaxBottom;
+      for (let guard = 0; guard < 100; guard++) {
+        const blocked =
+          cardIndex.hasOverlap(candX, candY, w, h, margin) ||
+          zoneIndex.hasOverlap(candX, candY, w, h, margin, ignoreZoneIds);
+        if (!blocked) break;
+        const nextRightCard = cardIndex.findRightmostBlocker(candX, candY, w, h, margin);
+        const nextRightZone = zoneIndex.findRightmostBlocker(
+          candX,
+          candY,
+          w,
+          h,
+          margin,
+          ignoreZoneIds
+        );
+        const maxBlockerRight = Math.max(nextRightCard ?? -Infinity, nextRightZone ?? -Infinity);
+        if (Number.isFinite(maxBlockerRight)) {
+          candX = Math.round(maxBlockerRight + margin + 1);
+        } else {
+          candY += step;
+        }
+      }
+      return { x: candX, y: candY, strategy: 'zone-free' };
+    }
+  }
+
+  // Pass 1 & 2: spiral outward over visible viewport
+  const vpMargin = Math.min(12, Math.floor(Math.min(vpW, vpH) * 0.04));
+  const vMinX = Math.round(vpX + vpMargin);
+  const vMaxX = Math.round(vpX + vpW - vpMargin - w);
+  const vMinY = Math.round(vpY + vpMargin);
+  const vMaxY = Math.round(vpY + vpH - vpMargin - h);
+
+  if (vMinX <= vMaxX && vMinY <= vMaxY) {
+    const pass1 = spiralSearchBounds(
+      centeredX,
+      centeredY,
+      vMinX,
+      vMaxX,
+      vMinY,
+      vMaxY,
+      step,
+      maxIterations,
+      (x, y) =>
+        !cardIndex.hasOverlap(x, y, w, h, margin) && !zoneIndex.hasOverlap(x, y, w, h, margin)
+    );
+    if (pass1) {
+      return { x: pass1.x, y: pass1.y, strategy: 'viewport-free' };
+    }
+
+    if (allowInsideZones && zoneRects.length > 0) {
+      const pass2 = spiralSearchBounds(
+        centeredX,
+        centeredY,
+        vMinX,
+        vMaxX,
+        vMinY,
+        vMaxY,
+        step,
+        maxIterations,
+        (x, y) => !cardIndex.hasOverlap(x, y, w, h, margin)
+      );
+      if (pass2) {
+        return { x: pass2.x, y: pass2.y, strategy: 'viewport-in-zone' };
+      }
+    }
+  }
+
+  // Pass 3: beyond-view — place to the right of the rightmost obstacle near the center row (60px gap)
+  const BEYOND_GAP = 60;
+  const rowTop = centeredY - margin;
+  const rowBottom = centeredY + h + margin;
+
+  let rowRight = -Infinity;
+  let globalRight = -Infinity;
+  for (const r of cardRects) {
+    globalRight = Math.max(globalRight, r.right);
+    if (r.top < rowBottom && r.bottom > rowTop) {
+      rowRight = Math.max(rowRight, r.right);
+    }
+  }
+  for (const z of zoneRects) {
+    globalRight = Math.max(globalRight, z.right);
+    if (z.top < rowBottom && z.bottom > rowTop) {
+      rowRight = Math.max(rowRight, z.right);
+    }
+  }
+
+  const baseAnchorRight = Number.isFinite(rowRight)
+    ? rowRight
+    : Number.isFinite(globalRight)
+      ? globalRight
+      : vpX + vpW;
+  let beyondX = Math.round(baseAnchorRight + BEYOND_GAP);
+  const beyondY = centeredY;
+
+  for (let guard = 0; guard < maxIterations; guard++) {
+    const blockedCard = cardIndex.hasOverlap(beyondX, beyondY, w, h, margin);
+    const blockedZone = zoneIndex.hasOverlap(beyondX, beyondY, w, h, margin);
+    if (!blockedCard && !blockedZone) break;
+
+    const rightCard = cardIndex.findRightmostBlocker(beyondX, beyondY, w, h, margin);
+    const rightZone = zoneIndex.findRightmostBlocker(beyondX, beyondY, w, h, margin);
+    const maxBlocker = Math.max(rightCard ?? -Infinity, rightZone ?? -Infinity);
+    if (Number.isFinite(maxBlocker)) {
+      beyondX = Math.max(beyondX + 1, Math.round(maxBlocker + BEYOND_GAP));
+    } else {
+      beyondX += step;
+    }
+  }
+
+  return { x: beyondX, y: beyondY, strategy: 'beyond-view' };
 }
