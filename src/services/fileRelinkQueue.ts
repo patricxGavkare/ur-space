@@ -1,5 +1,5 @@
 import { getElectronBridge } from './storage';
-import type { ResolveMovedRequest, ResolveMovedResponse } from '../types/canvas';
+import type { FileIdentityResult, ResolveMovedRequest, ResolveMovedResponse } from '../types/canvas';
 
 export const RECHECK_MISSING_FILES_EVENT = 'ur-space:recheck-missing-files';
 
@@ -84,6 +84,25 @@ export function resolveMissingFilePath(
   request: ResolveMovedRequest
 ): Promise<ResolveMovedResponse> {
   return enqueueFileResolve(key, request);
+}
+
+/**
+ * Reusable helper that resolves a missing file path via the sequential queue
+ * and returns the matched path when status === 'found', or null otherwise.
+ */
+export async function resolveMovedFilePath(
+  key: string,
+  filePath: string,
+  identity?: FileIdentityResult | null
+): Promise<string | null> {
+  if (!filePath || !filePath.trim()) return null;
+  const res = await enqueueFileResolve(key, {
+    filePath,
+    fileId: identity?.fileId ?? null,
+    size: identity?.size,
+    mtimeMs: identity?.mtimeMs,
+  });
+  return res.status === 'found' && res.matches.length > 0 ? res.matches[0].path : null;
 }
 
 export function emitAutoRelinkToast(

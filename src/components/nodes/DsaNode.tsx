@@ -37,7 +37,12 @@ import {
   scheduleDsaSave,
 } from '../../services/dsaStorage';
 import { getElectronBridge } from '../../services/storage';
-import type { DsaNodeData, NodeCallbacks } from '../../types/canvas';
+import {
+  RECHECK_MISSING_FILES_EVENT,
+  resolveMovedFilePath,
+} from '../../services/fileRelinkQueue';
+import { getPathBasename } from '../../utils/filePath';
+import type { DsaNodeData, FileIdentityResult, NodeCallbacks } from '../../types/canvas';
 import { DsaHistoryModal } from '../DsaHistoryModal';
 import { ExportStatementDialog } from '../ExportStatementDialog';
 import {
@@ -304,22 +309,79 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, [dayEntries, selectedEntryId]);
 
   const activeAudioPath = selectedEntry?.audioFilePath?.trim() ?? '';
+  const activeEntryId = selectedEntry?.id ?? '';
   const audioMissing = Boolean(activeAudioPath) && missingAudioPath === activeAudioPath;
+  const audioIdentityRef = useRef<Record<string, FileIdentityResult>>({});
 
   useEffect(() => {
     let cancelled = false;
-    if (!activeAudioPath) return;
+    if (!activeAudioPath || !activeEntryId) return;
     const bridge = getElectronBridge();
     if (!bridge?.fileExists) return;
-    void bridge.fileExists(activeAudioPath).then((exists) => {
-      if (!cancelled) {
-        setMissingAudioPath(exists ? null : activeAudioPath);
+
+    const verifyAudioPath = async () => {
+      const exists = await bridge.fileExists!(activeAudioPath);
+      if (cancelled) return;
+      if (exists) {
+        setMissingAudioPath(null);
+        const ident = await bridge.fileIdentity?.(activeAudioPath);
+        if (!cancelled && ident) {
+          audioIdentityRef.current[activeAudioPath] = ident;
+        }
+        return;
       }
-    });
+
+      setMissingAudioPath(activeAudioPath);
+      const cachedIdent = audioIdentityRef.current[activeAudioPath] ?? null;
+      const resolved = await resolveMovedFilePath(
+        `dsa-audio:${activeEntryId}`,
+        activeAudioPath,
+        cachedIdent
+      );
+      if (!cancelled && resolved) {
+        const oldName = getPathBasename(activeAudioPath);
+        const newName = getPathBasename(resolved);
+        const newIdent = await bridge.fileIdentity?.(resolved);
+        if (newIdent) {
+          audioIdentityRef.current[resolved] = newIdent;
+        }
+        setMissingAudioPath(null);
+        setDsaStore((prev) => {
+          if (!prev) return prev;
+          const now = new Date().toISOString();
+          const list = prev.entries[selectedDate] ?? [];
+          const next = {
+            ...prev,
+            entries: {
+              ...prev.entries,
+              [selectedDate]: list.map((item) =>
+                item.id === activeEntryId
+                  ? { ...item, audioFilePath: resolved, updatedAt: now }
+                  : item
+              ),
+            },
+          };
+          scheduleDsaSave(next, (status) => {
+            if (status === 'conflict') setPendingConflictStore(next);
+            else if (status === 'saved') setPendingConflictStore(null);
+            setSaveState(status);
+          });
+          return next;
+        });
+        nodeData.onToast?.(`Relinked explanation audio: ${oldName} -> ${newName}`);
+      }
+    };
+
+    void verifyAudioPath();
+    const handleRecheck = () => {
+      void verifyAudioPath();
+    };
+    window.addEventListener(RECHECK_MISSING_FILES_EVENT, handleRecheck);
     return () => {
       cancelled = true;
+      window.removeEventListener(RECHECK_MISSING_FILES_EVENT, handleRecheck);
     };
-  }, [activeAudioPath]);
+  }, [activeAudioPath, activeEntryId, selectedDate, nodeData]);
 
   const commitStoreUpdate = (updater: (prev: DsaStore) => DsaStore) => {
     setDsaStore((prev) => {
