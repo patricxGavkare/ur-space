@@ -58,8 +58,15 @@ function main() {
       assert.equal(restarted.getDialogDefaultPath('export'), path.resolve(exportDir));
 
       const rawJson = JSON.parse(fs.readFileSync(uiStateFile, 'utf8'));
-      assert.deepEqual(Object.keys(rawJson).sort(), [...ALLOWED_KEYS].sort());
-      assert.equal(Object.values(rawJson).some((v) => Array.isArray(v)), false);
+      const keys = Object.keys(rawJson);
+      assert.equal(keys.every((k) => ALLOWED_KEYS.includes(k)), true);
+      assert.equal(keys.includes('lastFilesDir'), true);
+      assert.equal(keys.includes('lastAudioDir'), true);
+      assert.equal(keys.includes('lastExportDir'), true);
+      assert.equal(
+        Object.entries(rawJson).some(([k, v]) => k !== 'recentDirs' && Array.isArray(v)),
+        false
+      );
     }
 
     // 3. Nested parent walk-up when saved directory and middle ancestors are deleted

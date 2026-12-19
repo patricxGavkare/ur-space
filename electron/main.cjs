@@ -6,7 +6,7 @@ const { pathToFileURL } = require('url');
 const { createLogger } = require('./logger.cjs');
 const { atomicWriteFile, registerJsonFileStore } = require('./storeManager.cjs');
 const { createUiStateManager } = require('./uiState.cjs');
-const { getFileIdentity } = require('./fileRelink.cjs');
+const { getFileIdentity, resolveMovedFile } = require('./fileRelink.cjs');
 
 let mainWindow = null;
 
@@ -652,6 +652,37 @@ ipcMain.handle('export:pdf', async (_event, payload) => {
 // 6. File Existence & Cached Native Thumbnails
 ipcMain.handle('file:identity', async (_event, filePath) => {
   return getFileIdentity(filePath);
+});
+
+ipcMain.handle('file:resolve-moved', async (_event, payload) => {
+  const input = payload && typeof payload === 'object' ? payload : {};
+  const persistedRecent = uiStateManager.getRecentDirs();
+  const payloadRecent = Array.isArray(input.recentDirs) ? input.recentDirs : [];
+  const mergedRecent = Array.from(new Set([...payloadRecent, ...persistedRecent])).slice(0, 10);
+
+  return resolveMovedFile(
+    {
+      filePath: input.filePath,
+      fileId: input.fileId ?? null,
+      size: input.size,
+      mtimeMs: input.mtimeMs,
+      recentDirs: mergedRecent,
+    },
+    {
+      getSystemDirs: () => {
+        const dirs = [];
+        for (const key of ['desktop', 'documents', 'downloads']) {
+          try {
+            const p = app.getPath(key);
+            if (p) dirs.push(p);
+          } catch {
+            // Ignore missing OS folder
+          }
+        }
+        return dirs;
+      },
+    }
+  );
 });
 
 ipcMain.handle('file:exists', async (_event, filePath) => {

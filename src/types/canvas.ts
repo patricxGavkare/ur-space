@@ -189,6 +189,25 @@ export interface FileIdentityResult {
   mtimeMs: number;
 }
 
+export interface ResolveMovedRequest {
+  filePath: string;
+  fileId?: string | null;
+  size?: number;
+  mtimeMs?: number;
+  recentDirs?: string[];
+}
+
+export interface ResolvedFileMatch {
+  path: string;
+  confidence: 'high' | 'medium';
+  reason: string;
+}
+
+export interface ResolveMovedResponse {
+  status: 'found' | 'candidates' | 'none';
+  matches: ResolvedFileMatch[];
+}
+
 export interface FileThumbnailResult {
   dataUrl: string;
   width: number;
@@ -230,6 +249,7 @@ export interface ElectronBridge {
   secretSet?: (name: string, value: string) => Promise<boolean>;
   secretGet?: (name: string) => Promise<string | null>;
   fileIdentity?: (filePath: string) => Promise<FileIdentityResult | null>;
+  fileResolveMoved?: (payload: ResolveMovedRequest) => Promise<ResolveMovedResponse>;
   fileExists?: (filePath: string) => Promise<boolean>;
   fileThumbnail?: (filePath: string, size?: number) => Promise<FileThumbnailResult | string | null>;
   fileReadImage?: (filePath: string) => Promise<string | null>;

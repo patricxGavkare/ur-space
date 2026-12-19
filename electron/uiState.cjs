@@ -7,7 +7,8 @@ const KIND_TO_KEY = {
   export: 'lastExportDir',
 };
 
-const ALLOWED_KEYS = Object.values(KIND_TO_KEY);
+const ALLOWED_KEYS = [...Object.values(KIND_TO_KEY), 'recentDirs'];
+const MAX_RECENT_DIRS = 10;
 
 function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger } = {}) {
   function isExistingDir(dirPath) {
@@ -19,16 +20,36 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     }
   }
 
+  function sanitizeRecentDirs(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of rawList) {
+      if (typeof item !== 'string' || !item.trim()) continue;
+      const resolved = path.resolve(item.trim());
+      const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(resolved);
+      if (out.length >= MAX_RECENT_DIRS) break;
+    }
+    return out;
+  }
+
   function sanitizeState(raw) {
     const clean = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return clean;
     }
-    for (const key of ALLOWED_KEYS) {
+    for (const key of Object.values(KIND_TO_KEY)) {
       const val = raw[key];
       if (typeof val === 'string' && val.trim()) {
         clean[key] = path.resolve(val.trim());
       }
+    }
+    const recent = sanitizeRecentDirs(raw.recentDirs);
+    if (recent.length > 0) {
+      clean.recentDirs = recent;
     }
     return clean;
   }
@@ -129,12 +150,24 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     if (!key || !isExistingDir(dirPath)) {
       return false;
     }
+    const resolvedDir = path.resolve(dirPath);
     const prev = readState();
+    const shouldTrackRecent = key === KIND_TO_KEY.files || key === KIND_TO_KEY.audio;
+    const nextRecent = shouldTrackRecent
+      ? sanitizeRecentDirs([resolvedDir, ...(Array.isArray(prev.recentDirs) ? prev.recentDirs : [])])
+      : prev.recentDirs;
     const next = sanitizeState({
       ...prev,
-      [key]: path.resolve(dirPath),
+      [key]: resolvedDir,
+      ...(nextRecent && nextRecent.length > 0 ? { recentDirs: nextRecent } : {}),
     });
     return writeStateAtomic(next);
+  }
+
+  function getRecentDirs() {
+    const state = readState();
+    const list = Array.isArray(state.recentDirs) ? state.recentDirs : [];
+    return list.filter((dir) => isExistingDir(dir));
   }
 
   function rememberDialogDir(kind, pickedPath) {
@@ -168,6 +201,8 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     rememberDialogDir,
     rememberExistingDir,
     readState,
+    getRecentDirs,
+    resolveNearestExistingDir,
     getDocumentsDir,
     isExistingDir,
   };
