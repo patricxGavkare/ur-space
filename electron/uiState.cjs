@@ -74,18 +74,54 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     }
   }
 
-  function getDialogDefaultPath(kind) {
-    const key = KIND_TO_KEY[kind];
-    if (!key) return undefined;
+  function resolveNearestExistingDir(rawPath) {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) return null;
     try {
-      const state = readState();
-      const saved = state[key];
-      if (saved && isExistingDir(saved)) {
-        return saved;
+      let current = path.resolve(rawPath.trim());
+      for (let depth = 0; depth < 64; depth++) {
+        if (isExistingDir(current)) {
+          return current;
+        }
+        const parent = path.dirname(current);
+        if (!parent || parent === current) {
+          break;
+        }
+        current = parent;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveDocumentsFallback() {
+    try {
+      const docs = typeof getDocumentsDir === 'function' ? getDocumentsDir() : undefined;
+      if (typeof docs === 'string' && docs.trim()) {
+        const resolved = path.resolve(docs.trim());
+        if (isExistingDir(resolved)) {
+          return resolved;
+        }
       }
       return undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  function getDialogDefaultPath(kind) {
+    const key = KIND_TO_KEY[kind];
+    if (!key) return resolveDocumentsFallback();
+    try {
+      const state = readState();
+      const saved = state[key];
+      const existing = resolveNearestExistingDir(saved);
+      if (existing) {
+        return existing;
+      }
+      return resolveDocumentsFallback();
+    } catch {
+      return resolveDocumentsFallback();
     }
   }
 
