@@ -125,6 +125,18 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     }
   }
 
+  function persistDirForKey(key, dirPath) {
+    if (!key || !isExistingDir(dirPath)) {
+      return false;
+    }
+    const prev = readState();
+    const next = sanitizeState({
+      ...prev,
+      [key]: path.resolve(dirPath),
+    });
+    return writeStateAtomic(next);
+  }
+
   function rememberDialogDir(kind, pickedPath) {
     const key = KIND_TO_KEY[kind];
     if (!key || typeof pickedPath !== 'string' || !pickedPath.trim()) {
@@ -133,14 +145,7 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
     try {
       const resolved = path.resolve(pickedPath.trim());
       const targetDir = isExistingDir(resolved) ? resolved : path.dirname(resolved);
-      if (!isExistingDir(targetDir)) {
-        return false;
-      }
-      const prev = readState();
-      return writeStateAtomic({
-        ...prev,
-        [key]: targetDir,
-      });
+      return persistDirForKey(key, targetDir);
     } catch {
       return false;
     }
@@ -152,15 +157,7 @@ function createUiStateManager({ getFilePath, getDocumentsDir, fsApi = fs, logger
       return false;
     }
     try {
-      const resolved = path.resolve(dirPath.trim());
-      if (!isExistingDir(resolved)) {
-        return false;
-      }
-      const prev = readState();
-      return writeStateAtomic({
-        ...prev,
-        [key]: resolved,
-      });
+      return persistDirForKey(key, path.resolve(dirPath.trim()));
     } catch {
       return false;
     }
