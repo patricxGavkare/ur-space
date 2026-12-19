@@ -6,7 +6,7 @@ import {
   type JournalEntry,
   type JournalStore,
 } from '../types/journal';
-import { getElectronBridge, normalizeIpcSaveResult } from './storage';
+import { emitSourceStoresUpdated, getElectronBridge, normalizeIpcSaveResult } from './storage';
 
 const STORAGE_KEY_JOURNAL = 'ur_space_journal_v1';
 const STORAGE_KEY_JOURNAL_DRAFTS = 'ur_space_journal_drafts_v1';
@@ -278,7 +278,9 @@ export async function saveJournalStoreDetailedAsync(
     isSaveInFlight = true;
     try {
       const res = await electron.journalSave(store, options);
-      return normalizeIpcSaveResult(res);
+      const normalized = normalizeIpcSaveResult(res);
+      if (normalized.ok) emitSourceStoresUpdated();
+      return normalized;
     } catch (err) {
       console.error('Failed to persist journal store via Electron IPC:', err);
       return { ok: false, reason: 'error' };
@@ -288,6 +290,7 @@ export async function saveJournalStoreDetailedAsync(
   }
 
   const ok = writeLocalStorageJournalStore(store);
+  if (ok) emitSourceStoresUpdated();
   return { ok, reason: ok ? undefined : 'error' };
 }
 
@@ -334,6 +337,7 @@ export function scheduleJournalSave(
 
   cachedStore = store;
   hasPendingSave = true;
+  emitSourceStoresUpdated();
   onStatusChange?.('saving');
 
   if (pendingSaveTimer !== null) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DailyChecklistNodeData, NodeCallbacks } from '../../types/canvas';
+import type { DailyChecklistNodeData, HabitItem, NodeCallbacks } from '../../types/canvas';
 import {
   ALL_WEEKDAYS,
   type AutoLink,
@@ -30,12 +30,22 @@ import {
   saveDailyChecklistStoreAsync,
   scheduleDailyChecklistSave,
 } from '../../services/dailyChecklistStorage';
+import { getCachedJournalStore, loadJournalStoreAsync } from '../../services/journalStorage';
+import { getCachedSleepStore, loadSleepStoreAsync } from '../../services/sleepStorage';
+import { getCachedDsaStore, loadDsaStoreAsync } from '../../services/dsaStorage';
+import {
+  getCachedWorkspaceStore,
+  loadWorkspaceStoreAsync,
+  SOURCE_STORES_UPDATED_EVENT,
+} from '../../services/storage';
 import {
   addOneOffTask,
   addTemplateTask,
   AUTO_LINK_OPTIONS,
   deleteOneOffTask,
   ensureDay,
+  evaluateDayInStore,
+  extractHabitItemsFromInput,
   formatChecklistHeadingDate,
   getEffectiveDateKey,
   removeTemplateTask,
@@ -58,6 +68,7 @@ const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
+  const { getNodes } = useReactFlow();
   const nodeData = data as unknown as DailyChecklistCardData;
   const positionLocked = Boolean(nodeData.positionLocked);
 
@@ -104,6 +115,77 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     [persistStore]
   );
 
+  const runAutoEvaluateRef = useRef<((targetStore?: DailyChecklistStore, immediateSave?: boolean) => Promise<void>) | null>(null);
+
+  const readSourceSnapshotsReadOnly = useCallback(async () => {
+    let journal = getCachedJournalStore();
+    if (!journal) {
+      const res = await loadJournalStoreAsync();
+      if ('store' in res) journal = res.store;
+    }
+
+    let sleep = getCachedSleepStore();
+    if (!sleep) {
+      const res = await loadSleepStoreAsync();
+      if ('store' in res) sleep = res.store;
+    }
+
+    let dsa = getCachedDsaStore();
+    if (!dsa) {
+      const res = await loadDsaStoreAsync();
+      if ('store' in res) dsa = res.store;
+    }
+
+    const activeHabitItems: HabitItem[] = [];
+    for (const node of getNodes()) {
+      if (node.type !== 'habit') continue;
+      const d = (node.data || {}) as Record<string, unknown>;
+      if (Array.isArray(d.habits)) {
+        activeHabitItems.push(...(d.habits as HabitItem[]));
+      }
+    }
+
+    let habitInput: HabitItem[] | ReturnType<typeof extractHabitItemsFromInput> = activeHabitItems;
+    if (habitInput.length === 0) {
+      let wsStore = getCachedWorkspaceStore();
+      if (!wsStore) {
+        const res = await loadWorkspaceStoreAsync();
+        if ('store' in res) wsStore = res.store;
+      }
+      habitInput = extractHabitItemsFromInput(wsStore);
+    }
+
+    return { journal, sleep, habitInput, dsa };
+  }, [getNodes]);
+
+  const evaluateTodayLinks = useCallback(
+    async (explicitStore?: DailyChecklistStore, immediateSave = false) => {
+      const current = explicitStore ?? storeRef.current;
+      if (!current || recoveredInfo) return;
+      const hasAnyLinks = current.template.some((t) => t.links.length > 0);
+      if (!hasAnyLinks) return;
+
+      const currentTodayKey = getEffectiveDateKey(new Date(), current.settings.dayStartHour);
+      const { journal, sleep, habitInput, dsa } = await readSourceSnapshotsReadOnly();
+      const latest = storeRef.current ?? current;
+      const res = evaluateDayInStore(latest, currentTodayKey, journal, sleep, habitInput, dsa);
+      if (!res.changed) return;
+
+      if (immediateSave) {
+        setStore(res.store);
+        storeRef.current = res.store;
+        await saveDailyChecklistStoreAsync(res.store);
+      } else {
+        persistStore(res.store);
+      }
+    },
+    [persistStore, readSourceSnapshotsReadOnly, recoveredInfo]
+  );
+
+  useEffect(() => {
+    runAutoEvaluateRef.current = evaluateTodayLinks;
+  }, [evaluateTodayLinks]);
+
   useEffect(() => {
     let cancelled = false;
     const loadInitial = async () => {
@@ -135,6 +217,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
       if (ensured.created) {
         await saveDailyChecklistStoreAsync(ensured.store);
       }
+      await runAutoEvaluateRef.current?.(ensured.store, true);
     };
 
     void loadInitial();
@@ -160,15 +243,31 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
       const nextToday = getEffectiveDateKey(new Date(), current.settings.dayStartHour);
       setTodayKey((prev) => (prev === nextToday ? prev : nextToday));
       if (!current.days[nextToday]) {
-        runEnsureToday(current, true);
+        const res = runEnsureToday(current, true);
+        void runAutoEvaluateRef.current?.(res.store, false);
       }
     };
-    const handleFocus = () => checkRollover();
+    const handleFocus = () => {
+      checkRollover();
+      void runAutoEvaluateRef.current?.();
+    };
+    const handleSourceStoreUpdate = () => {
+      void runAutoEvaluateRef.current?.();
+    };
     window.addEventListener('focus', handleFocus);
-    const timer = window.setInterval(checkRollover, 60_000);
+    window.addEventListener(SOURCE_STORES_UPDATED_EVENT, handleSourceStoreUpdate);
+
+    const rolloverTimer = window.setInterval(checkRollover, 60_000);
+    const evalTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void runAutoEvaluateRef.current?.();
+    }, 30_000);
+
     return () => {
       window.removeEventListener('focus', handleFocus);
-      window.clearInterval(timer);
+      window.removeEventListener(SOURCE_STORES_UPDATED_EVENT, handleSourceStoreUpdate);
+      window.clearInterval(rolloverTimer);
+      window.clearInterval(evalTimer);
     };
   }, [recoveredInfo, runEnsureToday]);
 
@@ -228,6 +327,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     const ensured = ensureDay(store, todayKey, new Date()).store;
     const next = addTemplateTask(ensured, preset.text, todayKey, ALL_WEEKDAYS, preset.links);
     persistStore(next);
+    void evaluateTodayLinks(next);
     nodeData.onActivity?.(`Added routine preset: "${preset.text}"`, id);
   };
 
@@ -254,6 +354,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
       : { kind };
     const next = updateTemplateTaskLinks(store, templateId, [...tpl.links, newLink]);
     persistStore(next);
+    void evaluateTodayLinks(next);
   };
 
   const handleUpdateLinkMin = (templateId: string, kind: AutoLinkKind, rawValue: string) => {

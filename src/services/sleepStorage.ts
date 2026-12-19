@@ -8,7 +8,7 @@ import {
   type SleepStore,
   type SleepTriggers,
 } from '../types/sleep';
-import { getElectronBridge, normalizeIpcSaveResult } from './storage';
+import { emitSourceStoresUpdated, getElectronBridge, normalizeIpcSaveResult } from './storage';
 
 const STORAGE_KEY_SLEEP = 'ur_space_sleep_v1';
 const STORAGE_KEY_SLEEP_DRAFTS = 'ur_space_sleep_drafts_v1';
@@ -25,6 +25,10 @@ let cachedStore: SleepStore | null = null;
 let pendingSaveTimer: number | null = null;
 let hasPendingSave = false;
 let isSaveInFlight = false;
+
+export function getCachedSleepStore(): SleepStore | null {
+  return cachedStore;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -297,7 +301,9 @@ export async function saveSleepStoreDetailedAsync(
     isSaveInFlight = true;
     try {
       const res = await electron.sleepSave(store, options);
-      return normalizeIpcSaveResult(res);
+      const normalized = normalizeIpcSaveResult(res);
+      if (normalized.ok) emitSourceStoresUpdated();
+      return normalized;
     } catch (err) {
       console.error('Failed to persist sleep store via Electron IPC:', err);
       return { ok: false, reason: 'error' };
@@ -307,6 +313,7 @@ export async function saveSleepStoreDetailedAsync(
   }
 
   const ok = writeLocalStorageSleepStore(store);
+  if (ok) emitSourceStoresUpdated();
   return { ok, reason: ok ? undefined : 'error' };
 }
 
@@ -329,6 +336,7 @@ export function scheduleSleepSave(
 
   cachedStore = store;
   hasPendingSave = true;
+  emitSourceStoresUpdated();
   onStatusChange?.('saving');
 
   if (pendingSaveTimer !== null) {

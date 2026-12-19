@@ -9,6 +9,20 @@ import type {
 
 const STORAGE_KEY_WORKSPACES = 'ur_space_workspaces_v1';
 const STORAGE_KEY_THEME = 'ur_space_dark_mode';
+
+export const SOURCE_STORES_UPDATED_EVENT = 'ur-space:source-stores-updated';
+
+let cachedWorkspaceStore: WorkspaceStore | null = null;
+
+export function emitSourceStoresUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SOURCE_STORES_UPDATED_EVENT));
+  }
+}
+
+export function getCachedWorkspaceStore(): WorkspaceStore | null {
+  return cachedWorkspaceStore;
+}
 const STORAGE_KEY_GEMINI_KEY = 'ur_space_gemini_key';
 const STORAGE_KEY_USER_NAME = 'ur_space_user_name';
 const STORAGE_KEY_CANVAS_WHEEL_MODE = 'ur_space_canvas_wheel_mode_v1';
@@ -158,8 +172,10 @@ export function loadWorkspaceStore(): WorkspaceStore {
 }
 
 export function saveWorkspaceStore(store: WorkspaceStore): boolean {
+  cachedWorkspaceStore = store;
   try {
     localStorage.setItem(STORAGE_KEY_WORKSPACES, JSON.stringify(store));
+    emitSourceStoresUpdated();
     return true;
   } catch (err) {
     console.warn('Failed to persist workspace store to localStorage:', err);
@@ -186,6 +202,8 @@ export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
       const fromLocal = readLocalStorageWorkspaceStore();
       if (fromLocal) {
         await electron.storeSave(fromLocal);
+        cachedWorkspaceStore = fromLocal;
+        emitSourceStoresUpdated();
         return { store: fromLocal };
       }
 
@@ -195,6 +213,8 @@ export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
         workspaces: [starter],
       };
       await electron.storeSave(freshStore);
+      cachedWorkspaceStore = freshStore;
+      emitSourceStoresUpdated();
       return { store: freshStore };
     }
 
@@ -209,13 +229,17 @@ export async function loadWorkspaceStoreAsync(): Promise<LoadWorkspaceResult> {
 
     const fromFile = normalizeStore(raw as WorkspaceStore);
     if (fromFile) {
+      cachedWorkspaceStore = fromFile;
+      emitSourceStoresUpdated();
       return { store: fromFile, recoveredFrom, recoveredDate };
     }
 
     return { error: true };
   }
 
-  return { store: loadWorkspaceStore() };
+  const localStore = loadWorkspaceStore();
+  cachedWorkspaceStore = localStore;
+  return { store: localStore };
 }
 
 export async function acceptWorkspaceRecoveryAsync(): Promise<boolean> {
@@ -245,11 +269,14 @@ export async function saveWorkspaceStoreDetailedAsync(
   store: WorkspaceStore,
   options?: { force?: boolean }
 ): Promise<IpcSaveResult> {
+  cachedWorkspaceStore = store;
   const electron = getElectronBridge();
   if (electron?.storeSave) {
     try {
       const res = await electron.storeSave(store, options);
-      return normalizeIpcSaveResult(res);
+      const normalized = normalizeIpcSaveResult(res);
+      if (normalized.ok) emitSourceStoresUpdated();
+      return normalized;
     } catch (err) {
       console.error('Failed to persist workspace store via Electron IPC:', err);
       return { ok: false, reason: 'error' };

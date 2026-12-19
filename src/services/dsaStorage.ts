@@ -13,7 +13,7 @@ import {
   type DsaImproveItem,
   type DsaStore,
 } from '../types/dsa';
-import { getElectronBridge, normalizeIpcSaveResult } from './storage';
+import { emitSourceStoresUpdated, getElectronBridge, normalizeIpcSaveResult } from './storage';
 
 const STORAGE_KEY_DSA = 'ur_space_dsa_v1';
 const DSA_SAVE_DEBOUNCE_MS = 800;
@@ -29,6 +29,10 @@ let cachedStore: DsaStore | null = null;
 let pendingSaveTimer: number | null = null;
 let hasPendingSave = false;
 let isSaveInFlight = false;
+
+export function getCachedDsaStore(): DsaStore | null {
+  return cachedStore;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -368,7 +372,9 @@ export async function saveDsaStoreDetailedAsync(
     isSaveInFlight = true;
     try {
       const res = await electron.dsaSave(store, options);
-      return normalizeIpcSaveResult(res);
+      const normalized = normalizeIpcSaveResult(res);
+      if (normalized.ok) emitSourceStoresUpdated();
+      return normalized;
     } catch (err) {
       console.error('Failed to persist DSA store via Electron IPC:', err);
       return { ok: false, reason: 'error' };
@@ -378,6 +384,7 @@ export async function saveDsaStoreDetailedAsync(
   }
 
   const ok = writeLocalStorageDsaStore(store);
+  if (ok) emitSourceStoresUpdated();
   return { ok, reason: ok ? undefined : 'error' };
 }
 
@@ -400,6 +407,7 @@ export function scheduleDsaSave(
 
   cachedStore = store;
   hasPendingSave = true;
+  emitSourceStoresUpdated();
   onStatusChange?.('saving');
 
   if (pendingSaveTimer !== null) {

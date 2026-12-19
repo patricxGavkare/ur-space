@@ -1,3 +1,8 @@
+import type { HabitItem, WorkspaceStore } from '../types/canvas';
+import type { ExportedHabitTrackerEntry } from '../services/fullBackup';
+import type { DsaProblemEntry, DsaStore } from '../types/dsa';
+import type { JournalStore } from '../types/journal';
+import type { SleepStore } from '../types/sleep';
 import {
   ALL_WEEKDAYS,
   createDailyChecklistId,
@@ -9,6 +14,9 @@ import {
   type DayTask,
   type TemplateTask,
 } from '../types/dailyChecklist';
+import { isEntryLogged } from './journalAnalytics';
+import { isSleepEntryLogged } from './sleepAnalytics';
+import { computeTodaySummary } from './habitAnalytics';
 
 const MONTHS_SHORT = [
   'Jan',
@@ -588,6 +596,226 @@ export function deleteOneOffTask(
         updatedAt: new Date().toISOString(),
       },
     },
+  };
+}
+
+export type HabitStoreInput =
+  | HabitItem[]
+  | ExportedHabitTrackerEntry[]
+  | WorkspaceStore
+  | { habits: HabitItem[] }
+  | null
+  | undefined;
+
+export interface DayAutoMetrics {
+  dsaFirstSolves: number;
+  dsaRevisions: number;
+  dsaAudioRecorded: number;
+  dsaAny: number;
+  journalSaved: boolean;
+  sleepLogged: boolean;
+  habitsDoneCount: number;
+  habitsDueCount: number;
+  habitsPct: number;
+}
+
+export function isNonBlankDsaEntry(entry: DsaProblemEntry | null | undefined): boolean {
+  if (!entry) return false;
+  const hasTitle = typeof entry.title === 'string' && entry.title.trim().length > 0;
+  const hasLcNumber =
+    typeof entry.lcNumber === 'number' && Number.isFinite(entry.lcNumber) && entry.lcNumber > 0;
+  return hasTitle || hasLcNumber;
+}
+
+export function extractHabitItemsFromInput(habitStore: HabitStoreInput): HabitItem[] {
+  if (!habitStore) return [];
+  if (Array.isArray(habitStore)) {
+    if (habitStore.length === 0) return [];
+    const first = habitStore[0] as unknown;
+    if (
+      first &&
+      typeof first === 'object' &&
+      'habits' in first &&
+      Array.isArray((first as ExportedHabitTrackerEntry).habits)
+    ) {
+      return (habitStore as ExportedHabitTrackerEntry[]).flatMap((entry) => entry.habits || []);
+    }
+    return habitStore as HabitItem[];
+  }
+  if (typeof habitStore === 'object') {
+    if ('workspaces' in habitStore && Array.isArray((habitStore as WorkspaceStore).workspaces)) {
+      const wsStore = habitStore as WorkspaceStore;
+      const out: HabitItem[] = [];
+      for (const ws of wsStore.workspaces) {
+        for (const node of ws.nodes) {
+          if (node.type !== 'habit') continue;
+          const d = (node.data || {}) as Record<string, unknown>;
+          if (Array.isArray(d.habits)) {
+            out.push(...(d.habits as HabitItem[]));
+          }
+        }
+      }
+      return out;
+    }
+    if ('habits' in habitStore && Array.isArray((habitStore as { habits: HabitItem[] }).habits)) {
+      return (habitStore as { habits: HabitItem[] }).habits;
+    }
+  }
+  return [];
+}
+
+export function getDayAutoMetrics(
+  dateKey: string,
+  journalStore: JournalStore | null | undefined,
+  sleepStore: SleepStore | null | undefined,
+  habitStore: HabitStoreInput,
+  dsaStore: DsaStore | null | undefined
+): DayAutoMetrics {
+  const rawDsaList = dsaStore?.entries?.[dateKey] ?? [];
+  const dsaList = Array.isArray(rawDsaList) ? rawDsaList.filter(isNonBlankDsaEntry) : [];
+
+  let dsaFirstSolves = 0;
+  let dsaRevisions = 0;
+  let dsaAudioRecorded = 0;
+  for (const entry of dsaList) {
+    if (entry.attemptType === 'revision') {
+      dsaRevisions += 1;
+    } else {
+      dsaFirstSolves += 1;
+    }
+    if (typeof entry.audioFilePath === 'string' && entry.audioFilePath.trim().length > 0) {
+      dsaAudioRecorded += 1;
+    }
+  }
+
+  const journalSaved = isEntryLogged(journalStore?.entries?.[dateKey]);
+  const sleepLogged = isSleepEntryLogged(sleepStore?.entries?.[dateKey]);
+
+  const allHabits = extractHabitItemsFromInput(habitStore);
+  const habitSummary = computeTodaySummary(allHabits, dateKey);
+  const habitsDueCount = habitSummary.dueCount;
+  const habitsDoneCount = habitSummary.doneCount;
+  const habitsPct = habitsDueCount > 0 ? habitSummary.pct : 0;
+
+  return {
+    dsaFirstSolves,
+    dsaRevisions,
+    dsaAudioRecorded,
+    dsaAny: dsaList.length,
+    journalSaved,
+    sleepLogged,
+    habitsDoneCount,
+    habitsDueCount,
+    habitsPct,
+  };
+}
+
+export function isAutoLinkSatisfied(link: AutoLink, metrics: DayAutoMetrics): boolean {
+  const minCount = Math.max(1, Math.round(link.min ?? 1));
+  switch (link.kind) {
+    case 'dsaFirstSolves':
+      return metrics.dsaFirstSolves >= minCount;
+    case 'dsaRevisions':
+      return metrics.dsaRevisions >= minCount;
+    case 'dsaAudioRecorded':
+      return metrics.dsaAudioRecorded >= minCount;
+    case 'dsaAny':
+      return metrics.dsaAny >= minCount;
+    case 'journalSaved':
+      return metrics.journalSaved;
+    case 'sleepLogged':
+      return metrics.sleepLogged;
+    case 'habitsAllDone':
+      return metrics.habitsDueCount > 0 && metrics.habitsDoneCount >= metrics.habitsDueCount;
+    case 'habitsPercent': {
+      const targetPct = Math.max(1, Math.min(100, Math.round(link.min ?? 100)));
+      return metrics.habitsDueCount > 0 && metrics.habitsPct >= targetPct;
+    }
+  }
+}
+
+export interface EvaluateLinksResult {
+  day: DayList;
+  changed: boolean;
+  autoTickedIds: string[];
+}
+
+/**
+ * Evaluates auto-tick links against read-only snapshots of Journal, Sleep, Habit, and DSA stores.
+ * - Never auto-ticks a task with `manualOverride === true` or `done === true`.
+ * - Never auto-unticks a task if underlying data later becomes false.
+ * - ALL links on a task must be satisfied for it to auto-tick.
+ */
+export function evaluateLinks(
+  day: DayList,
+  journalStore: JournalStore | null | undefined,
+  sleepStore: SleepStore | null | undefined,
+  habitStore: HabitStoreInput,
+  dsaStore: DsaStore | null | undefined,
+  template: TemplateTask[] = []
+): EvaluateLinksResult {
+  const tplMap = new Map(template.map((t) => [t.id, t]));
+  const metrics = getDayAutoMetrics(day.date, journalStore, sleepStore, habitStore, dsaStore);
+
+  let changed = false;
+  const autoTickedIds: string[] = [];
+
+  const nextTasks = day.tasks.map((task) => {
+    if (task.done || task.manualOverride) return task;
+    if (!task.templateId) return task;
+    const tpl = tplMap.get(task.templateId);
+    if (!tpl || tpl.links.length === 0) return task;
+
+    const satisfied = tpl.links.every((link) => isAutoLinkSatisfied(link, metrics));
+    if (!satisfied) return task;
+
+    changed = true;
+    autoTickedIds.push(task.id);
+    return {
+      ...task,
+      done: true,
+      doneBy: 'auto' as const,
+      manualOverride: false,
+    };
+  });
+
+  if (!changed) {
+    return { day, changed: false, autoTickedIds: [] };
+  }
+
+  return {
+    day: {
+      ...day,
+      tasks: nextTasks,
+      updatedAt: new Date().toISOString(),
+    },
+    changed: true,
+    autoTickedIds,
+  };
+}
+
+export function evaluateDayInStore(
+  store: DailyChecklistStore,
+  dateKey: string,
+  journalStore: JournalStore | null | undefined,
+  sleepStore: SleepStore | null | undefined,
+  habitStore: HabitStoreInput,
+  dsaStore: DsaStore | null | undefined
+): { store: DailyChecklistStore; changed: boolean; autoTickedIds: string[] } {
+  const day = store.days[dateKey];
+  if (!day) return { store, changed: false, autoTickedIds: [] };
+  const evalRes = evaluateLinks(day, journalStore, sleepStore, habitStore, dsaStore, store.template);
+  if (!evalRes.changed) return { store, changed: false, autoTickedIds: [] };
+  return {
+    store: {
+      ...store,
+      days: {
+        ...store.days,
+        [dateKey]: evalRes.day,
+      },
+    },
+    changed: true,
+    autoTickedIds: evalRes.autoTickedIds,
   };
 }
 
