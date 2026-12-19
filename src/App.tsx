@@ -94,15 +94,18 @@ import {
   autoArrangeNodes,
   buildNodesFromPlan,
   cloneCanvasSnapshot,
-  findOpenCanvasOrigin,
+  findContainingZoneId,
+  findFreeSpot,
   fitZoneToContents,
   getAbsolutePosition,
   getNodeDimensions,
+  getWorkspacePlanSize,
   isNodeMovable,
   isNodePositionLocked,
   sortZonesFirst,
   tidyImagesInZone,
   withSyncedDraggables,
+  type FreeSpotViewport,
 } from './utils/canvasLayout';
 import { extractParentDir } from './utils/filePath';
 
@@ -774,26 +777,55 @@ function CanvasApp({
     [setNodes]
   );
 
+  const getVisibleFlowViewport = useCallback((): FreeSpotViewport => {
+    const topLeft = screenToFlowPosition({ x: 0, y: 0 });
+    const bottomRight = screenToFlowPosition({
+      x: Math.max(window.innerWidth, 320),
+      y: Math.max(window.innerHeight, 240),
+    });
+    const width = Math.max(320, Math.abs(bottomRight.x - topLeft.x));
+    const height = Math.max(240, Math.abs(bottomRight.y - topLeft.y));
+    return {
+      x: Math.min(topLeft.x, bottomRight.x),
+      y: Math.min(topLeft.y, bottomRight.y),
+      width,
+      height,
+      centerX: (topLeft.x + bottomRight.x) / 2,
+      centerY: (topLeft.y + bottomRight.y) / 2,
+    };
+  }, [screenToFlowPosition]);
+
   const handleAddSubZone = useCallback(
     (parentZoneId: string) => {
       flushPendingEditSnapshot();
       const currentNodes = nodesRef.current;
-      const parentZone = currentNodes.find((n) => n.id === parentZoneId);
+      const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
+      const parentZone = nodeMap.get(parentZoneId);
       if (!parentZone) return;
 
       const existingSubs = currentNodes.filter(
         (n) => n.parentId === parentZoneId && n.type === 'groupZone'
       );
       const pSize = getNodeDimensions(parentZone);
+      const parentAbs = getAbsolutePosition(parentZone, nodeMap);
       const parentFont = Number((parentZone.data as Record<string, unknown>)?.fontSize ?? 14);
       const topInset = Math.max(66, Math.round(parentFont + 46));
 
       const subW = Math.max(220, Math.min(340, Math.round(pSize.width - 48)));
       const subH = Math.max(165, Math.min(240, Math.round(pSize.height - topInset - 24)));
-      const colOffset = existingSubs.length % 2;
-      const rowOffset = Math.floor(existingSubs.length / 2);
-      const subX = Math.max(20, Math.min(Math.max(20, pSize.width - subW - 20), 24 + colOffset * 40));
-      const subY = topInset + rowOffset * 32;
+
+      const viewport = getVisibleFlowViewport();
+      const freeSpot = findFreeSpot(currentNodes, { width: subW, height: subH }, viewport, {
+        preferZoneId: parentZoneId,
+        confineToZone: true,
+        isZone: true,
+        startPoint: {
+          x: parentAbs.x + pSize.width / 2,
+          y: parentAbs.y + topInset + Math.max(0, (pSize.height - topInset - 24) / 2),
+        },
+      });
+      const subX = Math.max(20, Math.round(freeSpot.x - parentAbs.x));
+      const subY = Math.max(topInset, Math.round(freeSpot.y - parentAbs.y));
 
       const subColorPalette = ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
       const subColor = subColorPalette[existingSubs.length % subColorPalette.length];
@@ -804,6 +836,7 @@ function CanvasApp({
         id: newSubId,
         type: 'groupZone',
         parentId: parentZoneId,
+        draggable: !globalLock,
         position: { x: subX, y: subY },
         data: {
           label: `Sub-zone ${existingSubs.length + 1}`,
@@ -832,7 +865,15 @@ function CanvasApp({
       logActivity('Added Sub-zone inside zone', newSubId);
       showToast('Added Sub-zone — resize or drag cards inside it');
     },
-    [flushPendingEditSnapshot, globalLock, pushSnapshot, setNodes, logActivity, showToast]
+    [
+      flushPendingEditSnapshot,
+      getVisibleFlowViewport,
+      globalLock,
+      pushSnapshot,
+      setNodes,
+      logActivity,
+      showToast,
+    ]
   );
 
   const handleTidyImages = useCallback(
@@ -1131,59 +1172,58 @@ function CanvasApp({
     [pushSnapshot, setNodes]
   );
 
-  // Add new card centered in current viewport
+  // Add new card on free canvas space
   const handleAddNode = useCallback(
     async (type: NodeType) => {
       flushPendingEditSnapshot();
-      const center = screenToFlowPosition({
-        x: window.innerWidth / 2,
-        y: window.innerHeight / 2,
-      });
-      const jitter = () => Math.round((Math.random() - 0.5) * 30);
+      const viewport = getVisibleFlowViewport();
       const id = `${type}-${Date.now()}`;
 
       let newNode: Node;
 
       switch (type) {
-        case 'sticky':
+        case 'sticky': {
+          const size = { width: 216, height: 136 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'sticky',
-            position: {
-              x: Math.round(center.x - 108 + jitter()),
-              y: Math.round(center.y - 68 + jitter()),
-            },
-            style: { width: 216, height: 136 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Note', content: '', color: 'yellow' },
           };
           logActivity('Added Sticky Note', id);
           break;
-        case 'todo':
+        }
+        case 'todo': {
+          const size = { width: 288, height: 270 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'todo',
-            position: {
-              x: Math.round(center.x - 144 + jitter()),
-              y: Math.round(center.y - 135 + jitter()),
-            },
-            style: { width: 288, height: 270 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Checklist', items: [] },
           };
           logActivity('Added To-Do List', id);
           break;
-        case 'habit':
+        }
+        case 'habit': {
+          const size = { width: 520, height: 380 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'habit',
-            position: {
-              x: Math.round(center.x - 260 + jitter()),
-              y: Math.round(center.y - 190 + jitter()),
-            },
-            style: { width: 520, height: 380 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Habit Tracker', habits: [], showHeatmap: true },
           };
           logActivity('Added Habit Tracker', id);
           break;
+        }
         case 'fileLink': {
           const electronApi = getElectronBridge();
 
@@ -1201,12 +1241,21 @@ function CanvasApp({
           }
 
           const stamp = Date.now();
-          const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(pickedFiles.length))));
+          const FILE_GAP = 24;
+          const cols =
+            pickedFiles.length <= 3
+              ? pickedFiles.length
+              : Math.min(4, Math.ceil(Math.sqrt(pickedFiles.length)));
           const rows = Math.ceil(pickedFiles.length / cols);
-          const colStep = 300;
-          const rowStep = 280;
-          const gridOriginX = Math.round(center.x - ((cols - 1) * colStep) / 2);
-          const gridOriginY = Math.round(center.y - ((rows - 1) * rowStep) / 2);
+          const cellW = pickedFiles.some((f) => f.fileType === 'image') ? 320 : 260;
+          const cellH = pickedFiles.some((f) => f.fileType === 'image') ? 240 : 230;
+          const totalW = cols * cellW + (cols - 1) * FILE_GAP;
+          const totalH = rows * cellH + (rows - 1) * FILE_GAP;
+          const gridSpot = findFreeSpot(
+            nodesRef.current,
+            { width: totalW, height: totalH },
+            viewport
+          );
 
           const createdFileNodes: Node[] = pickedFiles.map((fileData, idx) => {
             const isImage = fileData.fileType === 'image';
@@ -1214,15 +1263,14 @@ function CanvasApp({
             const defaultHeight = isImage ? 240 : 230;
             const col = idx % cols;
             const row = Math.floor(idx / cols);
-            const offsetX = pickedFiles.length === 1 ? jitter() : 0;
-            const offsetY = pickedFiles.length === 1 ? jitter() : 0;
 
             return {
               id: `${id}-${stamp}-${idx}`,
               type: 'fileLink',
+              draggable: !globalLock,
               position: {
-                x: Math.round(gridOriginX + col * colStep - defaultWidth / 2 + offsetX),
-                y: Math.round(gridOriginY + row * rowStep - defaultHeight / 2 + offsetY),
+                x: Math.round(gridSpot.x + col * (cellW + FILE_GAP)),
+                y: Math.round(gridSpot.y + row * (cellH + FILE_GAP)),
               },
               style: { width: defaultWidth, height: defaultHeight },
               data: fileData,
@@ -1235,7 +1283,7 @@ function CanvasApp({
             for (const created of createdFileNodes) {
               next = applyZoneContainment(next, created.id);
             }
-            return next;
+            return withSyncedDraggables(next, globalLock);
           });
           stampFileNodesIdentity(createdFileNodes);
 
@@ -1251,69 +1299,77 @@ function CanvasApp({
           }
           return;
         }
-        case 'groupZone':
+        case 'groupZone': {
+          const size = { width: 420, height: 300 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport, { isZone: true });
           pendingZoneFocusIdRef.current = id;
           newNode = {
             id,
             type: 'groupZone',
-            position: { x: Math.round(center.x - 210), y: Math.round(center.y - 150) },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
             data: { label: 'New Zone', color: '#6366f1', fontSize: 14 },
-            style: { zIndex: -10, width: 420, height: 300 },
+            style: { zIndex: -10, width: size.width, height: size.height },
           };
           logActivity('Created Group Zone', id);
           break;
-        case 'sketch':
+        }
+        case 'sketch': {
+          const size = { width: 240, height: 176 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'sketch',
-            position: {
-              x: Math.round(center.x - 120 + jitter()),
-              y: Math.round(center.y - 88 + jitter()),
-            },
-            style: { width: 240, height: 176 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Sketch', strokes: [], canvasW: 900, canvasH: 560 },
           };
           logActivity('Added Sketch card', id);
           break;
-        case 'journal':
+        }
+        case 'journal': {
+          const size = { width: 1100, height: 760 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'journal',
-            position: {
-              x: Math.round(center.x - 550),
-              y: Math.round(center.y - 380),
-            },
-            style: { width: 1100, height: 760 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Daily Journal' },
           };
           logActivity('Added Daily Journal card', id);
           break;
-        case 'sleep':
+        }
+        case 'sleep': {
+          const size = { width: 720, height: 540 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'sleep',
-            position: {
-              x: Math.round(center.x - 360),
-              y: Math.round(center.y - 270),
-            },
-            style: { width: 720, height: 540 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'Sleep & Energy' },
           };
           logActivity('Added Sleep & Energy card', id);
           break;
-        case 'dsa':
+        }
+        case 'dsa': {
+          const size = { width: 1000, height: 720 };
+          const spot = findFreeSpot(nodesRef.current, size, viewport);
           newNode = {
             id,
             type: 'dsa',
-            position: {
-              x: Math.round(center.x - 500),
-              y: Math.round(center.y - 360),
-            },
-            style: { width: 1000, height: 720 },
+            draggable: !globalLock,
+            position: { x: spot.x, y: spot.y },
+            style: size,
             data: { title: 'DSA Journal' },
           };
           logActivity('Added DSA Journal card', id);
           break;
+        }
         default:
           return;
       }
@@ -1321,12 +1377,14 @@ function CanvasApp({
       pushSnapshot();
       setNodes((nds) => {
         const next = sortZonesFirst([...nds, newNode]);
-        return newNode.type === 'groupZone' ? next : applyZoneContainment(next, newNode.id);
+        const updated = newNode.type === 'groupZone' ? next : applyZoneContainment(next, newNode.id);
+        return withSyncedDraggables(updated, globalLock);
       });
     },
     [
       flushPendingEditSnapshot,
-      screenToFlowPosition,
+      getVisibleFlowViewport,
+      globalLock,
       pushSnapshot,
       setNodes,
       stampFileNodesIdentity,
@@ -1340,8 +1398,11 @@ function CanvasApp({
     async (prompt: string, apiKey: string) => {
       flushPendingEditSnapshot();
       const { plan, usedGemini } = await generateWorkspacePlan(prompt, nodesRef.current, apiKey);
-      const origin = findOpenCanvasOrigin(nodesRef.current);
-      const generatedNodes = buildNodesFromPlan(plan, origin);
+      const viewport = getVisibleFlowViewport();
+      const planSize = getWorkspacePlanSize(plan);
+      const spot = findFreeSpot(nodesRef.current, planSize, viewport, { isZone: true });
+      const origin = { x: spot.x, y: spot.y };
+      const generatedNodes = withSyncedDraggables(buildNodesFromPlan(plan, origin), globalLock);
 
       pushSnapshot();
       setNodes((nds) => sortZonesFirst([...nds, ...generatedNodes]));
@@ -1353,7 +1414,7 @@ function CanvasApp({
 
       return { zoneTitle: plan.zoneTitle, usedGemini };
     },
-    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, setCenter]
+    [flushPendingEditSnapshot, getVisibleFlowViewport, globalLock, pushSnapshot, setNodes, logActivity, setCenter]
   );
 
   const handleAutoArrange = useCallback(() => {
@@ -1717,6 +1778,8 @@ function CanvasApp({
 
       flushPendingEditSnapshot();
       const dropPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const viewport = getVisibleFlowViewport();
+      const droppedZoneId = findContainingZoneId(nodesRef.current, dropPos);
       const electronApi = (
         window as unknown as {
           electron?: {
@@ -1727,7 +1790,15 @@ function CanvasApp({
       ).electron;
 
       const stamp = Date.now();
-      const newFileNodes: Node[] = files.map((file, idx) => {
+      const DROP_GAP = 24;
+      const cols = files.length <= 3 ? files.length : Math.min(4, Math.ceil(Math.sqrt(files.length)));
+      const cellW = files.some((f) => inferFileType(f.name) === 'image') ? 320 : 260;
+      const cellH = files.some((f) => inferFileType(f.name) === 'image') ? 240 : 230;
+      const accNodes = [...nodesRef.current];
+      let firstDropOrigin: { x: number; y: number } | null = null;
+      const newFileNodes: Node[] = [];
+
+      files.forEach((file, idx) => {
         const resolvedPath =
           electronApi?.getPathForFile?.(file) ||
           (file as File & { path?: string }).path ||
@@ -1736,14 +1807,36 @@ function CanvasApp({
         const isImage = fileType === 'image';
         const defaultWidth = isImage ? 320 : 260;
         const defaultHeight = isImage ? 240 : 230;
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
 
-        return {
+        const startPoint =
+          firstDropOrigin === null
+            ? dropPos
+            : {
+                x: firstDropOrigin.x + col * (cellW + DROP_GAP) + defaultWidth / 2,
+                y: firstDropOrigin.y + row * (cellH + DROP_GAP) + defaultHeight / 2,
+              };
+
+        const spot = findFreeSpot(
+          accNodes,
+          { width: defaultWidth, height: defaultHeight },
+          viewport,
+          {
+            startPoint,
+            ...(droppedZoneId ? { preferZoneId: droppedZoneId } : {}),
+          }
+        );
+
+        if (firstDropOrigin === null) {
+          firstDropOrigin = { x: spot.x, y: spot.y };
+        }
+
+        const createdNode: Node = {
           id: `fileLink-drop-${stamp}-${idx}`,
           type: 'fileLink',
-          position: {
-            x: Math.round(dropPos.x - defaultWidth / 2 + idx * 28),
-            y: Math.round(dropPos.y - defaultHeight / 2 + idx * 28),
-          },
+          draggable: !globalLock,
+          position: { x: spot.x, y: spot.y },
           style: { width: defaultWidth, height: defaultHeight },
           data: {
             fileName: file.name,
@@ -1751,6 +1844,8 @@ function CanvasApp({
             fileType,
           },
         };
+        newFileNodes.push(createdNode);
+        accNodes.push(createdNode);
       });
 
       const firstPath = String((newFileNodes[0]?.data as { filePath?: unknown })?.filePath || '');
@@ -1765,7 +1860,7 @@ function CanvasApp({
         for (const created of newFileNodes) {
           next = applyZoneContainment(next, created.id);
         }
-        return next;
+        return withSyncedDraggables(next, globalLock);
       });
       stampFileNodesIdentity(newFileNodes);
 
@@ -1774,7 +1869,17 @@ function CanvasApp({
       logActivity(label);
       showToast(label);
     },
-    [flushPendingEditSnapshot, screenToFlowPosition, pushSnapshot, setNodes, stampFileNodesIdentity, logActivity, showToast]
+    [
+      flushPendingEditSnapshot,
+      screenToFlowPosition,
+      getVisibleFlowViewport,
+      globalLock,
+      pushSnapshot,
+      setNodes,
+      stampFileNodesIdentity,
+      logActivity,
+      showToast,
+    ]
   );
 
   const handleChangeWheelMode = useCallback((mode: CanvasWheelMode) => {
