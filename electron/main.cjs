@@ -246,8 +246,10 @@ function showMessageBoxSafe(options) {
 }
 
 ipcMain.handle('select-file', async () => {
+  const defaultPath = getDialogDefaultPath('files');
   const result = await showOpenDialogSafe({
     title: 'Select a document to pin to UR_SPACE',
+    ...(defaultPath ? { defaultPath } : {}),
     properties: ['openFile'],
     filters: FILE_PICKER_FILTERS,
   });
@@ -256,12 +258,15 @@ ipcMain.handle('select-file', async () => {
     return null;
   }
 
+  rememberDialogDir('files', result.filePaths[0]);
   return buildPickedFileEntry(result.filePaths[0]);
 });
 
 ipcMain.handle('select-files', async () => {
+  const defaultPath = getDialogDefaultPath('files');
   const result = await showOpenDialogSafe({
     title: 'Select one or more documents to pin to UR_SPACE',
+    ...(defaultPath ? { defaultPath } : {}),
     properties: ['openFile', 'multiSelections'],
     filters: FILE_PICKER_FILTERS,
   });
@@ -270,12 +275,15 @@ ipcMain.handle('select-files', async () => {
     return [];
   }
 
+  rememberDialogDir('files', result.filePaths[0]);
   return result.filePaths.map(buildPickedFileEntry);
 });
 
 ipcMain.handle('select-audio-file', async () => {
+  const defaultPath = getDialogDefaultPath('audio');
   const result = await showOpenDialogSafe({
     title: 'Select explanation audio recording',
+    ...(defaultPath ? { defaultPath } : {}),
     properties: ['openFile'],
     filters: [
       { name: 'Audio Files', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'webm', 'opus'] },
@@ -287,6 +295,7 @@ ipcMain.handle('select-audio-file', async () => {
     return null;
   }
 
+  rememberDialogDir('audio', result.filePaths[0]);
   return result.filePaths[0];
 });
 
@@ -492,9 +501,14 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
     png: [{ name: 'PNG Image', extensions: ['png'] }],
   };
 
+  const exportDir = getDialogDefaultPath('export');
+  const defaultSavePath = exportDir
+    ? path.join(exportDir, path.basename(suggestedName))
+    : suggestedName;
+
   const result = await showSaveDialogSafe({
     title: typeof title === 'string' && title.trim() ? title.trim() : 'Save UR_SPACE Report',
-    defaultPath: suggestedName,
+    defaultPath: defaultSavePath,
     filters: filterMap[safeExt] || [{ name: 'All Files', extensions: ['*'] }],
   });
 
@@ -529,6 +543,7 @@ ipcMain.handle('export:save-file', async (_event, payload) => {
   const buffer = toBuffer(bytes);
   await fs.promises.mkdir(path.dirname(result.filePath), { recursive: true });
   await fs.promises.writeFile(result.filePath, buffer);
+  rememberDialogDir('export', result.filePath);
   logger.info(
     `Export saved: format=${formatLabel || safeExt} range=${from || 'n/a'}..${to || 'n/a'} path=${result.filePath}`
   );
@@ -541,8 +556,10 @@ ipcMain.handle('export:save-folder', async (_event, payload) => {
     throw new Error('No CSV files provided for folder export.');
   }
 
+  const exportDir = getDialogDefaultPath('export');
   const result = await showOpenDialogSafe({
     title: 'Choose Folder for CSV Report Files',
+    ...(exportDir ? { defaultPath: exportDir } : {}),
     properties: ['openDirectory', 'createDirectory'],
   });
 
@@ -551,6 +568,7 @@ ipcMain.handle('export:save-folder', async (_event, payload) => {
   }
 
   const folderPath = result.filePaths[0];
+  rememberDialogDir('export', folderPath);
   const savedFiles = [];
   for (const file of files) {
     const safeName = path.basename(String(file?.name || 'export.csv'));
