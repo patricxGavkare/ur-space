@@ -13,6 +13,7 @@ import {
   type OnBeforeDelete,
   type Viewport,
   BackgroundVariant,
+  useOptionsStore,
   useReactFlow,
   ReactFlowProvider,
 } from '@xyflow/react';
@@ -96,6 +97,7 @@ import {
   fitZoneToContents,
   getAbsolutePosition,
   getNodeDimensions,
+  isNodeMovable,
   isNodePositionLocked,
   sortZonesFirst,
   tidyImagesInZone,
@@ -129,7 +131,7 @@ function stripCallbacksFromNodes(nodes: Node[]): Node[] {
     delete data.onTidyImages;
     delete data.onFitZoneToContents;
     delete data.consumeZoneAutoFocus;
-    return { ...n, data };
+    return { ...n, draggable: !isNodePositionLocked(n), data };
   });
 }
 
@@ -240,6 +242,8 @@ function CanvasApp({
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(activeWorkspace.edges);
   const { setCenter, fitView, setViewport, screenToFlowPosition } = useReactFlow();
+  const nodesDraggable = useOptionsStore((s) => s.nodesDraggable);
+  const globalLock = !nodesDraggable;
 
   // History stacks (full { nodes, edges } snapshots)
   const [past, setPast] = useState<CanvasSnapshot[]>([]);
@@ -264,6 +268,10 @@ function CanvasApp({
   const isFirstRenderRef = useRef(true);
   const toastTimerRef = useRef<number | null>(null);
   const lastFocusRecheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    setNodes((nds) => withSyncedDraggables(nds, globalLock));
+  }, [globalLock, setNodes]);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -473,11 +481,11 @@ function CanvasApp({
       const previous = prevPast[prevPast.length - 1];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setFuture((prevFuture) => [currentSnap, ...prevFuture]);
-      setNodes(withSyncedDraggables(previous.nodes));
+      setNodes(withSyncedDraggables(previous.nodes, globalLock));
       setEdges(previous.edges);
       return prevPast.slice(0, prevPast.length - 1);
     });
-  }, [flushPendingEditSnapshot, setNodes, setEdges]);
+  }, [flushPendingEditSnapshot, globalLock, setNodes, setEdges]);
 
   const handleRedo = useCallback(() => {
     flushPendingEditSnapshot();
@@ -486,11 +494,11 @@ function CanvasApp({
       const next = prevFuture[0];
       const currentSnap = cloneSnapshot(nodesRef.current, edgesRef.current);
       setPast((prevPast) => [...prevPast, currentSnap]);
-      setNodes(withSyncedDraggables(next.nodes));
+      setNodes(withSyncedDraggables(next.nodes, globalLock));
       setEdges(next.edges);
       return prevFuture.slice(1);
     });
-  }, [flushPendingEditSnapshot, setNodes, setEdges]);
+  }, [flushPendingEditSnapshot, globalLock, setNodes, setEdges]);
 
   const logActivity = useCallback((action: string, targetNodeId?: string) => {
     const newLog: ActivityLog = {
@@ -528,7 +536,7 @@ function CanvasApp({
           if (!idSet.has(n.id)) return n;
           return {
             ...n,
-            draggable: !nextLocked,
+            draggable: !globalLock && !nextLocked,
             data: {
               ...n.data,
               positionLocked: nextLocked,
@@ -552,7 +560,7 @@ function CanvasApp({
         }
       }
     },
-    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
+    [flushPendingEditSnapshot, globalLock, pushSnapshot, setNodes, logActivity, showToast]
   );
 
   const handleToggleNodePositionLock = useCallback(
@@ -815,7 +823,7 @@ function CanvasApp({
       pushSnapshot();
       setNodes((nds) => {
         const expanded = nds.map((n) => {
-          if (n.id !== parentZoneId) return n;
+          if (n.id !== parentZoneId || isNodePositionLocked(n)) return n;
           const size = getNodeDimensions(n);
           const neededW = Math.max(size.width, subX + subW + 24);
           const neededH = Math.max(size.height, subY + subH + 24);
@@ -825,13 +833,13 @@ function CanvasApp({
             style: { ...n.style, width: neededW, height: neededH },
           };
         });
-        return sortZonesFirst([...expanded, subZoneNode]);
+        return withSyncedDraggables(sortZonesFirst([...expanded, subZoneNode]), globalLock);
       });
 
       logActivity('Added Sub-zone inside zone', newSubId);
       showToast('Added Sub-zone — resize or drag cards inside it');
     },
-    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
+    [flushPendingEditSnapshot, globalLock, pushSnapshot, setNodes, logActivity, showToast]
   );
 
   const handleTidyImages = useCallback(
@@ -1002,17 +1010,17 @@ function CanvasApp({
 
   const onNodesChange: OnNodesChange<Node> = useCallback(
     (changes) => {
-      const lockedNodeIds = new Set(
-        nodesRef.current.filter((n) => isNodePositionLocked(n)).map((n) => n.id)
+      const immovableNodeIds = new Set(
+        nodesRef.current.filter((n) => !isNodeMovable(n, globalLock)).map((n) => n.id)
       );
-      if (lockedNodeIds.size > 0) {
+      if (immovableNodeIds.size > 0) {
         for (const change of changes.getByType('position')) {
-          if (lockedNodeIds.has(change.id)) {
+          if (immovableNodeIds.has(change.id)) {
             changes.remove(change);
           }
         }
         for (const change of changes.getByType('dimensions')) {
-          if (lockedNodeIds.has(change.id) && change.resizing !== undefined) {
+          if (immovableNodeIds.has(change.id) && change.resizing !== undefined) {
             changes.remove(change);
           }
         }
@@ -1053,7 +1061,7 @@ function CanvasApp({
         });
       }
     },
-    [onNodesChangeBase, pushSnapshot, setNodes]
+    [globalLock, onNodesChangeBase, pushSnapshot, setNodes]
   );
 
   const onBeforeDelete: OnBeforeDelete<Node, Edge> = useCallback(
@@ -1419,7 +1427,7 @@ function CanvasApp({
 
       const nextStore = { ...synced, activeWorkspaceId: workspaceId };
       setStore(nextStore);
-      setNodes(withSyncedDraggables(sortZonesFirst(target.nodes)));
+      setNodes(withSyncedDraggables(sortZonesFirst(target.nodes), globalLock));
       setEdges(target.edges);
       setPast([]);
       setFuture([]);
@@ -1431,7 +1439,7 @@ function CanvasApp({
         }
       }, 60);
     },
-    [flushPendingEditSnapshot, setNodes, setEdges, fitView, setViewport]
+    [flushPendingEditSnapshot, globalLock, setNodes, setEdges, fitView, setViewport]
   );
 
   const handleCreateWorkspace = useCallback(
@@ -1487,14 +1495,14 @@ function CanvasApp({
       });
 
       if (synced.activeWorkspaceId === id) {
-        setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes)));
+        setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes), globalLock));
         setEdges(nextActive.edges);
         setPast([]);
         setFuture([]);
       }
       showToast('Deleted workspace');
     },
-    [setNodes, setEdges, showToast]
+    [globalLock, setNodes, setEdges, showToast]
   );
 
   const handleExportBackup = useCallback(() => {
@@ -1601,7 +1609,7 @@ function CanvasApp({
                 (w) => w.id === validated.workspaces.activeWorkspaceId
               ) || validated.workspaces.workspaces[0];
 
-            setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes)));
+            setNodes(withSyncedDraggables(sortZonesFirst(nextActive.nodes), globalLock));
             setEdges(nextActive.edges);
             setPast([]);
             setFuture([]);
@@ -1642,7 +1650,7 @@ function CanvasApp({
       };
       reader.readAsText(file);
     },
-    [setNodes, setEdges, showToast, fitView, setViewport]
+    [globalLock, setNodes, setEdges, showToast, fitView, setViewport]
   );
 
   const isExternalFileDrag = (dataTransfer: DataTransfer | null | undefined): boolean => {
