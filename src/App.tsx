@@ -29,6 +29,7 @@ import { SketchNode } from './components/nodes/SketchNode';
 import { JournalNode } from './components/nodes/JournalNode';
 import { SleepNode } from './components/nodes/SleepNode';
 import { DsaNode } from './components/nodes/DsaNode';
+import { DailyChecklistNode } from './components/nodes/DailyChecklistNode';
 import { WhiteboardModal } from './components/WhiteboardModal';
 import { AiAssistant } from './components/AiAssistant';
 import { CanvasControlsCluster } from './components/CanvasControlsCluster';
@@ -1034,6 +1035,19 @@ function CanvasApp({
           }}
         />
       ),
+      dailyChecklist: (props: React.ComponentProps<typeof DailyChecklistNode>) => (
+        <DailyChecklistNode
+          {...props}
+          data={{
+            ...props.data,
+            onDelete: requestDeleteNode,
+            onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
+            onActivity: logActivity,
+            onToast: showToast,
+          }}
+        />
+      ),
     }),
     [
       requestDeleteNode,
@@ -1213,7 +1227,12 @@ function CanvasApp({
   // Add new card on free canvas space
   const handleAddNode = useCallback(
     async (type: NodeType) => {
-      if (type === 'journal' || type === 'sleep' || type === 'dsa') {
+      if (
+        type === 'journal' ||
+        type === 'sleep' ||
+        type === 'dsa' ||
+        type === 'dailyChecklist'
+      ) {
         const existing = nodesRef.current.find((n) => n.type === type);
         if (existing) {
           handleNavigateToNode(existing.id);
@@ -2290,7 +2309,9 @@ function CanvasApp({
                             ? 'This removes the Sleep & Energy card from your canvas, while your saved sleep logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
                             : singleTarget?.type === 'dsa'
                               ? 'This removes the DSA Journal card from your canvas, while your saved DSA problem logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                              : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
+                              : singleTarget?.type === 'dailyChecklist'
+                                ? 'This removes the Daily Checklist card from your canvas, while your saved routine and daily logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                                : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
                   </p>
                 </div>
               </div>

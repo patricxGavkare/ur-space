@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Sun, Moon, StickyNote, CheckSquare, Flame, FileUp, Layers,
+  Sun, Moon, StickyNote, CheckSquare, ListChecks, Flame, FileUp, Layers,
   PenTool, BookOpen, BedDouble, Code2, Undo2, Redo2, Sparkles, ChevronDown, Plus, Trash2,
   Download, Upload, Edit2, Check, Grid3x3, Search, FolderOpen
 } from 'lucide-react';
@@ -136,11 +136,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                   ? 'DSA Journal'
                   : n.type === 'habit'
                   ? 'Habits'
-                  : n.type === 'todo'
-                    ? 'To-Do'
-                    : n.type === 'sketch'
-                      ? 'Sketch'
-                      : 'Sticky Note';
+                  : n.type === 'dailyChecklist'
+                    ? 'Daily Checklist'
+                    : n.type === 'todo'
+                      ? 'To-Do'
+                      : n.type === 'sketch'
+                        ? 'Sketch'
+                        : 'Sticky Note';
       return { id: n.id, type: n.type || 'sticky', name, typeLabel, isZone: n.type === 'groupZone' };
     })
     .filter((item) => {
@@ -465,6 +467,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 [
                   { type: 'sticky' as const, label: 'Sticky Note', icon: StickyNote, dotClass: 'bg-amber-400' },
                   { type: 'todo' as const, label: 'To-Do List', icon: CheckSquare, dotClass: 'bg-blue-400' },
+                  { type: 'dailyChecklist' as const, label: 'Daily Checklist', icon: ListChecks, dotClass: 'bg-emerald-400' },
                   { type: 'habit' as const, label: 'Habit Tracker', icon: Flame, dotClass: 'bg-orange-400' },
                   { type: 'fileLink' as const, label: 'Pin File', icon: FileUp, dotClass: '' },
                   { type: 'groupZone' as const, label: 'Group Zone', icon: Layers, dotClass: '' },
