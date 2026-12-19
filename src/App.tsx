@@ -1205,7 +1205,6 @@ function CanvasApp({
   // Add new card on free canvas space
   const handleAddNode = useCallback(
     async (type: NodeType) => {
-      flushPendingEditSnapshot();
       if (type === 'journal' || type === 'sleep' || type === 'dsa') {
         const existing = nodesRef.current.find((n) => n.type === type);
         if (existing) {
@@ -1214,7 +1213,7 @@ function CanvasApp({
           return;
         }
       }
-      const viewport = getVisibleFlowViewport();
+      flushPendingEditSnapshot();
       const id = `${type}-${Date.now()}`;
 
       if (type === 'fileLink') {
@@ -1232,6 +1231,8 @@ function CanvasApp({
         } else {
           pickedFiles = [{ fileName: '', filePath: '', fileType: 'pdf' }];
         }
+
+        const viewport = getVisibleFlowViewport();
 
         const stamp = Date.now();
         const FILE_GAP = 24;
@@ -1350,6 +1351,7 @@ function CanvasApp({
       const tpl = templates[type];
       if (!tpl) return;
 
+      const viewport = getVisibleFlowViewport();
       const isZone = type === 'groupZone';
       const spot = findFreeSpot(nodesRef.current, tpl.size, viewport, { isZone });
       if (isZone) {
