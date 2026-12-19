@@ -1183,10 +1183,37 @@ function CanvasApp({
     [getZoom, setCenter, showToast]
   );
 
+  const handleNavigateToNode = useCallback(
+    (nodeId: string) => {
+      const nodeMap = new Map(nodesRef.current.map((n) => [n.id, n]));
+      const target = nodeMap.get(nodeId);
+      if (!target) return;
+      const abs = getAbsolutePosition(target, nodeMap);
+      const size = getNodeDimensions(target);
+      const zoom =
+        target.type === 'groupZone'
+          ? Math.min(1, Math.max(0.45, 760 / Math.max(size.width, size.height)))
+          : 1.05;
+      setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
+        zoom,
+        duration: 650,
+      });
+    },
+    [setCenter]
+  );
+
   // Add new card on free canvas space
   const handleAddNode = useCallback(
     async (type: NodeType) => {
       flushPendingEditSnapshot();
+      if (type === 'journal' || type === 'sleep' || type === 'dsa') {
+        const existing = nodesRef.current.find((n) => n.type === type);
+        if (existing) {
+          handleNavigateToNode(existing.id);
+          setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === existing.id })));
+          return;
+        }
+      }
       const viewport = getVisibleFlowViewport();
       const id = `${type}-${Date.now()}`;
 
@@ -1354,6 +1381,7 @@ function CanvasApp({
       flushPendingEditSnapshot,
       getVisibleFlowViewport,
       globalLock,
+      handleNavigateToNode,
       pushSnapshot,
       setNodes,
       stampFileNodesIdentity,
@@ -1409,25 +1437,6 @@ function CanvasApp({
       setEdges((eds) => addEdge(params, eds));
     },
     [pushSnapshot, setEdges]
-  );
-
-  const handleNavigateToNode = useCallback(
-    (nodeId: string) => {
-      const nodeMap = new Map(nodesRef.current.map((n) => [n.id, n]));
-      const target = nodeMap.get(nodeId);
-      if (!target) return;
-      const abs = getAbsolutePosition(target, nodeMap);
-      const size = getNodeDimensions(target);
-      const zoom =
-        target.type === 'groupZone'
-          ? Math.min(1, Math.max(0.45, 760 / Math.max(size.width, size.height)))
-          : 1.05;
-      setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
-        zoom,
-        duration: 650,
-      });
-    },
-    [setCenter]
   );
 
   const handleMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
