@@ -773,6 +773,30 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     setFocusOpen(true);
   };
 
+  const handleCopyAiPrompt = () => {
+    if (!selectedEntry) return;
+    const promptText = buildDsaAiPrompt(selectedEntry);
+    const notifyCopied = () => {
+      nodeData.onToast?.('Prompt copied');
+    };
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(promptText);
+        notifyCopied();
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = promptText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        notifyCopied();
+      }
+    })();
+  };
+
   const renderDsaProblemWorkspace = (focusLayout = false) => (
     <>
       {/* Day Problem Chips */}
@@ -1514,25 +1538,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            const promptText = buildDsaAiPrompt(selectedEntry);
-                            void (async () => {
-                              try {
-                                await navigator.clipboard.writeText(promptText);
-                                nodeData.onToast?.('Copied AI prompt to clipboard');
-                              } catch {
-                                const ta = document.createElement('textarea');
-                                ta.value = promptText;
-                                ta.style.position = 'fixed';
-                                ta.style.opacity = '0';
-                                document.body.appendChild(ta);
-                                ta.select();
-                                document.execCommand('copy');
-                                document.body.removeChild(ta);
-                                nodeData.onToast?.('Copied AI prompt to clipboard');
-                              }
-                            })();
-                          }}
+                          onClick={handleCopyAiPrompt}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition"
                         >
                           <ClipboardCopy className="w-3 h-3" />
@@ -1736,6 +1742,47 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
         </div>
       )}
+
+      {/* Sticky Footer: Copy AI prompt · Saved status · Add problem */}
+      <div className="nodrag shrink-0 mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={handleCopyAiPrompt}
+          disabled={!selectedEntry}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-[11px] font-semibold shadow-xs transition"
+          title="Copy tailored interviewer AI prompt for this problem"
+        >
+          <ClipboardCopy className="w-3 h-3" />
+          Copy AI prompt
+        </button>
+
+        <span
+          className={`text-[11px] font-medium ${
+            saveState === 'error' || saveState === 'conflict'
+              ? 'text-red-600 dark:text-red-400 font-semibold'
+              : saveState === 'saving'
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+          }`}
+        >
+          {saveState === 'error'
+            ? 'Save error'
+            : saveState === 'conflict'
+              ? 'Disk conflict'
+              : saveState === 'saving'
+                ? 'Saving...'
+                : 'Saved'}
+        </span>
+
+        <button
+          type="button"
+          onClick={handleAddProblem}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/60 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-semibold transition"
+        >
+          <Plus className="w-3 h-3" />
+          Add problem
+        </button>
+      </div>
     </>
   );
 
