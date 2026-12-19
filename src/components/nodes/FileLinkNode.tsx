@@ -15,7 +15,7 @@ import {
   Link2,
   Pencil,
 } from 'lucide-react';
-import type { FileLinkData, NodeCallbacks } from '../../types/canvas';
+import type { FileLinkData, NodeCallbacks, ResolvedFileMatch } from '../../types/canvas';
 import type { ImageAnnotationDoc } from '../../types/annotations';
 import {
   ANNOTATIONS_UPDATED_EVENT,
@@ -23,10 +23,14 @@ import {
   getCachedAnnotationDoc,
   loadAnnotationsStoreAsync,
 } from '../../services/annotationStorage';
+import {
+  emitAutoRelinkToast,
+  enqueueFileResolve,
+} from '../../services/fileRelinkQueue';
 import { getElectronBridge } from '../../services/storage';
 import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
 import { computeImageCardSize } from '../../utils/canvasLayout';
-import { extractParentDir } from '../../utils/filePath';
+import { extractParentDir, getPathBasename } from '../../utils/filePath';
 import { ImageLightbox } from '../ImageLightbox';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
@@ -38,6 +42,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [isEditing, setIsEditing] = useState(!nodeData.filePath);
   const [copied, setCopied] = useState(false);
   const [isMissing, setIsMissing] = useState(false);
+  const [candidateMatches, setCandidateMatches] = useState<ResolvedFileMatch[]>([]);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
   const [resolvedThumbKey, setResolvedThumbKey] = useState<string>('');
@@ -73,18 +78,29 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const previewHiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const onImageMetricsRef = useRef(nodeData.onImageMetrics);
+  const applyRelinkedPathRef = useRef<
+    ((newPath: string, options: { isAuto: boolean; sourcePath: string }) => Promise<void>) | null
+  >(null);
+  const runResolveMovedRef = useRef<((targetPath: string) => Promise<void>) | null>(null);
   const onUpdateRef = useRef(nodeData.onUpdate);
+  const onActivityRef = useRef(nodeData.onActivity);
   const identityStateRef = useRef({
+    fileName: nodeData.fileName,
     fileId: nodeData.fileId,
     size: nodeData.size,
     mtimeMs: nodeData.mtimeMs,
     lastDir: nodeData.lastDir,
   });
+  const autoResolveTimerRef = useRef<number | null>(null);
+  const attemptedAutoPathRef = useRef<string | null>(null);
+  const suppressedAutoPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     onImageMetricsRef.current = nodeData.onImageMetrics;
     onUpdateRef.current = nodeData.onUpdate;
+    onActivityRef.current = nodeData.onActivity;
     identityStateRef.current = {
+      fileName: nodeData.fileName,
       fileId: nodeData.fileId,
       size: nodeData.size,
       mtimeMs: nodeData.mtimeMs,
@@ -93,6 +109,8 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   }, [
     nodeData.onImageMetrics,
     nodeData.onUpdate,
+    nodeData.onActivity,
+    nodeData.fileName,
     nodeData.fileId,
     nodeData.size,
     nodeData.mtimeMs,
@@ -249,6 +267,13 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       if (cancelled) return;
 
       setIsMissing(!exists);
+      if (exists) {
+        setCandidateMatches([]);
+        attemptedAutoPathRef.current = null;
+        if (suppressedAutoPathRef.current && suppressedAutoPathRef.current !== filePath) {
+          suppressedAutoPathRef.current = null;
+        }
+      }
 
       if (exists && electronApi.fileIdentity) {
         const identity = await electronApi.fileIdentity(filePath);
@@ -329,6 +354,156 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     }
   };
 
+  const applyRelinkedPath = async (
+    newPath: string,
+    options: { isAuto: boolean; sourcePath: string }
+  ) => {
+    const oldSnapshot = {
+      filePath: options.sourcePath,
+      fileName: identityStateRef.current.fileName ?? fileName,
+      fileId: identityStateRef.current.fileId,
+      size: identityStateRef.current.size,
+      mtimeMs: identityStateRef.current.mtimeMs,
+      lastDir: identityStateRef.current.lastDir,
+    };
+    const oldBase = getPathBasename(options.sourcePath);
+    const newBase = getPathBasename(newPath);
+    const newLastDir = extractParentDir(newPath);
+    const shouldUpdateFileName = !oldSnapshot.fileName || oldSnapshot.fileName === oldBase;
+    const identity = await electronApi?.fileIdentity?.(newPath);
+
+    onUpdateRef.current?.(
+      id,
+      {
+        filePath: newPath,
+        ...(newLastDir !== undefined ? { lastDir: newLastDir } : {}),
+        ...(identity
+          ? { fileId: identity.fileId, size: identity.size, mtimeMs: identity.mtimeMs }
+          : {}),
+        ...(shouldUpdateFileName ? { fileName: newBase } : {}),
+      },
+      !options.isAuto
+    );
+    setCandidateMatches([]);
+    setIsMissing(false);
+
+    if (options.isAuto) {
+      onActivityRef.current?.(`Relinked automatically: "${oldBase}" -> "${newBase}"`, id);
+      emitAutoRelinkToast(oldBase || 'file', newBase || 'file', () => {
+        suppressedAutoPathRef.current = oldSnapshot.filePath;
+        onUpdateRef.current?.(
+          id,
+          {
+            filePath: oldSnapshot.filePath,
+            fileName: oldSnapshot.fileName,
+            fileId: oldSnapshot.fileId,
+            size: oldSnapshot.size,
+            mtimeMs: oldSnapshot.mtimeMs,
+            lastDir: oldSnapshot.lastDir,
+          },
+          false
+        );
+        setIsMissing(true);
+      });
+    } else {
+      onActivityRef.current?.(`Relinked "${oldBase || oldSnapshot.fileName}" -> "${newBase}"`, id);
+    }
+  };
+
+  const runResolveMoved = async (targetPath: string) => {
+    if (!targetPath || !electronApi?.fileResolveMoved) return;
+    attemptedAutoPathRef.current = targetPath;
+    try {
+      const res = await enqueueFileResolve(id, {
+        filePath: targetPath,
+        fileId: identityStateRef.current.fileId ?? null,
+        size: identityStateRef.current.size,
+        mtimeMs: identityStateRef.current.mtimeMs,
+      });
+      if (res.status === 'found' && res.matches.length > 0) {
+        await applyRelinkedPathRef.current?.(res.matches[0].path, {
+          isAuto: true,
+          sourcePath: targetPath,
+        });
+      } else if (res.status === 'candidates' && res.matches.length > 0) {
+        setCandidateMatches(res.matches.slice(0, 3));
+      } else {
+        setCandidateMatches([]);
+      }
+    } catch {
+      // Never block or surface noisy errors from background resolver
+    }
+  };
+
+  useEffect(() => {
+    applyRelinkedPathRef.current = applyRelinkedPath;
+    runResolveMovedRef.current = runResolveMoved;
+  });
+
+  // Auto-resolve once per missing event with a 3 second debounce
+  useEffect(() => {
+    if (!isMissing || !filePath || !electronApi?.fileResolveMoved) return;
+    if (suppressedAutoPathRef.current === filePath) return;
+    if (attemptedAutoPathRef.current === filePath) return;
+
+    if (autoResolveTimerRef.current !== null) {
+      window.clearTimeout(autoResolveTimerRef.current);
+    }
+    const targetPath = filePath;
+    autoResolveTimerRef.current = window.setTimeout(() => {
+      autoResolveTimerRef.current = null;
+      void runResolveMovedRef.current?.(targetPath);
+    }, 3000);
+
+    return () => {
+      if (autoResolveTimerRef.current !== null) {
+        window.clearTimeout(autoResolveTimerRef.current);
+        autoResolveTimerRef.current = null;
+      }
+    };
+  }, [isMissing, filePath, electronApi]);
+
+  const renderCandidatePanel = (className: string) => (
+    <div className={className}>
+      <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        <span>Possible match found</span>
+      </div>
+      <div className="space-y-1">
+        {candidateMatches.slice(0, 3).map((match) => (
+          <div
+            key={match.path}
+            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200/80 dark:border-amber-800/60"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {getPathBasename(match.path)}
+              </div>
+              <div
+                className="text-[11px] text-slate-500 dark:text-slate-300 font-mono truncate"
+                title={match.path}
+              >
+                {extractParentDir(match.path) || ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void applyRelinkedPath(match.path, {
+                  isAuto: false,
+                  sourcePath: filePath,
+                })
+              }
+              className="px-2 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold shrink-0 transition"
+            >
+              Use this
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   const handlePickFile = async () => {
     if (electronApi?.selectFile) {
       const selectedFile = await electronApi.selectFile();
@@ -386,7 +561,9 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           : 'p-3.5 min-w-[240px] min-h-[220px] gap-2 bg-white dark:bg-slate-900'
       } ${
         isMissing
-          ? 'border-red-400/80 dark:border-red-500/70'
+          ? candidateMatches.length > 0
+            ? 'border-amber-400/85 dark:border-amber-500/80'
+            : 'border-red-400/80 dark:border-red-500/70'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
       } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
     >
@@ -427,9 +604,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
           <div className="flex items-center gap-1 nodrag shrink-0">
             {isMissing && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 text-xs font-semibold">
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-semibold ${
+                  candidateMatches.length > 0
+                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
+                    : 'bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300'
+                }`}
+              >
                 <AlertCircle className="w-3 h-3" />
-                File missing
+                {candidateMatches.length > 0 ? 'Possible match found' : 'File missing'}
               </span>
             )}
             <button
@@ -598,15 +781,23 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   )}
                 </div>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-slate-100/90 dark:bg-slate-900/90">
-                  <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
-                    {getFileIcon('w-8 h-8')}
-                  </div>
-                  {isMissing && !isLowZoom && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-700 dark:text-red-300 text-xs font-semibold">
-                      <AlertCircle className="w-3 h-3" />
-                      File missing
-                    </span>
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3 bg-slate-100/90 dark:bg-slate-900/90">
+                  {isMissing && !isLowZoom && candidateMatches.length > 0 ? (
+                    renderCandidatePanel(
+                      'nodrag nowheel w-full max-w-[280px] rounded-xl border border-amber-300/80 dark:border-amber-600/60 bg-amber-50/95 dark:bg-amber-950/80 p-2.5 space-y-1.5 text-xs shadow-sm overflow-y-auto max-h-[82%]'
+                    )
+                  ) : (
+                    <>
+                      <div className="p-3 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm">
+                        {getFileIcon('w-8 h-8')}
+                      </div>
+                      {isMissing && !isLowZoom && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-700 dark:text-red-300 text-xs font-semibold">
+                          <AlertCircle className="w-3 h-3" />
+                          File missing
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -674,10 +865,14 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                       <button
                         type="button"
                         onClick={handleRelink}
-                        className="flex-1 py-1 px-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                        className={`flex-1 py-1 px-2.5 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                          candidateMatches.length > 0
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-red-600 hover:bg-red-700'
+                        }`}
                       >
                         <Link2 className="w-3.5 h-3.5 shrink-0" />
-                        Relink
+                        {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
                       </button>
                     ) : (
                       <button
@@ -729,20 +924,26 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </div>
             )}
 
-            {/* 3. Path & Note */}
-            <div className="min-w-0 shrink-0">
-              <p
-                className="text-xs text-slate-600 dark:text-slate-300 font-mono truncate"
-                title={filePath || 'Click edit to set file path'}
-              >
-                {filePath || 'Click edit to set file path'}
-              </p>
-              {note && (
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate" title={note}>
-                  {note}
+            {/* 3. Path, Note & Candidates */}
+            {isMissing && candidateMatches.length > 0 ? (
+              renderCandidatePanel(
+                'nodrag nowheel rounded-xl border border-amber-300/80 dark:border-amber-600/60 bg-amber-50/90 dark:bg-amber-950/60 p-2 space-y-1.5 text-xs overflow-y-auto flex-1 min-h-0'
+              )
+            ) : (
+              <div className="min-w-0 shrink-0">
+                <p
+                  className="text-xs text-slate-600 dark:text-slate-300 font-mono truncate"
+                  title={filePath || 'Click edit to set file path'}
+                >
+                  {filePath || 'Click edit to set file path'}
                 </p>
-              )}
-            </div>
+                {note && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate" title={note}>
+                    {note}
+                  </p>
+                )}
+              </div>
+            )}
           </>
         )
       )}
@@ -754,10 +955,14 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             <button
               type="button"
               onClick={handleRelink}
-              className="flex-1 py-1.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+              className={`flex-1 py-1.5 px-3 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                candidateMatches.length > 0
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-red-600 hover:bg-red-700'
+              }`}
             >
               <Link2 className="w-3.5 h-3.5 shrink-0" />
-              Relink
+              {candidateMatches.length > 0 ? 'Browse...' : 'Relink'}
             </button>
           ) : (
             <button
