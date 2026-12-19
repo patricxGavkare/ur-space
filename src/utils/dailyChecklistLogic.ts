@@ -1,8 +1,13 @@
 import {
+  ALL_WEEKDAYS,
   createDailyChecklistId,
+  type AutoLink,
+  type AutoLinkKind,
+  type DailyChecklistSettings,
   type DailyChecklistStore,
   type DayList,
   type DayTask,
+  type TemplateTask,
 } from '../types/dailyChecklist';
 
 const MONTHS_SHORT = [
@@ -161,3 +166,326 @@ export function ensureDay(
     carriedCount: carriedTasks.length,
   };
 }
+
+export const AUTO_LINK_OPTIONS: Array<{
+  kind: AutoLinkKind;
+  label: string;
+  hasMin: boolean;
+  defaultMin?: number;
+  unitLabel?: string;
+}> = [
+  { kind: 'dsaFirstSolves', label: 'New DSA solves >=', hasMin: true, defaultMin: 1 },
+  { kind: 'dsaRevisions', label: 'Old DSA revisions >=', hasMin: true, defaultMin: 1 },
+  { kind: 'dsaAudioRecorded', label: 'DSA voice record >=', hasMin: true, defaultMin: 1 },
+  { kind: 'dsaAny', label: 'Any DSA logged >=', hasMin: true, defaultMin: 1 },
+  { kind: 'journalSaved', label: 'Journal saved', hasMin: false },
+  { kind: 'sleepLogged', label: 'Sleep logged', hasMin: false },
+  { kind: 'habitsAllDone', label: 'All habits done', hasMin: false },
+  { kind: 'habitsPercent', label: 'Habits done >= %', hasMin: true, defaultMin: 80, unitLabel: '%' },
+];
+
+export const ROUTINE_PRESETS: Array<{ label: string; text: string; links: AutoLink[] }> = [
+  {
+    label: '1 new + 1 old DSA',
+    text: '1 new DSA question + 1 old DSA question',
+    links: [
+      { kind: 'dsaFirstSolves', min: 1 },
+      { kind: 'dsaRevisions', min: 1 },
+    ],
+  },
+  {
+    label: 'Voice record done',
+    text: 'Voice record done',
+    links: [{ kind: 'dsaAudioRecorded', min: 1 }],
+  },
+  {
+    label: 'Journal saved',
+    text: 'Journal saved',
+    links: [{ kind: 'journalSaved' }],
+  },
+  {
+    label: 'Sleep logged',
+    text: 'Sleep logged',
+    links: [{ kind: 'sleepLogged' }],
+  },
+  {
+    label: 'All habits done',
+    text: 'All habits done',
+    links: [{ kind: 'habitsAllDone' }],
+  },
+];
+
+export function formatAutoLinkSummary(links: AutoLink[]): string {
+  if (!links || links.length === 0) return '';
+  return links
+    .map((l) => {
+      const n = Math.max(1, Math.round(l.min ?? 1));
+      switch (l.kind) {
+        case 'dsaFirstSolves':
+          return `${n} new DSA`;
+        case 'dsaRevisions':
+          return `${n} old DSA`;
+        case 'dsaAudioRecorded':
+          return `${n} DSA voice`;
+        case 'dsaAny':
+          return `${n} DSA`;
+        case 'journalSaved':
+          return 'Journal';
+        case 'sleepLogged':
+          return 'Sleep';
+        case 'habitsAllDone':
+          return 'All habits';
+        case 'habitsPercent':
+          return `Habits ${Math.min(100, n)}%`;
+      }
+    })
+    .join(' + ');
+}
+
+function sanitizeWeekdays(weekdays: number[]): number[] {
+  const valid = weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  return Array.from(new Set(valid)).sort((a, b) => a - b);
+}
+
+/**
+ * Adds a template task and appends it unticked to `todayKey` (if `todayKey` exists and matches weekdays).
+ * Past days are never modified.
+ */
+export function addTemplateTask(
+  store: DailyChecklistStore,
+  text: string,
+  todayKey: string,
+  weekdays: number[] = ALL_WEEKDAYS,
+  links: AutoLink[] = []
+): DailyChecklistStore {
+  const trimmed = text.trim();
+  if (!trimmed) return store;
+  const cleanWeekdays = weekdays.length > 0 ? sanitizeWeekdays(weekdays) : [...ALL_WEEKDAYS];
+  const newTpl: TemplateTask = {
+    id: createDailyChecklistId('tpl'),
+    text: trimmed,
+    weekdays: cleanWeekdays,
+    links: links.map((l) => ({ ...l })),
+  };
+
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  if (todayList && cleanWeekdays.includes(getWeekdayFromDateKey(todayKey))) {
+    nextDays[todayKey] = {
+      ...todayList,
+      tasks: [
+        ...todayList.tasks,
+        {
+          id: createDailyChecklistId('dt'),
+          templateId: newTpl.id,
+          text: newTpl.text,
+          done: false,
+          doneBy: null,
+          oneOff: false,
+          manualOverride: false,
+        },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...store,
+    template: [...store.template, newTpl],
+    days: nextDays,
+  };
+}
+
+/**
+ * Renames a template task and updates matching tasks in `todayKey` only. Past days stay untouched.
+ */
+export function renameTemplateTask(
+  store: DailyChecklistStore,
+  templateId: string,
+  newText: string,
+  todayKey: string
+): DailyChecklistStore {
+  const trimmed = newText.trim();
+  if (!trimmed) return store;
+
+  const nextTemplate = store.template.map((t) =>
+    t.id === templateId ? { ...t, text: trimmed } : t
+  );
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  if (todayList) {
+    nextDays[todayKey] = {
+      ...todayList,
+      tasks: todayList.tasks.map((task) =>
+        task.templateId === templateId ? { ...task, text: trimmed } : task
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...store,
+    template: nextTemplate,
+    days: nextDays,
+  };
+}
+
+/**
+ * Updates weekday filter for a template task. Syncs `todayKey` (adds if missing & due today,
+ * removes if no longer due and unticked). Past days are never changed.
+ */
+export function updateTemplateTaskWeekdays(
+  store: DailyChecklistStore,
+  templateId: string,
+  weekdays: number[],
+  todayKey: string
+): DailyChecklistStore {
+  const cleanWeekdays = sanitizeWeekdays(weekdays);
+  const nextTemplate = store.template.map((t) =>
+    t.id === templateId ? { ...t, weekdays: cleanWeekdays } : t
+  );
+
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  const tpl = nextTemplate.find((t) => t.id === templateId);
+  if (todayList && tpl) {
+    const dueToday = cleanWeekdays.includes(getWeekdayFromDateKey(todayKey));
+    const existing = todayList.tasks.find((t) => t.templateId === templateId);
+    if (!dueToday && existing && !existing.done) {
+      nextDays[todayKey] = {
+        ...todayList,
+        tasks: todayList.tasks.filter((t) => t.templateId !== templateId),
+        updatedAt: new Date().toISOString(),
+      };
+    } else if (dueToday && !existing) {
+      nextDays[todayKey] = {
+        ...todayList,
+        tasks: [
+          ...todayList.tasks,
+          {
+            id: createDailyChecklistId('dt'),
+            templateId: tpl.id,
+            text: tpl.text,
+            done: false,
+            doneBy: null,
+            oneOff: false,
+            manualOverride: false,
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  return {
+    ...store,
+    template: nextTemplate,
+    days: nextDays,
+  };
+}
+
+export function updateTemplateTaskLinks(
+  store: DailyChecklistStore,
+  templateId: string,
+  links: AutoLink[]
+): DailyChecklistStore {
+  return {
+    ...store,
+    template: store.template.map((t) =>
+      t.id === templateId ? { ...t, links: links.map((l) => ({ ...l })) } : t
+    ),
+  };
+}
+
+/**
+ * Removes a template task. From `todayKey` ONLY, removes it if NOT ticked; past days are never changed.
+ */
+export function removeTemplateTask(
+  store: DailyChecklistStore,
+  templateId: string,
+  todayKey: string
+): DailyChecklistStore {
+  const nextTemplate = store.template.filter((t) => t.id !== templateId);
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  if (todayList) {
+    nextDays[todayKey] = {
+      ...todayList,
+      tasks: todayList.tasks.filter((t) => !(t.templateId === templateId && !t.done)),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...store,
+    template: nextTemplate,
+    days: nextDays,
+  };
+}
+
+/**
+ * Reorders template tasks and mirrors that order among template-derived tasks in `todayKey` only.
+ */
+export function reorderTemplateTasks(
+  store: DailyChecklistStore,
+  fromIndex: number,
+  toIndex: number,
+  todayKey: string
+): DailyChecklistStore {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= store.template.length ||
+    toIndex >= store.template.length ||
+    fromIndex === toIndex
+  ) {
+    return store;
+  }
+
+  const nextTemplate = [...store.template];
+  const [moved] = nextTemplate.splice(fromIndex, 1);
+  nextTemplate.splice(toIndex, 0, moved);
+
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  if (todayList) {
+    const orderMap = new Map(nextTemplate.map((t, idx) => [t.id, idx]));
+    const templateDerived = todayList.tasks
+      .filter((t) => t.templateId && orderMap.has(t.templateId))
+      .sort((a, b) => (orderMap.get(a.templateId!) ?? 0) - (orderMap.get(b.templateId!) ?? 0));
+    const others = todayList.tasks.filter((t) => !t.templateId || !orderMap.has(t.templateId));
+    nextDays[todayKey] = {
+      ...todayList,
+      tasks: [...templateDerived, ...others],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    ...store,
+    template: nextTemplate,
+    days: nextDays,
+  };
+}
+
+export function updateChecklistSettings(
+  store: DailyChecklistStore,
+  patch: Partial<DailyChecklistSettings>
+): DailyChecklistStore {
+  const nextSettings: DailyChecklistSettings = {
+    dayStartHour:
+      patch.dayStartHour !== undefined
+        ? Math.max(0, Math.min(6, Math.round(patch.dayStartHour)))
+        : store.settings.dayStartHour,
+    carryOver: patch.carryOver !== undefined ? Boolean(patch.carryOver) : store.settings.carryOver,
+    streakThresholdPct:
+      patch.streakThresholdPct !== undefined
+        ? Math.max(1, Math.min(100, Math.round(patch.streakThresholdPct)))
+        : store.settings.streakThresholdPct ?? 80,
+  };
+  return {
+    ...store,
+    settings: nextSettings,
+  };
+}
+
