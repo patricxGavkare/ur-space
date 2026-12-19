@@ -219,7 +219,7 @@ function CanvasApp({
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [wheelMode, setWheelMode] = useState<CanvasWheelMode>(() => loadCanvasWheelMode());
-  const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
+  const [nodesPendingDelete, setNodesPendingDelete] = useState<Node[]>([]);
   const [toast, setToast] = useState<string | null>(() =>
     recoveredFrom ? `Recovered from backup (${recoveredFrom}) — not saved yet` : null
   );
@@ -599,7 +599,7 @@ function CanvasApp({
 
   const requestDeleteNode = useCallback((nodeId: string) => {
     const target = nodesRef.current.find((n) => n.id === nodeId);
-    if (target) setNodeToDelete(target);
+    if (target) setNodesPendingDelete([target]);
   }, []);
 
   const handleEditSketch = useCallback((nodeId: string) => {
@@ -607,47 +607,62 @@ function CanvasApp({
   }, []);
 
   const confirmDelete = useCallback(() => {
-    if (!nodeToDelete) return;
+    if (nodesPendingDelete.length === 0) return;
     flushPendingEditSnapshot();
     pushSnapshot();
 
-    const deletedId = nodeToDelete.id;
-    const d = nodeToDelete.data as Record<string, unknown>;
-    const label = String(d.title || d.label || d.fileName || 'card');
+    const deletedIds = new Set(nodesPendingDelete.map((n) => n.id));
+    const singleNode = nodesPendingDelete.length === 1 ? nodesPendingDelete[0] : null;
+    const singleData = (singleNode?.data ?? {}) as Record<string, unknown>;
+    const singleLabel = String(singleData.title || singleData.label || singleData.fileName || 'card');
 
     setNodes((nds) => {
       const nodeMap = new Map(nds.map((n) => [n.id, n]));
-      const deletedNode = nodeMap.get(deletedId);
-      const grandParentId = deletedNode?.parentId;
-
       const next = nds
-        .filter((n) => n.id !== deletedId)
+        .filter((n) => !deletedIds.has(n.id))
         .map((n) => {
-          if (n.parentId === deletedId) {
-            if (grandParentId && deletedNode) {
-              return {
-                ...n,
-                parentId: grandParentId,
-                position: {
-                  x: Math.round(deletedNode.position.x + n.position.x),
-                  y: Math.round(deletedNode.position.y + n.position.y),
-                },
-              };
+          if (!n.parentId || !deletedIds.has(n.parentId)) return n;
+
+          let ancestorId: string | undefined = n.parentId;
+          let relX = n.position.x;
+          let relY = n.position.y;
+          const visited = new Set<string>([n.id]);
+          while (ancestorId && deletedIds.has(ancestorId) && !visited.has(ancestorId)) {
+            visited.add(ancestorId);
+            const removedAncestor = nodeMap.get(ancestorId);
+            if (!removedAncestor) {
+              ancestorId = undefined;
+              break;
             }
-            const abs = getAbsolutePosition(n, nodeMap);
-            const { parentId: _removed, ...rest } = n;
-            return { ...rest, position: abs };
+            relX += removedAncestor.position.x;
+            relY += removedAncestor.position.y;
+            ancestorId = removedAncestor.parentId;
           }
-          return n;
+
+          if (ancestorId && !deletedIds.has(ancestorId)) {
+            return {
+              ...n,
+              parentId: ancestorId,
+              position: { x: Math.round(relX), y: Math.round(relY) },
+            };
+          }
+
+          const abs = getAbsolutePosition(n, nodeMap);
+          const { parentId: _removed, ...rest } = n;
+          return { ...rest, position: abs };
         });
 
       return sortZonesFirst(next);
     });
 
-    setEdges((eds) => eds.filter((e) => e.source !== deletedId && e.target !== deletedId));
-    logActivity(`Deleted "${label}"`);
-    setNodeToDelete(null);
-  }, [nodeToDelete, flushPendingEditSnapshot, pushSnapshot, setNodes, setEdges, logActivity]);
+    setEdges((eds) => eds.filter((e) => !deletedIds.has(e.source) && !deletedIds.has(e.target)));
+    if (singleNode) {
+      logActivity(`Deleted "${singleLabel}"`);
+    } else {
+      logActivity(`Deleted ${nodesPendingDelete.length} cards`);
+    }
+    setNodesPendingDelete([]);
+  }, [nodesPendingDelete, flushPendingEditSnapshot, pushSnapshot, setNodes, setEdges, logActivity]);
 
   const handleUpdateNode = useCallback(
     (nodeId: string, patch: Record<string, unknown>, recordHistory = true) => {
@@ -1052,6 +1067,11 @@ function CanvasApp({
 
       if (nodesToDelete.length === 1) {
         requestDeleteNode(nodesToDelete[0].id);
+        return false;
+      }
+
+      if (nodesToDelete.length > 1 && nodesToDelete.some((n) => isNodePositionLocked(n))) {
+        setNodesPendingDelete(nodesToDelete);
         return false;
       }
 
@@ -2077,48 +2097,71 @@ function CanvasApp({
         </div>
       )}
 
-      {nodeToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-sm w-full text-slate-800 dark:text-slate-100">
-            <div className="flex items-start gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
+      {nodesPendingDelete.length > 0 && (() => {
+        const singleTarget = nodesPendingDelete.length === 1 ? nodesPendingDelete[0] : null;
+        const lockedCount = nodesPendingDelete.filter((n) => isNodePositionLocked(n)).length;
+        const hasLocked = lockedCount > 0;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          >
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 max-w-sm w-full text-slate-800 dark:text-slate-100">
+              <div className="flex items-start gap-3 mb-4">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    hasLocked
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                      : 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">
+                    {hasLocked
+                      ? 'This card is locked. Delete anyway?'
+                      : singleTarget
+                        ? 'Delete this card?'
+                        : `Delete ${nodesPendingDelete.length} selected cards?`}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    {hasLocked && nodesPendingDelete.length > 1
+                      ? `${lockedCount} of ${nodesPendingDelete.length} selected cards have their position locked. Deleting will remove all ${nodesPendingDelete.length} cards from the canvas (Ctrl+Z restores them).`
+                      : singleTarget?.type === 'groupZone'
+                        ? 'The zone will be removed, while any cards inside it will stay safely on your canvas.'
+                        : singleTarget?.type === 'journal'
+                          ? 'This removes the Journal card from your canvas, while your saved journal entries and history stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                          : singleTarget?.type === 'sleep'
+                            ? 'This removes the Sleep & Energy card from your canvas, while your saved sleep logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                            : singleTarget?.type === 'dsa'
+                              ? 'This removes the DSA Journal card from your canvas, while your saved DSA problem logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
+                              : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-sm">Delete this card?</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {nodeToDelete.type === 'groupZone'
-                    ? 'The zone will be removed, while any cards inside it will stay safely on your canvas.'
-                    : nodeToDelete.type === 'journal'
-                      ? 'This removes the Journal card from your canvas, while your saved journal entries and history stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                      : nodeToDelete.type === 'sleep'
-                        ? 'This removes the Sleep & Energy card from your canvas, while your saved sleep logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                        : nodeToDelete.type === 'dsa'
-                          ? 'This removes the DSA Journal card from your canvas, while your saved DSA problem logs stay safely stored and untouched. Press Ctrl+Z anytime to restore the card.'
-                          : 'Are you sure you want to delete this card? You can always press Ctrl+Z to restore it.'}
-                </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNodesPendingDelete([])}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Yes, Delete
+                </button>
               </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNodeToDelete(null)}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Yes, Delete
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {editingSketchNode && (
         <WhiteboardModal
