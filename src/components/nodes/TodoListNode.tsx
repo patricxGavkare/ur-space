@@ -3,6 +3,7 @@ import { Handle, Position, NodeResizer, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { Plus, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import type { NodeCallbacks, TodoData, TodoItem } from '../../types/canvas';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type TodoNodeData = TodoData & NodeCallbacks;
 
@@ -10,6 +11,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as TodoNodeData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const [newText, setNewText] = useState('');
 
   const title = nodeData.title ?? '';
@@ -53,7 +55,7 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     <div
       onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-4 w-full h-full min-w-[240px] min-h-[200px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
-        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
+        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : positionLocked ? LOCKED_CARD_RING_CLASS : ''
       }`}
     >
       <NodeResizer
@@ -82,14 +84,20 @@ export const TodoListNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           title="Double-click to zoom canvas to this card"
           className="nodrag font-semibold tracking-[-0.02em] text-sm bg-transparent outline-none w-full mr-2 placeholder:text-slate-500 dark:placeholder:text-slate-300/75"
         />
-        <button
-          type="button"
-          onClick={() => nodeData.onDelete?.(id)}
-          className="nodrag p-1 hover:bg-red-500/10 text-red-500 rounded transition opacity-70 hover:opacity-100"
-          title="Delete list"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+        <div className="nodrag flex items-center shrink-0">
+          <CardPositionLockButton
+            locked={positionLocked}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
+          <button
+            type="button"
+            onClick={() => nodeData.onDelete?.(id)}
+            className="p-1 hover:bg-red-500/10 text-red-500 rounded transition opacity-70 hover:opacity-100"
+            title="Delete list"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="mb-3 shrink-0">

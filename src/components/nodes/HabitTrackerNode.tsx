@@ -35,6 +35,7 @@ import {
   type HabitHeatmapCell,
 } from '../../utils/habitAnalytics';
 import { HabitHistoryModal } from '../HabitHistoryModal';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type HabitNodeData = HabitData & NodeCallbacks;
 
@@ -99,6 +100,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as HabitNodeData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitColorIdx, setNewHabitColorIdx] = useState(0);
   const [newHabitMode, setNewHabitMode] = useState<AddPresetMode>('daily');
@@ -310,7 +312,7 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
     <div
       onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-emerald-500/35 rounded-2xl shadow-xl p-3.5 w-full h-full min-w-[460px] min-h-[300px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
-        selected ? 'ring-2 ring-emerald-500/80 shadow-2xl border-emerald-500' : ''
+        selected ? 'ring-2 ring-emerald-500/80 shadow-2xl border-emerald-500' : positionLocked ? LOCKED_CARD_RING_CLASS : ''
       }`}
     >
       <NodeResizer
@@ -415,6 +417,10 @@ export const HabitTrackerNode: React.FC<NodeProps> = ({ id, data, selected }) =>
             <BarChart3 className="w-3.5 h-3.5" />
           </button>
 
+          <CardPositionLockButton
+            locked={positionLocked}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}

@@ -45,6 +45,7 @@ import { getPathBasename } from '../../utils/filePath';
 import type { DsaNodeData, FileIdentityResult, NodeCallbacks } from '../../types/canvas';
 import { DsaHistoryModal } from '../DsaHistoryModal';
 import { ExportStatementDialog } from '../ExportStatementDialog';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 import {
   createEmptyDsaProblemEntry,
   DSA_PRESET_MISTAKE_TAGS,
@@ -1615,7 +1616,7 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[1000px] min-w-[1000px] max-w-[1000px] h-[720px] min-h-[720px] max-h-[720px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-amber-500 ring-2 ring-amber-500/80 shadow-2xl'
-          : 'border-slate-200 dark:border-slate-700/80 hover:border-amber-400'
+          : `border-slate-200 dark:border-slate-700/80 hover:border-amber-400 ${nodeData.positionLocked ? LOCKED_CARD_RING_CLASS : ''}`
       }`}
     >
       <Handle
@@ -1752,6 +1753,10 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           >
             <History className="w-4 h-4" />
           </button>
+          <CardPositionLockButton
+            locked={Boolean(nodeData.positionLocked)}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}

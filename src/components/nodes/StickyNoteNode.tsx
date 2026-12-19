@@ -3,6 +3,7 @@ import { Handle, Position, NodeResizer, useReactFlow, type NodeProps } from '@xy
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { Trash2, Palette, Type } from 'lucide-react';
 import type { NodeCallbacks, StickyColor, StickyData } from '../../types/canvas';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 const STICKY_MIN_HEIGHT = 116;
 const STICKY_MAX_HEIGHT = 600;
@@ -30,6 +31,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleZoomToCard = useZoomToCard(id);
   const { updateNode } = useReactFlow();
   const nodeData = data as unknown as StickyNodeData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const [showColors, setShowColors] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -90,7 +92,7 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       ref={cardRef}
       onWheelCapture={handleCtrlWheelZoom}
       className={`group/card p-3.5 rounded-2xl shadow-xl border backdrop-blur-sm w-full h-full min-w-[170px] min-h-[116px] flex flex-col transition-colors duration-150 relative ${colorStyles[color]} ${
-        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
+        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : positionLocked ? LOCKED_CARD_RING_CLASS : ''
       }`}
     >
       <NodeResizer
@@ -146,6 +148,10 @@ export const StickyNoteNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           >
             <Palette className="w-3.5 h-3.5" />
           </button>
+          <CardPositionLockButton
+            locked={positionLocked}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}

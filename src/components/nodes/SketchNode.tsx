@@ -4,6 +4,7 @@ import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom
 import { PenTool, Trash2, Edit3 } from 'lucide-react';
 import type { NodeCallbacks, SketchData } from '../../types/canvas';
 import { renderStrokesToCanvas } from '../../utils/sketchRenderer';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type SketchNodeData = SketchData & NodeCallbacks;
 
@@ -13,6 +14,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as SketchNodeData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
@@ -59,7 +61,7 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     <div
       onWheelCapture={handleCtrlWheelZoom}
       className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-3 w-full h-full min-w-[180px] min-h-[140px] flex flex-col text-slate-800 dark:text-slate-100 transition-all hover:border-indigo-400 ${
-        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''
+        selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : positionLocked ? LOCKED_CARD_RING_CLASS : ''
       }`}
     >
       <NodeResizer
@@ -102,6 +104,10 @@ export const SketchNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             <Edit3 className="w-3 h-3" />
             Edit
           </button>
+          <CardPositionLockButton
+            locked={positionLocked}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}

@@ -34,6 +34,7 @@ import { renderAnnoItemsToContext } from '../../utils/annotationRenderer';
 import { computeImageCardSize } from '../../utils/canvasLayout';
 import { extractParentDir, getPathBasename } from '../../utils/filePath';
 import { ImageLightbox } from '../ImageLightbox';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type FileLinkNodeData = FileLinkData & NodeCallbacks;
 
@@ -56,6 +57,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const filePath = nodeData.filePath ?? '';
   const fileType: FileLinkData['fileType'] = nodeData.fileType ?? 'generic';
   const note = nodeData.note ?? '';
+  const positionLocked = Boolean(nodeData.positionLocked);
   const isImageCard = fileType === 'image';
   const canOpenPreview = !isMissing && Boolean(thumbnailUrl) && failedThumbUrl !== thumbnailUrl;
   const currentThumbKey = `${filePath}|${fileType}`;
@@ -637,7 +639,7 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             ? 'border-amber-400/85 dark:border-amber-500/80'
             : 'border-red-400/80 dark:border-red-500/70'
           : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
-      } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : ''}`}
+      } ${selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : positionLocked ? LOCKED_CARD_RING_CLASS : ''}`}
     >
       <NodeResizer
         minWidth={isImageCard ? 160 : 240}
@@ -695,6 +697,10 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             >
               <Edit3 className="w-3.5 h-3.5" />
             </button>
+            <CardPositionLockButton
+              locked={positionLocked}
+              onToggle={() => nodeData.onTogglePositionLock?.(id)}
+            />
             <button
               type="button"
               onClick={() => nodeData.onDelete?.(id)}
@@ -897,10 +903,10 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     )}
                   </div>
 
-                  {/* Top-right Edit & Delete overlay (hover or selected) */}
+                  {/* Top-right Edit, Lock & Delete overlay (hover or selected; lock button stays visible if locked) */}
                   <div
                     className={`nodrag absolute top-2 right-2 flex items-center gap-1 transition-opacity ${
-                      selected
+                      selected || positionLocked
                         ? 'opacity-100 pointer-events-auto'
                         : 'opacity-0 pointer-events-none group-hover/card:opacity-100 group-hover/card:pointer-events-auto'
                     }`}
@@ -914,6 +920,11 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
+                    <CardPositionLockButton
+                      locked={positionLocked}
+                      variant="glass"
+                      onToggle={() => nodeData.onTogglePositionLock?.(id)}
+                    />
                     <button
                       type="button"
                       onClick={() => nodeData.onDelete?.(id)}

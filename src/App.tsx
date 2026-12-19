@@ -96,6 +96,7 @@ import {
   fitZoneToContents,
   getAbsolutePosition,
   getNodeDimensions,
+  isNodePositionLocked,
   sortZonesFirst,
   tidyImagesInZone,
 } from './utils/canvasLayout';
@@ -490,7 +491,77 @@ function CanvasApp({
     });
   }, [flushPendingEditSnapshot, setNodes, setEdges]);
 
-  // Global Keyboard Shortcuts (Ctrl+Z / Ctrl+Y)
+  const logActivity = useCallback((action: string, targetNodeId?: string) => {
+    const newLog: ActivityLog = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      action,
+      targetNodeId,
+    };
+
+    setStore((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((ws) =>
+        ws.id === prev.activeWorkspaceId
+          ? { ...ws, activityLogs: [...ws.activityLogs.slice(-99), newLog] }
+          : ws
+      ),
+    }));
+  }, []);
+
+  const togglePositionLockForIds = useCallback(
+    (nodeIds: string[], announceToast = false) => {
+      const idSet = new Set(nodeIds);
+      const targets = nodesRef.current.filter((n) => idSet.has(n.id));
+      if (targets.length === 0) return;
+
+      const allLocked = targets.every((n) => isNodePositionLocked(n));
+      const nextLocked = !allLocked;
+
+      flushPendingEditSnapshot();
+      pushSnapshot();
+
+      const nowIso = new Date().toISOString();
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (!idSet.has(n.id)) return n;
+          return {
+            ...n,
+            draggable: !nextLocked,
+            data: {
+              ...n.data,
+              positionLocked: nextLocked,
+              updatedAt: nowIso,
+            },
+          };
+        })
+      );
+
+      if (targets.length === 1) {
+        const d = targets[0].data as Record<string, unknown>;
+        const label = String(d.title || d.label || d.fileName || 'card');
+        logActivity(`${nextLocked ? 'Locked' : 'Unlocked'} position of "${label}"`, targets[0].id);
+        if (announceToast) {
+          showToast(`${nextLocked ? 'Locked' : 'Unlocked'} position: ${label}`);
+        }
+      } else {
+        logActivity(`${nextLocked ? 'Locked' : 'Unlocked'} position of ${targets.length} cards`);
+        if (announceToast) {
+          showToast(`${nextLocked ? 'Locked' : 'Unlocked'} ${targets.length} selected cards`);
+        }
+      }
+    },
+    [flushPendingEditSnapshot, pushSnapshot, setNodes, logActivity, showToast]
+  );
+
+  const handleToggleNodePositionLock = useCallback(
+    (nodeId: string) => {
+      togglePositionLockForIds([nodeId], false);
+    },
+    [togglePositionLockForIds]
+  );
+
+  // Global Keyboard Shortcuts (Ctrl+Z / Ctrl+Y / Ctrl+Shift+L)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (editingSketchId || document.querySelector('[data-ur-lightbox-open="true"]')) return;
@@ -512,30 +583,18 @@ function CanvasApp({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        const selectedIds = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
+        if (selectedIds.length > 0) {
+          togglePositionLockForIds(selectedIds, true);
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingSketchId, handleUndo, handleRedo]);
-
-  const logActivity = useCallback((action: string, targetNodeId?: string) => {
-    const newLog: ActivityLog = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      action,
-      targetNodeId,
-    };
-
-    setStore((prev) => ({
-      ...prev,
-      workspaces: prev.workspaces.map((ws) =>
-        ws.id === prev.activeWorkspaceId
-          ? { ...ws, activityLogs: [...ws.activityLogs.slice(-99), newLog] }
-          : ws
-      ),
-    }));
-  }, []);
+  }, [editingSketchId, handleUndo, handleRedo, togglePositionLockForIds]);
 
   const requestDeleteNode = useCallback((nodeId: string) => {
     const target = nodesRef.current.find((n) => n.id === nodeId);
@@ -798,6 +857,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
           }}
         />
@@ -809,6 +869,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
           }}
         />
@@ -820,6 +881,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
           }}
         />
@@ -831,6 +893,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onImageMetrics: handleImageMetrics,
           }}
@@ -843,6 +906,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onAddSubZone: handleAddSubZone,
             onTidyImages: handleTidyImages,
@@ -858,6 +922,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onEditSketch: handleEditSketch,
           }}
@@ -870,6 +935,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onToast: showToast,
           }}
@@ -882,6 +948,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onToast: showToast,
           }}
@@ -894,6 +961,7 @@ function CanvasApp({
             ...props.data,
             onDelete: requestDeleteNode,
             onUpdate: handleUpdateNode,
+            onTogglePositionLock: handleToggleNodePositionLock,
             onActivity: logActivity,
             onToast: showToast,
           }}
@@ -903,6 +971,7 @@ function CanvasApp({
     [
       requestDeleteNode,
       handleUpdateNode,
+      handleToggleNodePositionLock,
       logActivity,
       handleImageMetrics,
       handleEditSketch,

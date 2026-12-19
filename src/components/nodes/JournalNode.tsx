@@ -39,6 +39,7 @@ import {
 } from '../../services/journalStorage';
 import { JournalHistoryModal } from '../JournalHistoryModal';
 import { ExportStatementDialog } from '../ExportStatementDialog';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 import {
   applyHabitsForDateForward,
   computeConsistency30Days,
@@ -167,6 +168,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as JournalPropsData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const [journalStore, setJournalStore] = useState<JournalStore | null>(null);
   const [recoveredInfo, setRecoveredInfo] = useState<{ file: string; date?: string } | null>(null);
   const [loadError, setLoadError] = useState<{ filePath?: string } | null>(null);
@@ -1504,7 +1506,7 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[1100px] min-w-[1100px] max-w-[1100px] h-[760px] min-h-[760px] max-h-[760px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-indigo-500 ring-2 ring-indigo-500/80 shadow-2xl'
-          : 'border-slate-200 dark:border-slate-700/80 hover:border-indigo-400'
+          : `border-slate-200 dark:border-slate-700/80 hover:border-indigo-400 ${positionLocked ? LOCKED_CARD_RING_CLASS : ''}`
       }`}
     >
       <Handle
@@ -1674,6 +1676,11 @@ export const JournalNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               )}
             </button>
           )}
+
+          <CardPositionLockButton
+            locked={positionLocked}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
 
           <button
             type="button"

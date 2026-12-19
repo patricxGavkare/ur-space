@@ -29,6 +29,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { NodeCallbacks, SleepNodeData } from '../../types/canvas';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 import type { JournalStore } from '../../types/journal';
 import {
   DEFAULT_SLEEP_TRIGGERS,
@@ -1258,7 +1259,7 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       className={`group/card bg-white dark:bg-slate-900 border-2 rounded-2xl shadow-xl w-[720px] min-w-[680px] max-w-[740px] h-[630px] min-h-[560px] max-h-[650px] flex flex-col overflow-hidden text-slate-800 dark:text-slate-100 transition-all ${
         selected
           ? 'border-violet-500 ring-2 ring-violet-500/80 shadow-2xl'
-          : 'border-slate-200 dark:border-slate-700/80 hover:border-violet-400'
+          : `border-slate-200 dark:border-slate-700/80 hover:border-violet-400 ${nodeData.positionLocked ? LOCKED_CARD_RING_CLASS : ''}`
       }`}
     >
       <Handle
@@ -1382,6 +1383,10 @@ export const SleepNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           >
             <History className="w-3.5 h-3.5" />
           </button>
+          <CardPositionLockButton
+            locked={Boolean(nodeData.positionLocked)}
+            onToggle={() => nodeData.onTogglePositionLock?.(id)}
+          />
           <button
             type="button"
             onClick={() => nodeData.onDelete?.(id)}

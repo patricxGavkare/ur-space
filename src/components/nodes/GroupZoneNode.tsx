@@ -3,6 +3,7 @@ import { NodeResizer, useNodesStore, type NodeProps } from '@xyflow/react';
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
 import { ChevronRight, Layers, LayoutGrid, Minimize2, Palette, Plus, Trash2 } from 'lucide-react';
 import type { GroupZoneData, NodeCallbacks } from '../../types/canvas';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type GroupZoneNodeData = GroupZoneData & NodeCallbacks;
 
@@ -42,6 +43,7 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
   const nodeData = data as unknown as GroupZoneNodeData;
+  const positionLocked = Boolean(nodeData.positionLocked);
   const label = nodeData.label ?? '';
   const zoneColor = normalizeHexColor(nodeData.color);
   const fontSize = Math.max(
@@ -129,7 +131,9 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         backgroundColor: hexToRgba(zoneColor, isSubZone ? 0.11 : 0.08),
         boxShadow: selected ? `0 12px 30px -8px ${hexToRgba(zoneColor, 0.28)}` : undefined,
       }}
-      className="group w-full h-full min-w-[220px] min-h-[150px] rounded-3xl border-2 border-dashed p-3.5 flex flex-col pointer-events-auto transition-all"
+      className={`group w-full h-full min-w-[220px] min-h-[150px] rounded-3xl border-2 border-dashed p-3.5 flex flex-col pointer-events-auto transition-all ${
+        !selected && positionLocked ? LOCKED_CARD_RING_CLASS : ''
+      }`}
     >
       <NodeResizer
         minWidth={220}
@@ -322,6 +326,10 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 )}
               </div>
 
+              <CardPositionLockButton
+                locked={positionLocked}
+                onToggle={() => nodeData.onTogglePositionLock?.(id)}
+              />
               {/* Delete Zone */}
               <button
                 type="button"
@@ -333,6 +341,14 @@ export const GroupZoneNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               </button>
             </div>
           </div>
+
+          {!isToolbarOpen && positionLocked && (
+            <CardPositionLockButton
+              locked={true}
+              onToggle={() => nodeData.onTogglePositionLock?.(id)}
+              className="mr-0.5"
+            />
+          )}
 
           {/* Toggle button for Zone/Sub-zone options */}
           <button
