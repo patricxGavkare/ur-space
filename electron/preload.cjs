@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('electron', {
   openPath: (filePath) => ipcRenderer.invoke('open-file-path', filePath),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
   showItemInFolder: (filePath) => ipcRenderer.invoke('show-item-in-folder', filePath),
-  selectFile: () => ipcRenderer.invoke('select-file'),
+  selectFile: (options) => ipcRenderer.invoke('select-file', options),
   selectFiles: () => ipcRenderer.invoke('select-files'),
   selectAudioFile: () => ipcRenderer.invoke('select-audio-file'),
   getPathForFile: (file) => webUtils.getPathForFile(file),

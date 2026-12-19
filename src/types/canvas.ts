@@ -218,7 +218,7 @@ export interface ElectronBridge {
   openPath?: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   openExternalUrl?: (url: string) => Promise<{ success: boolean; error?: string }>;
   showItemInFolder?: (filePath: string) => Promise<void>;
-  selectFile?: () => Promise<SelectedFileInfo | null>;
+  selectFile?: (options?: { startPath?: string }) => Promise<SelectedFileInfo | null>;
   selectFiles?: () => Promise<SelectedFileInfo[]>;
   selectAudioFile?: () => Promise<string | null>;
   getPathForFile?: (file: File) => string;

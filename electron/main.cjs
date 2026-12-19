@@ -246,8 +246,21 @@ function showMessageBoxSafe(options) {
     : dialog.showMessageBox(options);
 }
 
-ipcMain.handle('select-file', async () => {
-  const defaultPath = getDialogDefaultPath('files');
+ipcMain.handle('select-file', async (_event, options) => {
+  let startDefaultPath;
+  const rawStart = options && typeof options === 'object' ? options.startPath : undefined;
+  if (typeof rawStart === 'string' && rawStart.trim()) {
+    try {
+      const resolvedStart = path.resolve(rawStart.trim());
+      const startDir = uiStateManager.isExistingDir(resolvedStart)
+        ? resolvedStart
+        : path.dirname(resolvedStart);
+      startDefaultPath = uiStateManager.resolveNearestExistingDir(startDir) || undefined;
+    } catch {
+      startDefaultPath = undefined;
+    }
+  }
+  const defaultPath = startDefaultPath || getDialogDefaultPath('files');
   const result = await showOpenDialogSafe({
     title: 'Select a document to pin to UR_SPACE',
     ...(defaultPath ? { defaultPath } : {}),

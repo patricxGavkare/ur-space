@@ -556,9 +556,23 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handlePickFile = async () => {
     if (electronApi?.selectFile) {
-      const selectedFile = await electronApi.selectFile();
+      const selectedFile = await electronApi.selectFile(
+        filePath || nodeData.lastDir ? { startPath: filePath || nodeData.lastDir } : undefined
+      );
       if (selectedFile) {
-        nodeData.onUpdate?.(id, selectedFile, true);
+        const lastDir = extractParentDir(selectedFile.filePath);
+        const identity = await electronApi.fileIdentity?.(selectedFile.filePath);
+        nodeData.onUpdate?.(
+          id,
+          {
+            ...selectedFile,
+            ...(lastDir !== undefined ? { lastDir } : {}),
+            ...(identity
+              ? { fileId: identity.fileId, size: identity.size, mtimeMs: identity.mtimeMs }
+              : {}),
+          },
+          true
+        );
         nodeData.onActivity?.(`Pinned file from PC: "${selectedFile.fileName}"`, id);
         setIsEditing(false);
       }
@@ -567,10 +581,15 @@ export const FileLinkNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handleRelink = async () => {
     if (!electronApi?.selectFile) return;
-    const selectedFile = await electronApi.selectFile();
+    const startTarget = filePath || nodeData.lastDir;
+    const selectedFile = await electronApi.selectFile(
+      startTarget ? { startPath: startTarget } : undefined
+    );
     if (selectedFile) {
-      nodeData.onUpdate?.(id, { filePath: selectedFile.filePath }, true);
-      nodeData.onActivity?.(`Relinked "${fileName || selectedFile.fileName}"`, id);
+      await applyRelinkedPath(selectedFile.filePath, {
+        isAuto: false,
+        sourcePath: filePath,
+      });
     }
   };
 
