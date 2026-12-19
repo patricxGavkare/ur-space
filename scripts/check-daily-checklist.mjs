@@ -392,6 +392,63 @@ async function main() {
     const roundTrip = storageMod.normalizeDailyChecklistStore(JSON.parse(JSON.stringify(normalized)));
     assert.deepEqual(roundTrip, normalized);
 
+    // 10. Upgrades: starter bundle, live progress hints, rename, priority, promote, move-to-tomorrow
+    let upgradedStore = logicMod.applyStarterBundle(
+      typesMod.createDefaultDailyChecklistStore(),
+      'engineering-dsa',
+      '2026-12-19'
+    );
+    assert.equal(upgradedStore.template.length, 5);
+    assert.equal(upgradedStore.days['2026-12-19'].tasks.length, 5);
+    assert.equal(upgradedStore.days['2026-12-19'].tasks[0].priority, 'high');
+    assert.equal(upgradedStore.days['2026-12-19'].tasks[0].timeOfDay, 'study');
+
+    const progressHint = logicMod.describeAutoLinkProgress(upgradedStore.template[0].links, {
+      dsaFirstSolves: 1,
+      dsaRevisions: 0,
+      dsaAudioRecorded: 0,
+      dsaAny: 1,
+      journalSaved: false,
+      sleepLogged: true,
+      habitsDoneCount: 2,
+      habitsDueCount: 4,
+      habitsPct: 50,
+    });
+    assert.equal(progressHint.hintText, '1/1 new · 0/1 rev');
+    assert.equal(progressHint.targetType, 'dsa');
+
+    upgradedStore = logicMod.addOneOffTask(upgradedStore, '2026-12-19', 'Fix bug');
+    const oneOffA = upgradedStore.days['2026-12-19'].tasks.find((t) => t.text === 'Fix bug');
+    upgradedStore = logicMod.renameDayTask(upgradedStore, '2026-12-19', oneOffA.id, 'Fix edge case');
+    upgradedStore = logicMod.toggleDayTaskPriority(upgradedStore, '2026-12-19', oneOffA.id);
+    assert.equal(
+      upgradedStore.days['2026-12-19'].tasks.find((t) => t.id === oneOffA.id).text,
+      'Fix edge case'
+    );
+    assert.equal(
+      upgradedStore.days['2026-12-19'].tasks.find((t) => t.id === oneOffA.id).priority,
+      'high'
+    );
+
+    upgradedStore = logicMod.moveOneOffToDate(upgradedStore, '2026-12-19', oneOffA.id, '2026-12-20');
+    assert.equal(
+      upgradedStore.days['2026-12-19'].tasks.some((t) => t.id === oneOffA.id),
+      false
+    );
+    assert.equal(
+      upgradedStore.days['2026-12-20'].tasks.some((t) => t.text === 'Fix edge case' && t.carried),
+      true
+    );
+
+    upgradedStore = logicMod.addOneOffTask(upgradedStore, '2026-12-19', 'Drink 3L water');
+    const promoteTarget = upgradedStore.days['2026-12-19'].tasks.find((t) => t.text === 'Drink 3L water');
+    upgradedStore = logicMod.promoteOneOffToRoutine(upgradedStore, '2026-12-19', promoteTarget.id);
+    assert.equal(upgradedStore.template.some((t) => t.text === 'Drink 3L water'), true);
+    assert.equal(
+      upgradedStore.days['2026-12-19'].tasks.find((t) => t.id === promoteTarget.id).oneOff,
+      false
+    );
+
     console.log(
       'Daily Checklist checks PASSED (midnight/dayStartHour rollover, weekdays, no back-fill, carry-over, template edit rules, evaluateLinks, blank DSA ignored, manualOverride, streaks, DST days, serialization, corrupt input, and zero NaN).'
     );

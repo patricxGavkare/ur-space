@@ -1,20 +1,32 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react';
+import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowRight,
   ArrowUp,
+  ArrowUpRight,
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Circle,
+  Clock,
   Download,
+  Eye,
+  EyeOff,
+  Flame,
   GripVertical,
   History,
+  ListFilter,
   Lock,
+  Pencil,
   Plus,
+  Repeat,
   Settings2,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -24,6 +36,8 @@ import {
   type AutoLink,
   type AutoLinkKind,
   type DailyChecklistStore,
+  type DayTask,
+  type TaskTimeOfDay,
 } from '../../types/dailyChecklist';
 import {
   acceptDailyChecklistRecoveryAsync,
@@ -40,39 +54,67 @@ import {
   loadWorkspaceStoreAsync,
   SOURCE_STORES_UPDATED_EVENT,
 } from '../../services/storage';
+import { getAbsolutePosition, getNodeDimensions } from '../../utils/canvasLayout';
+import { formatReadableDate } from '../../utils/journalAnalytics';
 import {
   addOneOffTask,
   addTemplateTask,
+  applyStarterBundle,
   AUTO_LINK_OPTIONS,
+  computeDailyChecklistHistory,
   deleteOneOffTask,
+  describeAutoLinkProgress,
   ensureDay,
   evaluateDayInStore,
   extractHabitItemsFromInput,
   formatChecklistHeadingDate,
+  getDayAutoMetrics,
   getEffectiveDateKey,
+  moveOneOffToDate,
+  promoteOneOffToRoutine,
   removeTemplateTask,
+  renameDayTask,
   renameTemplateTask,
   reorderTemplateTasks,
   ROUTINE_PRESETS,
   shiftDateKey,
+  STARTER_ROUTINE_BUNDLES,
   toggleDayTask,
+  toggleDayTaskPriority,
   updateChecklistSettings,
   updateTemplateTaskLinks,
+  updateTemplateTaskMeta,
   updateTemplateTaskWeekdays,
+  type DayAutoMetrics,
+  type LinkedCardTargetType,
 } from '../../utils/dailyChecklistLogic';
 import { useNodeCtrlWheelZoom, useZoomToCard } from '../../utils/canvasWheelZoom';
-import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 import { DailyChecklistHistoryModal } from '../DailyChecklistHistoryModal';
 import { ExportStatementDialog } from '../ExportStatementDialog';
+import { CardPositionLockButton, LOCKED_CARD_RING_CLASS } from './CardPositionLockButton';
 
 type DailyChecklistCardData = DailyChecklistNodeData & NodeCallbacks;
 
 const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+const TIME_GROUPS: Array<{ key: TaskTimeOfDay; label: string }> = [
+  { key: 'morning', label: 'Morning' },
+  { key: 'study', label: 'Study' },
+  { key: 'evening', label: 'Evening' },
+  { key: 'anytime', label: 'Anytime' },
+];
+
+const TARGET_CARD_LABELS: Record<LinkedCardTargetType, string> = {
+  dsa: 'DSA Journal',
+  journal: 'Daily Journal',
+  sleep: 'Sleep & Energy',
+  habit: 'Habit Tracker',
+};
+
 export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleCtrlWheelZoom = useNodeCtrlWheelZoom();
   const handleZoomToCard = useZoomToCard(id);
-  const { getNodes } = useReactFlow();
+  const { getNodes, setCenter, setNodes } = useReactFlow();
   const nodeData = data as unknown as DailyChecklistCardData;
   const positionLocked = Boolean(nodeData.positionLocked);
 
@@ -89,11 +131,40 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
   const [newOneOffText, setNewOneOffText] = useState('');
   const [newRoutineText, setNewRoutineText] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTaskDraft, setEditingTaskDraft] = useState('');
+  const [liveMetrics, setLiveMetrics] = useState<DayAutoMetrics | null>(null);
 
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
   const storeRef = useRef<DailyChecklistStore | null>(null);
+  const activeDateRef = useRef<string>(activeDate);
+  const todayKeyRef = useRef<string>(todayKey);
+
   useEffect(() => {
     storeRef.current = store;
   }, [store]);
+
+  useEffect(() => {
+    activeDateRef.current = activeDate;
+  }, [activeDate]);
+
+  useEffect(() => {
+    todayKeyRef.current = todayKey;
+  }, [todayKey]);
+
+  const fireCompletionConfettiIfFinished = useCallback(
+    (prevStore: DailyChecklistStore | null, nextStore: DailyChecklistStore, dateKey: string) => {
+      const prevTasks = prevStore?.days[dateKey]?.tasks ?? [];
+      const nextTasks = nextStore.days[dateKey]?.tasks ?? [];
+      if (nextTasks.length === 0) return;
+      const prevDone = prevTasks.filter((t) => t.done).length;
+      const nextDone = nextTasks.filter((t) => t.done).length;
+      if (prevDone < prevTasks.length && nextDone === nextTasks.length) {
+        confetti({ particleCount: 28, spread: 60, origin: { y: 0.7 } });
+      }
+    },
+    []
+  );
 
   const persistStore = useCallback((nextStore: DailyChecklistStore) => {
     setStore(nextStore);
@@ -121,7 +192,9 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     [persistStore]
   );
 
-  const runAutoEvaluateRef = useRef<((targetStore?: DailyChecklistStore, immediateSave?: boolean) => Promise<void>) | null>(null);
+  const runAutoEvaluateRef = useRef<
+    ((targetStore?: DailyChecklistStore, immediateSave?: boolean) => Promise<void>) | null
+  >(null);
 
   const readSourceSnapshotsReadOnly = useCallback(async () => {
     let journal = getCachedJournalStore();
@@ -168,15 +241,27 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     async (explicitStore?: DailyChecklistStore, immediateSave = false) => {
       const current = explicitStore ?? storeRef.current;
       if (!current || recoveredInfo) return;
-      const hasAnyLinks = current.template.some((t) => t.links.length > 0);
-      if (!hasAnyLinks) return;
 
       const currentTodayKey = getEffectiveDateKey(new Date(), current.settings.dayStartHour);
       const { journal, sleep, habitInput, dsa } = await readSourceSnapshotsReadOnly();
+      const viewedDate = activeDateRef.current || currentTodayKey;
+      const metricsForView = getDayAutoMetrics(
+        viewedDate,
+        journal,
+        sleep,
+        habitInput,
+        dsa
+      );
+      setLiveMetrics(metricsForView);
+
+      const hasAnyLinks = current.template.some((t) => t.links.length > 0);
+      if (!hasAnyLinks) return;
+
       const latest = storeRef.current ?? current;
       const res = evaluateDayInStore(latest, currentTodayKey, journal, sleep, habitInput, dsa);
       if (!res.changed) return;
 
+      fireCompletionConfettiIfFinished(latest, res.store, currentTodayKey);
       if (immediateSave) {
         setStore(res.store);
         storeRef.current = res.store;
@@ -185,12 +270,27 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
         persistStore(res.store);
       }
     },
-    [persistStore, readSourceSnapshotsReadOnly, recoveredInfo]
+    [fireCompletionConfettiIfFinished, persistStore, readSourceSnapshotsReadOnly, recoveredInfo]
   );
 
   useEffect(() => {
     runAutoEvaluateRef.current = evaluateTodayLinks;
   }, [evaluateTodayLinks]);
+
+  // Refresh live metrics whenever viewed date switches cleanly
+  useEffect(() => {
+    let active = true;
+    const refreshViewMetrics = async () => {
+      if (!storeRef.current) return;
+      const { journal, sleep, habitInput, dsa } = await readSourceSnapshotsReadOnly();
+      if (!active) return;
+      setLiveMetrics(getDayAutoMetrics(activeDate, journal, sleep, habitInput, dsa));
+    };
+    void refreshViewMetrics();
+    return () => {
+      active = false;
+    };
+  }, [activeDate, readSourceSnapshotsReadOnly]);
 
   useEffect(() => {
     let cancelled = false;
@@ -277,23 +377,92 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     };
   }, [recoveredInfo, runEnsureToday]);
 
+  const historySummary = useMemo(
+    () => (store ? computeDailyChecklistHistory(store, todayKey) : null),
+    [store, todayKey]
+  );
+
   const isViewingToday = activeDate === todayKey;
   const currentDay = store?.days[activeDate];
-  const tasks = currentDay?.tasks ?? [];
+  const tasks = useMemo(() => currentDay?.tasks ?? [], [currentDay]);
   const doneCount = tasks.filter((t) => t.done).length;
   const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
   const isReadOnlyPast = !isViewingToday && unlockedPastDate !== activeDate;
   const canEditViewedDay = Boolean(currentDay) && !isReadOnlyPast;
 
+  const hideCompleted = Boolean(store?.settings.hideCompleted);
+  const sortCompletedBottom = Boolean(store?.settings.sortCompletedBottom);
+  const groupByTime = Boolean(store?.settings.groupByTime);
+
+  const templateMap = useMemo(
+    () => new Map((store?.template ?? []).map((t) => [t.id, t])),
+    [store?.template]
+  );
+
+  const displayedTasks = useMemo(() => {
+    let list = [...tasks];
+    if (hideCompleted) {
+      list = list.filter((t) => !t.done);
+    }
+    if (sortCompletedBottom) {
+      list.sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        const aPrio = a.priority === 'high' ? 0 : 1;
+        const bPrio = b.priority === 'high' ? 0 : 1;
+        return aPrio - bPrio;
+      });
+    }
+    return list;
+  }, [hideCompleted, sortCompletedBottom, tasks]);
+
   const navigateToDate = (nextDate: string) => {
     setUnlockedPastDate(null);
+    setEditingTaskId(null);
     setActiveDate(nextDate > todayKey ? todayKey : nextDate);
+  };
+
+  const handleOpenDatePicker = () => {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (typeof (input as HTMLInputElement & { showPicker?: () => void }).showPicker === 'function') {
+      try {
+        (input as HTMLInputElement & { showPicker: () => void }).showPicker();
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    input.focus();
+    input.click();
+  };
+
+  const handleJumpToLinkedCard = (targetType: LinkedCardTargetType) => {
+    const allNodes = getNodes();
+    const target = allNodes.find((n) => n.type === targetType);
+    if (!target) {
+      nodeData.onToast?.(
+        `No ${TARGET_CARD_LABELS[targetType]} card on this workspace yet.`
+      );
+      return;
+    }
+    const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
+    const abs = getAbsolutePosition(target, nodeMap);
+    const size = getNodeDimensions(target);
+    const zoom = targetType === 'habit' ? 1.0 : 0.85;
+    setCenter(abs.x + size.width / 2, abs.y + size.height / 2, {
+      zoom,
+      duration: 500,
+    });
+    setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === target.id })));
   };
 
   const handleToggleTask = (taskId: string) => {
     if (!store || !canEditViewedDay) return;
     const prevTask = currentDay?.tasks.find((t) => t.id === taskId);
     const next = toggleDayTask(store, activeDate, taskId);
+    if (isViewingToday) {
+      fireCompletionConfettiIfFinished(store, next, activeDate);
+    }
     persistStore(next);
     if (prevTask && !prevTask.done) {
       nodeData.onActivity?.(`Checked off "${prevTask.text}"`, id);
@@ -314,6 +483,47 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
   const handleDeleteOneOff = (taskId: string) => {
     if (!store || !canEditViewedDay) return;
     persistStore(deleteOneOffTask(store, activeDate, taskId));
+  };
+
+  const handleStartRenameTask = (task: DayTask) => {
+    if (!canEditViewedDay || !task.oneOff) return;
+    setEditingTaskId(task.id);
+    setEditingTaskDraft(task.text);
+  };
+
+  const handleCommitRenameTask = () => {
+    if (!store || !editingTaskId) {
+      setEditingTaskId(null);
+      return;
+    }
+    const trimmed = editingTaskDraft.trim();
+    if (trimmed) {
+      persistStore(renameDayTask(store, activeDate, editingTaskId, trimmed));
+    }
+    setEditingTaskId(null);
+  };
+
+  const handlePromoteOneOff = (task: DayTask) => {
+    if (!store || !canEditViewedDay || !task.oneOff) return;
+    const next = promoteOneOffToRoutine(store, activeDate, task.id);
+    persistStore(next);
+    nodeData.onToast?.(`Added "${task.text}" to your daily routine`);
+  };
+
+  const handleMoveToTomorrow = (task: DayTask) => {
+    if (!store || !canEditViewedDay || !task.oneOff || task.done) return;
+    const tomorrowKey = shiftDateKey(activeDate, 1);
+    const next = moveOneOffToDate(store, activeDate, task.id, tomorrowKey);
+    persistStore(next);
+    nodeData.onToast?.(`Moved "${task.text}" to ${formatChecklistHeadingDate(tomorrowKey)}`);
+  };
+
+  const handleLoadStarterBundle = (bundleId: string) => {
+    if (!store) return;
+    const next = applyStarterBundle(store, bundleId, todayKey);
+    persistStore(next);
+    void evaluateTodayLinks(next);
+    nodeData.onToast?.('Loaded starter routine');
   };
 
   const handleAddTemplate = (e: React.FormEvent) => {
@@ -392,16 +602,182 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
     persistStore(next);
   };
 
+  const renderTaskRow = (task: DayTask) => {
+    const tpl = task.templateId ? templateMap.get(task.templateId) : undefined;
+    const hasAutoLinks = Boolean(tpl && tpl.links.length > 0);
+    const liveStatus =
+      !task.done && hasAutoLinks && tpl
+        ? describeAutoLinkProgress(tpl.links, isViewingToday ? liveMetrics : null)
+        : null;
+    const isHighPriority = task.priority === 'high';
+    const isEditingThis = editingTaskId === task.id;
+
+    return (
+      <div
+        key={task.id}
+        className={`group flex items-start justify-between gap-1.5 p-1.5 rounded-lg hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition text-xs ${
+          isHighPriority && !task.done
+            ? 'border-l-2 border-amber-400 pl-2 bg-amber-500/[0.04]'
+            : ''
+        }`}
+      >
+        <div className="flex items-start gap-2 flex-1 min-w-0">
+          <button
+            type="button"
+            disabled={!canEditViewedDay}
+            onClick={() => handleToggleTask(task.id)}
+            className={`mt-0.5 shrink-0 ${canEditViewedDay ? '' : 'cursor-default opacity-85'}`}
+            aria-label={task.done ? `Mark "${task.text}" incomplete` : `Mark "${task.text}" done`}
+          >
+            {task.done ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            ) : (
+              <Circle className="w-4 h-4 text-slate-400 dark:text-slate-300" />
+            )}
+          </button>
+
+          <div className="flex-1 min-w-0">
+            {isEditingThis ? (
+              <input
+                type="text"
+                autoFocus
+                value={editingTaskDraft}
+                onChange={(e) => setEditingTaskDraft(e.target.value)}
+                onBlur={handleCommitRenameTask}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCommitRenameTask();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setEditingTaskId(null);
+                  }
+                }}
+                className="nodrag w-full bg-white dark:bg-slate-950 border border-indigo-500 rounded px-1.5 py-0.5 text-xs outline-none"
+              />
+            ) : (
+              <div
+                onDoubleClick={() => {
+                  if (task.oneOff && canEditViewedDay) {
+                    handleStartRenameTask(task);
+                  }
+                }}
+                title={
+                  task.oneOff && canEditViewedDay
+                    ? 'Double-click to rename'
+                    : undefined
+                }
+                className="flex flex-wrap items-center gap-1"
+              >
+                <span
+                  onClick={() => {
+                    if (canEditViewedDay && !task.oneOff) handleToggleTask(task.id);
+                  }}
+                  className={`break-words ${
+                    canEditViewedDay && !task.oneOff ? 'cursor-pointer' : ''
+                  } ${task.done ? 'line-through text-slate-500 dark:text-slate-400' : ''}`}
+                >
+                  {task.text}
+                </span>
+                {task.done && task.doneBy === 'auto' && (
+                  <span className="px-1.5 py-0.2 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-semibold shrink-0">
+                    auto
+                  </span>
+                )}
+                {task.carried && (
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+                    carried
+                  </span>
+                )}
+              </div>
+            )}
+
+            {liveStatus && (
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                <span className="truncate">{liveStatus.hintText}</span>
+                <button
+                  type="button"
+                  onClick={() => handleJumpToLinkedCard(liveStatus.targetType)}
+                  className="inline-flex items-center gap-0.5 text-indigo-500 dark:text-indigo-300 hover:underline shrink-0"
+                  title={`Open ${TARGET_CARD_LABELS[liveStatus.targetType]} card`}
+                >
+                  <span>Go</span>
+                  <ArrowUpRight className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {canEditViewedDay && (
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => store && persistStore(toggleDayTaskPriority(store, activeDate, task.id))}
+              title={isHighPriority ? 'Remove high priority' : 'Mark high priority'}
+              className={`p-0.5 rounded transition ${
+                isHighPriority
+                  ? 'text-amber-400 opacity-100'
+                  : 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-amber-400'
+              }`}
+            >
+              <Star className={`w-3 h-3 ${isHighPriority ? 'fill-amber-400' : ''}`} />
+            </button>
+
+            {task.oneOff && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleStartRenameTask(task)}
+                  className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-indigo-400 transition"
+                  title="Rename task"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePromoteOneOff(task)}
+                  className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-emerald-400 transition"
+                  title="Make this part of your daily routine"
+                >
+                  <Repeat className="w-3 h-3" />
+                </button>
+                {!task.done && isViewingToday && (
+                  <button
+                    type="button"
+                    onClick={() => handleMoveToTomorrow(task)}
+                    className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-sky-400 transition"
+                    title="Move to tomorrow"
+                  >
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDeleteOneOff(task.id)}
+                  className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-500 transition"
+                  title="Remove task"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       onWheelCapture={handleCtrlWheelZoom}
-      className={`group/card bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-xl p-4 w-full h-full min-w-[290px] min-h-[320px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
+      className={`group/card bg-white/95 dark:bg-slate-900/92 backdrop-blur-xl border-2 border-slate-200/90 dark:border-slate-700/80 rounded-2xl shadow-xl p-4 w-full h-full min-w-[310px] min-h-[340px] flex flex-col text-slate-800 dark:text-slate-100 transition-all ${
         selected ? 'ring-2 ring-indigo-500/80 shadow-2xl' : positionLocked ? LOCKED_CARD_RING_CLASS : ''
       }`}
     >
       <NodeResizer
-        minWidth={290}
-        minHeight={320}
+        minWidth={310}
+        minHeight={340}
         isVisible={selected && !positionLocked}
         lineClassName="!border-indigo-400 !border-dashed"
         handleClassName="!w-3 !h-3 !bg-white !border-2 !border-indigo-600 !rounded-full shadow-md"
@@ -415,13 +791,18 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
         }`}
       />
 
+      {/* Card Header */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800 mb-2 shrink-0">
         <div
           onDoubleClick={handleZoomToCard}
           title="Double-click to zoom canvas to this card"
-          className="nodrag cursor-default font-semibold tracking-[-0.02em] text-sm truncate mr-2"
+          className="nodrag cursor-default font-semibold tracking-[-0.02em] text-sm truncate mr-1.5 flex items-center gap-1.5"
         >
-          {editingRoutine ? 'Edit Routine' : `Checklist for ${formatChecklistHeadingDate(activeDate)}`}
+          <span className="truncate">
+            {editingRoutine
+              ? 'Edit Routine'
+              : `Checklist for ${formatChecklistHeadingDate(activeDate)}`}
+          </span>
         </div>
         <div className="nodrag flex items-center gap-0.5 shrink-0">
           {saveStatus === 'saving' && (
@@ -457,8 +838,9 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
             }`}
           >
             <Settings2 className="w-3.5 h-3.5" />
-            <span>{editingRoutine ? 'Done' : 'Edit routine'}</span>
+            <span>{editingRoutine ? 'Done' : 'Routine'}</span>
           </button>
+          <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700/80 mx-1" aria-hidden="true" />
           <CardPositionLockButton
             locked={positionLocked}
             onToggle={() => nodeData.onTogglePositionLock?.(id)}
@@ -561,7 +943,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                         : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <span
                         title="Drag to reorder"
                         className="cursor-grab text-slate-400 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0"
@@ -577,6 +959,27 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                         aria-label="Routine task text"
                         className="nodrag flex-1 bg-transparent text-xs font-medium outline-none border-b border-transparent focus:border-indigo-500 px-0.5 py-0.5 text-slate-800 dark:text-slate-100"
                       />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistStore(
+                            updateTemplateTaskMeta(
+                              store,
+                              tpl.id,
+                              { priority: tpl.priority === 'high' ? 'normal' : 'high' },
+                              todayKey
+                            )
+                          )
+                        }
+                        title={tpl.priority === 'high' ? 'Normal priority' : 'High priority'}
+                        className={`p-0.5 rounded transition ${
+                          tpl.priority === 'high'
+                            ? 'text-amber-400'
+                            : 'text-slate-400 hover:text-amber-400'
+                        }`}
+                      >
+                        <Star className={`w-3 h-3 ${tpl.priority === 'high' ? 'fill-amber-400' : ''}`} />
+                      </button>
                       <button
                         type="button"
                         disabled={idx === 0}
@@ -605,7 +1008,7 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
                       <div className="flex items-center gap-1" aria-label="Active weekdays">
                         {WEEKDAY_LABELS.map((label, dayIdx) => {
                           const active = tpl.weekdays.includes(dayIdx);
@@ -626,6 +1029,28 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                           );
                         })}
                       </div>
+
+                      <select
+                        value={tpl.timeOfDay ?? 'anytime'}
+                        onChange={(e) =>
+                          persistStore(
+                            updateTemplateTaskMeta(
+                              store,
+                              tpl.id,
+                              { timeOfDay: e.target.value as TaskTimeOfDay },
+                              todayKey
+                            )
+                          )
+                        }
+                        aria-label="Time of day section"
+                        className="nodrag bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-[11px] text-slate-600 dark:text-slate-300 outline-none"
+                      >
+                        {TIME_GROUPS.map((g) => (
+                          <option key={g.key} value={g.key}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="space-y-1 pt-0.5">
@@ -779,38 +1204,68 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
         </div>
       ) : (
         <>
+          {/* Journal-Style Date Navigator Capsule */}
           <div className="nodrag flex items-center justify-between gap-1.5 mb-2.5 shrink-0">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl px-1.5 py-0.5 shadow-xs flex-1 min-w-0 justify-between">
               <button
                 type="button"
                 onClick={() => navigateToDate(shiftDateKey(activeDate, -1))}
-                aria-label="Previous day"
+                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 transition shrink-0"
                 title="Previous day"
-                className="p-1 rounded-lg border border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                aria-label="Previous day"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => navigateToDate(todayKey)}
-                disabled={isViewingToday}
-                className={`px-2 py-0.5 rounded-lg text-xs font-medium transition ${
-                  isViewingToday
-                    ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 cursor-default'
-                    : 'border border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                Today
-              </button>
+
+              <div className="relative flex items-center justify-center min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={handleOpenDatePicker}
+                  title="Pick a date"
+                  className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-700/60 transition min-w-0"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="text-[11px] font-semibold tracking-tight truncate">
+                    {formatReadableDate(activeDate)}
+                  </span>
+                </button>
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  max={todayKey}
+                  value={activeDate}
+                  onChange={(e) => {
+                    if (e.target.value) navigateToDate(e.target.value);
+                  }}
+                  aria-label="Jump to date"
+                  className="sr-only"
+                />
+              </div>
+
               <button
                 type="button"
                 disabled={activeDate >= todayKey}
                 onClick={() => navigateToDate(shiftDateKey(activeDate, 1))}
-                aria-label="Next day"
+                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200 disabled:opacity-35 transition shrink-0"
                 title="Next day"
-                className="p-1 rounded-lg border border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 transition"
+                aria-label="Next day"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="w-[1px] h-3.5 bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+              <button
+                type="button"
+                onClick={() => navigateToDate(todayKey)}
+                disabled={isViewingToday}
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition shrink-0 ${
+                  isViewingToday
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 cursor-default'
+                    : 'hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-200'
+                }`}
+              >
+                Today
               </button>
             </div>
 
@@ -820,98 +1275,177 @@ export const DailyChecklistNode: React.FC<NodeProps> = ({ id, data, selected }) 
                 onClick={() =>
                   setUnlockedPastDate((prev) => (prev === activeDate ? null : activeDate))
                 }
-                className={`px-2 py-0.5 rounded-lg text-xs font-medium flex items-center gap-1 transition ${
+                className={`px-2 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition shrink-0 ${
                   isReadOnlyPast
                     ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
                     : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                 }`}
               >
                 {isReadOnlyPast && <Lock className="w-3 h-3" />}
-                <span>{isReadOnlyPast ? 'Edit this day' : 'Editing'}</span>
+                <span>{isReadOnlyPast ? 'Edit' : 'Editing'}</span>
               </button>
             )}
           </div>
 
-          <div className="mb-3 shrink-0">
-            <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 mb-1 font-medium">
-              <span>Progress</span>
-              <span>
-                {doneCount}/{tasks.length} ({progressPct}%)
-              </span>
+          {/* Progress + Streak + View Filters */}
+          <div className="mb-2.5 shrink-0 space-y-1.5">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">Progress</span>
+                {historySummary && (
+                  <span
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-300 text-[10px] font-semibold"
+                    title={`Best streak: ${historySummary.bestStreak}d`}
+                  >
+                    <Flame className="w-2.5 h-2.5" />
+                    {historySummary.currentStreak}d
+                  </span>
+                )}
+                {tasks.length > 0 && doneCount === tasks.length && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[10px] font-semibold">
+                    All done
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-700 dark:text-slate-200 font-semibold">
+                  {doneCount}/{tasks.length} ({progressPct}%)
+                </span>
+                {store && tasks.length > 0 && (
+                  <div className="nodrag flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persistStore(
+                          updateChecklistSettings(store, { hideCompleted: !hideCompleted })
+                        )
+                      }
+                      title={hideCompleted ? 'Show completed' : 'Hide completed'}
+                      className={`p-0.5 rounded transition ${
+                        hideCompleted
+                          ? 'text-indigo-500 bg-indigo-500/15'
+                          : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {hideCompleted ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persistStore(
+                          updateChecklistSettings(store, {
+                            sortCompletedBottom: !sortCompletedBottom,
+                          })
+                        )
+                      }
+                      title={sortCompletedBottom ? 'Routine order' : 'Move completed to bottom'}
+                      className={`p-0.5 rounded transition ${
+                        sortCompletedBottom
+                          ? 'text-indigo-500 bg-indigo-500/15'
+                          : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <ListFilter className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persistStore(
+                          updateChecklistSettings(store, { groupByTime: !groupByTime })
+                        )
+                      }
+                      title={groupByTime ? 'Flat list' : 'Group by time of day'}
+                      className={`p-0.5 rounded transition ${
+                        groupByTime
+                          ? 'text-indigo-500 bg-indigo-500/15'
+                          : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Clock className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
               <div
-                className="bg-indigo-500 h-full transition-all duration-300 rounded-full"
+                className={`h-full transition-all duration-300 rounded-full ${
+                  tasks.length > 0 && doneCount === tasks.length
+                    ? 'bg-emerald-500'
+                    : 'bg-indigo-500'
+                }`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
           </div>
 
           <div
-            className="nodrag nowheel space-y-1.5 flex-1 overflow-y-auto pr-1 mb-3 min-h-[60px]"
+            className="nodrag nowheel space-y-1 flex-1 overflow-y-auto pr-1 mb-2.5 min-h-[60px]"
             style={{ overscrollBehavior: 'contain' }}
           >
             {!currentDay ? (
-              <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-4">
-                {isViewingToday
-                  ? 'No routine tasks yet. Click "Edit routine" to add tasks.'
-                  : `No checklist was logged for ${formatChecklistHeadingDate(activeDate)}.`}
+              <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-6">
+                {`No checklist was logged for ${formatChecklistHeadingDate(activeDate)}.`}
               </p>
             ) : tasks.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-4">
-                {isViewingToday
-                  ? 'No tasks yet. Add a one-off below or set up "Edit routine".'
-                  : 'No tasks recorded for this day.'}
-              </p>
-            ) : (
-              tasks.map((task) => (
-                <div
-                  key={task.id}
-                  className="group flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 transition text-xs"
-                >
-                  <button
-                    type="button"
-                    disabled={!canEditViewedDay}
-                    onClick={() => handleToggleTask(task.id)}
-                    className={`flex items-center gap-2 flex-1 text-left ${
-                      canEditViewedDay ? '' : 'cursor-default opacity-85'
-                    }`}
-                  >
-                    {task.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-slate-400 dark:text-slate-300 shrink-0" />
-                    )}
-                    <span
-                      className={`break-words ${
-                        task.done ? 'line-through text-slate-500 dark:text-slate-300/80' : ''
-                      }`}
-                    >
-                      {task.text}
-                    </span>
-                    {task.done && task.doneBy === 'auto' && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-medium shrink-0">
-                        auto
-                      </span>
-                    )}
-                    {task.carried && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium shrink-0">
-                        carried
-                      </span>
-                    )}
-                  </button>
-                  {task.oneOff && canEditViewedDay && (
+              isViewingToday ? (
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-800/40 p-3 text-center space-y-2.5 my-1">
+                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Set up your daily routine
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Auto-tick tasks as you solve DSA, save Journal, log Sleep, or complete Habits.
+                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    {STARTER_ROUTINE_BUNDLES.map((bundle) => (
+                      <button
+                        key={bundle.id}
+                        type="button"
+                        onClick={() => handleLoadStarterBundle(bundle.id)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Load {bundle.label}</span>
+                      </button>
+                    ))}
                     <button
                       type="button"
-                      onClick={() => handleDeleteOneOff(task.id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 hover:text-red-500 transition text-slate-400 dark:text-slate-300"
-                      title="Remove task"
+                      onClick={() => setEditingRoutine(true)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      Open Edit routine
                     </button>
-                  )}
+                  </div>
                 </div>
-              ))
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-300 italic text-center py-4">
+                  No tasks recorded for this day.
+                </p>
+              )
+            ) : displayedTasks.length === 0 ? (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 italic text-center py-6">
+                All tasks done — click the eye icon above to show completed items.
+              </p>
+            ) : groupByTime ? (
+              <div className="space-y-2.5">
+                {TIME_GROUPS.map((grp) => {
+                  const groupTasks = displayedTasks.filter(
+                    (t) => (t.timeOfDay ?? 'anytime') === grp.key
+                  );
+                  if (groupTasks.length === 0) return null;
+                  return (
+                    <div key={grp.key} className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400 px-1">
+                        {grp.label}
+                      </div>
+                      {groupTasks.map(renderTaskRow)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              displayedTasks.map(renderTaskRow)
             )}
           </div>
 

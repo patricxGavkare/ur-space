@@ -10,6 +10,8 @@ import {
   type DayList,
   type DayTask,
   type DayTaskDoneBy,
+  type TaskPriority,
+  type TaskTimeOfDay,
   type TemplateTask,
 } from '../types/dailyChecklist';
 import { getElectronBridge, normalizeIpcSaveResult } from './storage';
@@ -85,16 +87,32 @@ function normalizeLinks(raw: unknown): AutoLink[] {
   return out;
 }
 
+const VALID_TIMES_OF_DAY = new Set<TaskTimeOfDay>(['morning', 'study', 'evening', 'anytime']);
+
+function normalizePriority(raw: unknown): TaskPriority | undefined {
+  return raw === 'high' ? 'high' : raw === 'normal' ? 'normal' : undefined;
+}
+
+function normalizeTimeOfDay(raw: unknown): TaskTimeOfDay | undefined {
+  return typeof raw === 'string' && VALID_TIMES_OF_DAY.has(raw as TaskTimeOfDay)
+    ? (raw as TaskTimeOfDay)
+    : undefined;
+}
+
 function normalizeTemplateTask(raw: unknown, idx: number): TemplateTask | null {
   if (!isRecord(raw) || typeof raw.text !== 'string') return null;
   const text = raw.text.trim();
   if (!text) return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `tpl-${idx}`;
+  const priority = normalizePriority(raw.priority);
+  const timeOfDay = normalizeTimeOfDay(raw.timeOfDay);
   return {
     id,
     text,
     weekdays: normalizeWeekdays(raw.weekdays),
     links: normalizeLinks(raw.links),
+    ...(priority ? { priority } : {}),
+    ...(timeOfDay ? { timeOfDay } : {}),
   };
 }
 
@@ -107,6 +125,8 @@ function normalizeDayTask(raw: unknown, idx: number): DayTask | null {
   if (!isRecord(raw) || typeof raw.text !== 'string') return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `task-${idx}`;
   const done = Boolean(raw.done);
+  const priority = normalizePriority(raw.priority);
+  const timeOfDay = normalizeTimeOfDay(raw.timeOfDay);
   return {
     id,
     ...(typeof raw.templateId === 'string' && raw.templateId.trim()
@@ -118,6 +138,8 @@ function normalizeDayTask(raw: unknown, idx: number): DayTask | null {
     oneOff: Boolean(raw.oneOff),
     manualOverride: Boolean(raw.manualOverride),
     ...(raw.carried === true ? { carried: true } : {}),
+    ...(priority ? { priority } : {}),
+    ...(timeOfDay ? { timeOfDay } : {}),
   };
 }
 
@@ -136,6 +158,11 @@ export function normalizeDailyChecklistSettings(raw: unknown): DailyChecklistSet
     dayStartHour,
     carryOver,
     streakThresholdPct,
+    ...(typeof raw.hideCompleted === 'boolean' ? { hideCompleted: raw.hideCompleted } : {}),
+    ...(typeof raw.sortCompletedBottom === 'boolean'
+      ? { sortCompletedBottom: raw.sortCompletedBottom }
+      : {}),
+    ...(typeof raw.groupByTime === 'boolean' ? { groupByTime: raw.groupByTime } : {}),
   };
 }
 

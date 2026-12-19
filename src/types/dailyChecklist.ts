@@ -13,11 +13,16 @@ export interface AutoLink {
   min?: number;
 }
 
+export type TaskTimeOfDay = 'morning' | 'study' | 'evening' | 'anytime';
+export type TaskPriority = 'normal' | 'high';
+
 export interface TemplateTask {
   id: string;
   text: string;
   weekdays: number[]; // 0 (Sun) - 6 (Sat), default all 7
   links: AutoLink[];
+  priority?: TaskPriority;
+  timeOfDay?: TaskTimeOfDay;
 }
 
 export type DayTaskDoneBy = 'manual' | 'auto' | null;
@@ -31,6 +36,8 @@ export interface DayTask {
   oneOff: boolean;
   manualOverride: boolean;
   carried?: boolean;
+  priority?: TaskPriority;
+  timeOfDay?: TaskTimeOfDay;
 }
 
 export interface DayList {
@@ -44,6 +51,9 @@ export interface DailyChecklistSettings {
   dayStartHour: number; // 0..6, default 0
   carryOver: boolean; // default false
   streakThresholdPct?: number; // default 80
+  hideCompleted?: boolean;
+  sortCompletedBottom?: boolean;
+  groupByTime?: boolean;
 }
 
 export interface DailyChecklistStore {

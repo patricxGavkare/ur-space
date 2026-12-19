@@ -12,6 +12,8 @@ import {
   type DailyChecklistStore,
   type DayList,
   type DayTask,
+  type TaskPriority,
+  type TaskTimeOfDay,
   type TemplateTask,
 } from '../types/dailyChecklist';
 import { isEntryLogged } from './journalAnalytics';
@@ -125,6 +127,8 @@ export function ensureDay(
       doneBy: null,
       oneOff: false,
       manualOverride: false,
+      ...(tpl.priority ? { priority: tpl.priority } : {}),
+      ...(tpl.timeOfDay ? { timeOfDay: tpl.timeOfDay } : {}),
     }));
 
   const nextDays: Record<string, DayList> = { ...store.days };
@@ -264,7 +268,8 @@ export function addTemplateTask(
   text: string,
   todayKey: string,
   weekdays: number[] = ALL_WEEKDAYS,
-  links: AutoLink[] = []
+  links: AutoLink[] = [],
+  meta?: { priority?: TaskPriority; timeOfDay?: TaskTimeOfDay }
 ): DailyChecklistStore {
   const trimmed = text.trim();
   if (!trimmed) return store;
@@ -274,6 +279,8 @@ export function addTemplateTask(
     text: trimmed,
     weekdays: cleanWeekdays,
     links: links.map((l) => ({ ...l })),
+    ...(meta?.priority ? { priority: meta.priority } : {}),
+    ...(meta?.timeOfDay ? { timeOfDay: meta.timeOfDay } : {}),
   };
 
   const nextDays = { ...store.days };
@@ -291,6 +298,8 @@ export function addTemplateTask(
           doneBy: null,
           oneOff: false,
           manualOverride: false,
+          ...(newTpl.priority ? { priority: newTpl.priority } : {}),
+          ...(newTpl.timeOfDay ? { timeOfDay: newTpl.timeOfDay } : {}),
         },
       ],
       updatedAt: new Date().toISOString(),
@@ -490,6 +499,21 @@ export function updateChecklistSettings(
       patch.streakThresholdPct !== undefined
         ? Math.max(1, Math.min(100, Math.round(patch.streakThresholdPct)))
         : store.settings.streakThresholdPct ?? 80,
+    ...(patch.hideCompleted !== undefined
+      ? { hideCompleted: Boolean(patch.hideCompleted) }
+      : store.settings.hideCompleted !== undefined
+        ? { hideCompleted: store.settings.hideCompleted }
+        : {}),
+    ...(patch.sortCompletedBottom !== undefined
+      ? { sortCompletedBottom: Boolean(patch.sortCompletedBottom) }
+      : store.settings.sortCompletedBottom !== undefined
+        ? { sortCompletedBottom: store.settings.sortCompletedBottom }
+        : {}),
+    ...(patch.groupByTime !== undefined
+      ? { groupByTime: Boolean(patch.groupByTime) }
+      : store.settings.groupByTime !== undefined
+        ? { groupByTime: store.settings.groupByTime }
+        : {}),
   };
   return {
     ...store,
@@ -1020,6 +1044,360 @@ export function computeDailyChecklistHistory(
     topSkipped,
   };
 }
+
+export interface StarterRoutineBundle {
+  id: string;
+  label: string;
+  description: string;
+  items: Array<{
+    text: string;
+    links: AutoLink[];
+    priority?: TaskPriority;
+    timeOfDay?: TaskTimeOfDay;
+  }>;
+}
+
+export const STARTER_ROUTINE_BUNDLES: StarterRoutineBundle[] = [
+  {
+    id: 'engineering-dsa',
+    label: 'Daily Engineering & DSA',
+    description: 'Auto-synced with DSA, Journal, Sleep & Habits',
+    items: [
+      {
+        text: '1 new DSA question + 1 old DSA question',
+        links: [
+          { kind: 'dsaFirstSolves', min: 1 },
+          { kind: 'dsaRevisions', min: 1 },
+        ],
+        priority: 'high',
+        timeOfDay: 'study',
+      },
+      {
+        text: 'Voice record explanation done',
+        links: [{ kind: 'dsaAudioRecorded', min: 1 }],
+        timeOfDay: 'study',
+      },
+      {
+        text: 'All daily habits done',
+        links: [{ kind: 'habitsAllDone' }],
+        timeOfDay: 'anytime',
+      },
+      {
+        text: 'Sleep logged',
+        links: [{ kind: 'sleepLogged' }],
+        timeOfDay: 'morning',
+      },
+      {
+        text: 'Daily reflection saved in Journal',
+        links: [{ kind: 'journalSaved' }],
+        timeOfDay: 'evening',
+      },
+    ],
+  },
+];
+
+export function applyStarterBundle(
+  store: DailyChecklistStore,
+  bundleId: string,
+  todayKey: string
+): DailyChecklistStore {
+  const bundle = STARTER_ROUTINE_BUNDLES.find((b) => b.id === bundleId);
+  if (!bundle) return store;
+  let next = ensureDay(store, todayKey).store;
+  const existingTexts = new Set(next.template.map((t) => t.text.trim().toLowerCase()));
+  for (const item of bundle.items) {
+    if (existingTexts.has(item.text.trim().toLowerCase())) continue;
+    next = addTemplateTask(next, item.text, todayKey, ALL_WEEKDAYS, item.links, {
+      priority: item.priority,
+      timeOfDay: item.timeOfDay,
+    });
+    existingTexts.add(item.text.trim().toLowerCase());
+  }
+  return next;
+}
+
+export type LinkedCardTargetType = 'dsa' | 'journal' | 'sleep' | 'habit';
+
+export interface AutoLinkLiveStatus {
+  hintText: string;
+  targetType: LinkedCardTargetType;
+}
+
+export function describeAutoLinkProgress(
+  links: AutoLink[],
+  metrics: DayAutoMetrics | null
+): AutoLinkLiveStatus | null {
+  if (!links || links.length === 0) return null;
+  const firstKind = links[0].kind;
+  const targetType: LinkedCardTargetType =
+    firstKind === 'journalSaved'
+      ? 'journal'
+      : firstKind === 'sleepLogged'
+        ? 'sleep'
+        : firstKind === 'habitsAllDone' || firstKind === 'habitsPercent'
+          ? 'habit'
+          : 'dsa';
+
+  if (!metrics) {
+    return {
+      hintText: formatAutoLinkSummary(links),
+      targetType,
+    };
+  }
+
+  const parts: string[] = [];
+  for (const link of links) {
+    const req = Math.max(1, Math.round(link.min ?? 1));
+    switch (link.kind) {
+      case 'dsaFirstSolves':
+        parts.push(`${Math.min(metrics.dsaFirstSolves, req)}/${req} new`);
+        break;
+      case 'dsaRevisions':
+        parts.push(`${Math.min(metrics.dsaRevisions, req)}/${req} rev`);
+        break;
+      case 'dsaAudioRecorded':
+        parts.push(`${Math.min(metrics.dsaAudioRecorded, req)}/${req} voice`);
+        break;
+      case 'dsaAny':
+        parts.push(`${Math.min(metrics.dsaAny, req)}/${req} DSA`);
+        break;
+      case 'journalSaved':
+        parts.push(metrics.journalSaved ? 'Journal ✓' : 'Journal pending');
+        break;
+      case 'sleepLogged':
+        parts.push(metrics.sleepLogged ? 'Sleep ✓' : 'Sleep pending');
+        break;
+      case 'habitsAllDone':
+        parts.push(
+          metrics.habitsDueCount > 0
+            ? `${metrics.habitsDoneCount}/${metrics.habitsDueCount} habits`
+            : 'No due habits'
+        );
+        break;
+      case 'habitsPercent': {
+        const targetPct = Math.max(1, Math.min(100, Math.round(link.min ?? 100)));
+        parts.push(`${metrics.habitsPct}%/${targetPct}% habits`);
+        break;
+      }
+    }
+  }
+
+  return {
+    hintText: parts.join(' · '),
+    targetType,
+  };
+}
+
+export function renameDayTask(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string,
+  newText: string
+): DailyChecklistStore {
+  const trimmed = newText.trim();
+  if (!trimmed) return store;
+  const day = store.days[dateKey];
+  if (!day) return store;
+  let changed = false;
+  const nextTasks = day.tasks.map((t) => {
+    if (t.id !== taskId) return t;
+    if (t.text === trimmed) return t;
+    changed = true;
+    return { ...t, text: trimmed };
+  });
+  if (!changed) return store;
+  return {
+    ...store,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: nextTasks,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+export function toggleDayTaskPriority(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string
+): DailyChecklistStore {
+  const day = store.days[dateKey];
+  if (!day) return store;
+  let changed = false;
+  const nextTasks = day.tasks.map((t) => {
+    if (t.id !== taskId) return t;
+    changed = true;
+    const nextPriority: TaskPriority = t.priority === 'high' ? 'normal' : 'high';
+    return { ...t, priority: nextPriority };
+  });
+  if (!changed) return store;
+  return {
+    ...store,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: nextTasks,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+export function updateTemplateTaskMeta(
+  store: DailyChecklistStore,
+  templateId: string,
+  meta: { priority?: TaskPriority; timeOfDay?: TaskTimeOfDay },
+  todayKey: string
+): DailyChecklistStore {
+  const nextTemplate = store.template.map((t) => {
+    if (t.id !== templateId) return t;
+    return {
+      ...t,
+      ...(meta.priority !== undefined ? { priority: meta.priority } : {}),
+      ...(meta.timeOfDay !== undefined ? { timeOfDay: meta.timeOfDay } : {}),
+    };
+  });
+  const nextDays = { ...store.days };
+  const todayList = nextDays[todayKey];
+  if (todayList) {
+    nextDays[todayKey] = {
+      ...todayList,
+      tasks: todayList.tasks.map((t) => {
+        if (t.templateId !== templateId) return t;
+        return {
+          ...t,
+          ...(meta.priority !== undefined ? { priority: meta.priority } : {}),
+          ...(meta.timeOfDay !== undefined ? { timeOfDay: meta.timeOfDay } : {}),
+        };
+      }),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return {
+    ...store,
+    template: nextTemplate,
+    days: nextDays,
+  };
+}
+
+/**
+ * Promotes an existing one-off task to the repeating routine template (daily weekdays),
+ * linking the current day's task to the created or existing template item.
+ */
+export function promoteOneOffToRoutine(
+  store: DailyChecklistStore,
+  dateKey: string,
+  taskId: string
+): DailyChecklistStore {
+  const day = store.days[dateKey];
+  if (!day) return store;
+  const target = day.tasks.find((t) => t.id === taskId && t.oneOff);
+  if (!target) return store;
+
+  const trimmed = target.text.trim();
+  if (!trimmed) return store;
+
+  const existingTpl = store.template.find(
+    (tpl) => tpl.text.trim().toLowerCase() === trimmed.toLowerCase()
+  );
+  const tplId = existingTpl ? existingTpl.id : createDailyChecklistId('tpl');
+  const nextTemplate = existingTpl
+    ? store.template
+    : [
+        ...store.template,
+        {
+          id: tplId,
+          text: trimmed,
+          weekdays: [...ALL_WEEKDAYS],
+          links: [],
+          ...(target.priority ? { priority: target.priority } : {}),
+          ...(target.timeOfDay ? { timeOfDay: target.timeOfDay } : {}),
+        },
+      ];
+
+  return {
+    ...store,
+    template: nextTemplate,
+    days: {
+      ...store.days,
+      [dateKey]: {
+        ...day,
+        tasks: day.tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                oneOff: false,
+                carried: undefined,
+                templateId: tplId,
+              }
+            : t
+        ),
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+/**
+ * Moves a specific unfinished one-off task from `fromDateKey` to `targetDateKey`
+ * (creating `targetDateKey` cleanly via `ensureDay` if missing and marking `carried: true`).
+ */
+export function moveOneOffToDate(
+  store: DailyChecklistStore,
+  fromDateKey: string,
+  taskId: string,
+  targetDateKey: string = shiftDateKey(fromDateKey, 1)
+): DailyChecklistStore {
+  if (!targetDateKey || targetDateKey === fromDateKey) return store;
+  const sourceDay = store.days[fromDateKey];
+  if (!sourceDay) return store;
+  const targetTask = sourceDay.tasks.find((t) => t.id === taskId && t.oneOff);
+  if (!targetTask) return store;
+
+  const withoutTask = {
+    ...store,
+    days: {
+      ...store.days,
+      [fromDateKey]: {
+        ...sourceDay,
+        tasks: sourceDay.tasks.filter((t) => t.id !== taskId),
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+
+  const ensured = ensureDay(withoutTask, targetDateKey).store;
+  const destDay = ensured.days[targetDateKey];
+  if (!destDay) return store;
+
+  return {
+    ...ensured,
+    days: {
+      ...ensured.days,
+      [targetDateKey]: {
+        ...destDay,
+        tasks: [
+          ...destDay.tasks,
+          {
+            ...targetTask,
+            id: createDailyChecklistId('dt'),
+            done: false,
+            doneBy: null,
+            oneOff: true,
+            manualOverride: false,
+            carried: true,
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
 
 
 
