@@ -735,9 +735,17 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   };
 
   const chipLabel = (entry: DsaProblemEntry) => {
-    const prefix = entry.lcNumber !== undefined ? `#${entry.lcNumber} ` : '';
-    const name = entry.title.trim() || 'Untitled problem';
-    return `${prefix}${name}`;
+    const trimmedTitle = entry.title.trim();
+    if (entry.lcNumber !== undefined && trimmedTitle) {
+      return `#${entry.lcNumber} ${trimmedTitle}`;
+    }
+    if (entry.lcNumber !== undefined) {
+      return `#${entry.lcNumber}`;
+    }
+    if (trimmedTitle) {
+      return trimmedTitle;
+    }
+    return 'Untitled problem';
   };
 
   const toggleTopic = (topic: string) => {
@@ -800,265 +808,266 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </button>
       </div>
 
-      {/* Editor Panel (Scrollable internally) */}
-      <div className={`nodrag nowheel flex-1 min-h-0 overflow-y-auto ${focusLayout ? 'pr-2' : 'pr-1'}`}>
-        {!selectedEntry ? (
-          <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Code2 className="w-5 h-5" />
-            </div>
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              No DSA problems logged for {formatReadableDate(selectedDate)}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs">
-              Click &ldquo;+ Add problem&rdquo; to log a first solve or revision entry with audio analysis.
-            </p>
-            <button
-              type="button"
-              onClick={handleAddProblem}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add problem
-            </button>
+      {/* Editor Workspace */}
+      {!selectedEntry ? (
+        <div className="nodrag nowheel flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center p-6 space-y-2.5">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <Code2 className="w-5 h-5" />
           </div>
-        ) : (
-          <div className="space-y-2.5">
-            <div className={`rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-3 ${focusLayout ? 'p-5' : 'p-3.5'}`}>
-              {/* Entry Action Bar: Revise again & Delete (with confirm) */}
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
-                  {chipLabel(selectedEntry)}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleReviseAgain}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-semibold transition"
-                    title="Create a new revision entry for this problem today"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Revise again
-                  </button>
-                  {confirmDeleteEntryId === selectedEntry.id ? (
-                    <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 rounded-lg px-2 py-0.5">
-                      <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-200">
-                        Delete entry?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmDeleteEntry(selectedEntry.id)}
-                        className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-semibold transition"
-                      >
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteEntryId(null)}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
-                      >
-                        No
-                      </button>
-                    </div>
-                  ) : (
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+            No DSA problems logged for {formatReadableDate(selectedDate)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs">
+            Click &ldquo;+ Add problem&rdquo; to log a first solve or revision entry with audio analysis.
+          </p>
+          <button
+            type="button"
+            onClick={handleAddProblem}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add problem
+          </button>
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col gap-2">
+          {/* Pinned Header: LC #, Title, Difficulty, Topics + Tabs (always visible) */}
+          <div
+            className={`shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2 ${
+              focusLayout ? 'p-3.5' : 'p-2.5'
+            }`}
+          >
+            {/* Row 1: LC #, Problem Title, optional URL + Open, Revise again & Delete */}
+            <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+              <label className="sr-only" htmlFor={`dsa-lc-${id}`}>
+                LC #
+              </label>
+              <input
+                id={`dsa-lc-${id}`}
+                type="number"
+                min={1}
+                value={selectedEntry.lcNumber ?? ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const num = raw === '' ? undefined : Math.max(1, Math.round(Number(raw)));
+                  updateSelectedEntry({
+                    lcNumber: Number.isFinite(num) ? num : undefined,
+                  });
+                }}
+                placeholder="LC #"
+                title="LeetCode problem number"
+                className="nodrag w-16 shrink-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-semibold outline-none focus:border-amber-500"
+              />
+              <label className="sr-only" htmlFor={`dsa-title-${id}`}>
+                Problem Title
+              </label>
+              <input
+                id={`dsa-title-${id}`}
+                type="text"
+                value={selectedEntry.title}
+                onChange={(e) => updateSelectedEntry({ title: e.target.value })}
+                placeholder="Problem title (e.g. Middle of the Linked List)"
+                className="nodrag flex-1 min-w-[140px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-semibold outline-none focus:border-amber-500"
+              />
+              <div className="flex items-center gap-1 shrink-0">
+                <input
+                  type="url"
+                  value={selectedEntry.url ?? ''}
+                  onChange={(e) => updateSelectedEntry({ url: e.target.value })}
+                  placeholder="URL (optional)"
+                  aria-label="Problem URL"
+                  className="nodrag w-28 focus:w-44 transition-[width] px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-[11px] outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleOpenExternalUrl()}
+                  disabled={!selectedEntry.url || !isValidHttpUrl(selectedEntry.url)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-600 dark:text-slate-200 transition shrink-0"
+                  title="Open problem URL in browser (http/https only)"
+                  aria-label="Open problem URL"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleReviseAgain}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-semibold transition"
+                  title="Create a new revision entry for this problem today"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Revise
+                </button>
+                {confirmDeleteEntryId === selectedEntry.id ? (
+                  <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 rounded-lg px-1.5 py-0.5">
+                    <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-200">
+                      Delete?
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteEntryId(selectedEntry.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11px] font-semibold transition"
+                      onClick={() => handleConfirmDeleteEntry(selectedEntry.id)}
+                      className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-semibold transition"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      Delete
+                      Yes
                     </button>
-                  )}
-                </div>
-              </div>
-
-              {/* 1. LeetCode number + title + optional URL with Open */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-12 gap-2">
-                  <label className="col-span-3 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    LC #
-                    <input
-                      type="number"
-                      min={1}
-                      value={selectedEntry.lcNumber ?? ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const num = raw === '' ? undefined : Math.max(1, Math.round(Number(raw)));
-                        updateSelectedEntry({
-                          lcNumber: Number.isFinite(num) ? num : undefined,
-                        });
-                      }}
-                      placeholder="1"
-                      className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
-                    />
-                  </label>
-                  <label className="col-span-9 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Problem Title
-                    <input
-                      type="text"
-                      value={selectedEntry.title}
-                      onChange={(e) => updateSelectedEntry({ title: e.target.value })}
-                      placeholder="Two Sum"
-                      className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
-                    />
-                  </label>
-                </div>
-                <div className="flex items-end gap-2">
-                  <label className="flex-1 flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Problem URL (optional)
-                    <input
-                      type="url"
-                      value={selectedEntry.url ?? ''}
-                      onChange={(e) => updateSelectedEntry({ url: e.target.value })}
-                      placeholder="https://leetcode.com/problems/two-sum/"
-                      className="nodrag px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs outline-none focus:border-amber-500"
-                    />
-                  </label>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteEntryId(null)}
+                      className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
+                    >
+                      No
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => void handleOpenExternalUrl()}
-                    disabled={!selectedEntry.url || !isValidHttpUrl(selectedEntry.url)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 text-xs font-semibold transition shrink-0"
-                    title="Open problem URL in browser (http/https only)"
+                    onClick={() => setConfirmDeleteEntryId(selectedEntry.id)}
+                    className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 transition"
+                    title="Delete entry"
+                    aria-label="Delete entry"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Open
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
-                </div>
+                )}
               </div>
+            </div>
 
-              {/* 2. Difficulty chips */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            {/* Row 2: Difficulty chips + Custom topic input */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 mr-0.5">
                   Difficulty
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {DIFFICULTIES.map((diff) => {
-                    const active = selectedEntry.difficulty === diff;
-                    const colorCls =
-                      diff === 'Easy'
+                </span>
+                {DIFFICULTIES.map((diff) => {
+                  const active = selectedEntry.difficulty === diff;
+                  const colorCls =
+                    diff === 'Easy'
+                      ? active
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                      : diff === 'Medium'
                         ? active
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
-                          : 'border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
-                        : diff === 'Medium'
-                          ? active
-                            ? 'bg-amber-600 border-amber-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 text-amber-700 dark:text-amber-300 bg-amber-500/10'
-                          : active
-                            ? 'bg-rose-600 border-rose-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-300 bg-rose-500/10';
-                    return (
-                      <button
-                        key={diff}
-                        type="button"
-                        onClick={() =>
-                          updateSelectedEntry({
-                            difficulty: active ? undefined : diff,
-                          })
-                        }
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${colorCls}`}
-                      >
-                        {diff}
-                      </button>
-                    );
-                  })}
-                </div>
+                          ? 'bg-amber-600 border-amber-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 text-amber-700 dark:text-amber-300 bg-amber-500/10'
+                        : active
+                          ? 'bg-rose-600 border-rose-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 text-rose-700 dark:text-rose-300 bg-rose-500/10';
+                  return (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() =>
+                        updateSelectedEntry({
+                          difficulty: active ? undefined : diff,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold transition ${colorCls}`}
+                    >
+                      {diff}
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* 3. Topic chips (multi-select + custom topic) */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Topics
-                </p>
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {allTopicOptions.map((topic) => {
-                    const active = selectedEntry.topics.includes(topic);
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={customTopicInput}
+                  onChange={(e) => setCustomTopicInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomTopic();
+                    }
+                  }}
+                  placeholder="+ Custom topic..."
+                  aria-label="Add custom topic"
+                  className="nodrag w-36 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-[11px] outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomTopic}
+                  disabled={!customTopicInput.trim()}
+                  className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            {/* Row 3: Topics multi-select (pinned above tabs) */}
+            <div className="nodrag nowheel max-h-[54px] overflow-y-auto flex flex-wrap gap-1 pr-0.5">
+              {allTopicOptions.map((topic) => {
+                const active = selectedEntry.topics.includes(topic);
+                return (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => toggleTopic(topic)}
+                    className={`px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium transition ${
+                      active
+                        ? 'bg-indigo-600 border-indigo-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                    }`}
+                  >
+                    {topic}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Editor Tabs: Solve | Review | Improve */}
+            {(() => {
+              const tabHasContent = getDsaTabHasContent(selectedEntry);
+              return (
+                <div
+                  role="tablist"
+                  aria-label="DSA problem sections"
+                  className="nodrag flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
+                >
+                  {DSA_EDITOR_TABS.map((tab) => {
+                    const isActive = activeTab === tab.id;
+                    const hasContent = tabHasContent[tab.id];
                     return (
                       <button
-                        key={topic}
+                        key={tab.id}
                         type="button"
-                        onClick={() => toggleTopic(topic)}
-                        className={`px-2 py-0.5 rounded-md border text-[11px] font-medium transition ${
-                          active
-                            ? 'bg-indigo-600 border-indigo-600 text-white'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => handleSelectTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                          isActive
+                            ? 'bg-amber-600 border-amber-600 text-white shadow-xs'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-300 hover:border-amber-400'
                         }`}
                       >
-                        {topic}
+                        <span>{tab.label}</span>
+                        {hasContent && (
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isActive ? 'bg-white' : 'bg-amber-500'
+                            }`}
+                          />
+                        )}
                       </button>
                     );
                   })}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={customTopicInput}
-                    onChange={(e) => setCustomTopicInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomTopic();
-                      }
-                    }}
-                    placeholder="Add custom topic (e.g. Trie, Union Find)..."
-                    className="nodrag flex-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-[11px] outline-none focus:border-indigo-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomTopic}
-                    disabled={!customTopicInput.trim()}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 text-[11px] font-semibold transition"
-                  >
-                    Add
-                  </button>
-                </div>
-              </div>
+              );
+            })()}
+          </div>
 
-              {/* Editor Tabs: Solve | Review | Improve */}
-              {(() => {
-                const tabHasContent = getDsaTabHasContent(selectedEntry);
-                return (
-                  <div
-                    role="tablist"
-                    aria-label="DSA problem sections"
-                    className="nodrag flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800"
-                  >
-                    {DSA_EDITOR_TABS.map((tab) => {
-                      const isActive = activeTab === tab.id;
-                      const hasContent = tabHasContent[tab.id];
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={() => handleSelectTab(tab.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                            isActive
-                              ? 'bg-amber-600 border-amber-600 text-white shadow-xs'
-                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-slate-600 dark:text-slate-300 hover:border-amber-400'
-                          }`}
-                        >
-                          <span>{tab.label}</span>
-                          {hasContent && (
-                            <span
-                              aria-hidden="true"
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isActive ? 'bg-white' : 'bg-amber-500'
-                              }`}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-
-              {/* Tab 1: Solve (Attempt Type, Result, Minutes, Confidence) */}
-              {activeTab === 'solve' && (
-                <div className="space-y-3.5 pt-1">
+          {/* Scrollable Tab Body */}
+          <div
+            className={`nodrag nowheel flex-1 min-h-0 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 ${
+              focusLayout ? 'p-4' : 'p-3'
+            }`}
+          >
+            {/* Tab 1: Solve (Attempt Type, Result, Minutes, Confidence) */}
+            {activeTab === 'solve' && (
+              <div className="space-y-3">
                   {carryOver && (
                     <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/75 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <p className="text-indigo-950 dark:text-indigo-100 leading-snug">
@@ -1724,10 +1733,9 @@ export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   </div>
                 </div>
               )}
-            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 
