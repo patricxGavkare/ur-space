@@ -142,10 +142,62 @@ DRILL: LeetCode #19 (Remove Nth Node From End of List)`;
     const boldHeaders = `**SCORE:** 8/10 **APPROACH:** Mono stack **IMPROVE NEXT:** 1. **State** edge cases first 2) _Trim_ filler pauses **DRILL:** #84`;
     const pBold = mod.parseDsaAiReport(boldHeaders);
     assert.equal(pBold.aiScore, 8);
+    // Bold headers test
     assert.deepEqual(
       pBold.improveItems.map((i) => i.text),
       ['State edge cases first', 'Trim filler pauses']
     );
+
+    // 6c. Prompt formatting + Gemini-style report with unknown headers (WHAT_I_SAID, BETTER_ANSWER) & inline headers
+    const promptOut = mod.buildDsaAiPrompt({
+      lcNumber: 876,
+      title: 'Middle of the Linked List',
+      attemptType: 'first',
+    });
+    assert.ok(promptOut.includes('LeetCode #876 Middle of the Linked List (First solve)'));
+    assert.ok(promptOut.includes('\nSCORE: '));
+    assert.ok(promptOut.includes('\nWHAT_I_SAID: '));
+    assert.ok(promptOut.includes('\nAPPROACH: '));
+    assert.ok(promptOut.includes('\nCOMPLEXITY: '));
+    assert.ok(promptOut.includes('\nMISSED: '));
+    assert.ok(promptOut.includes('\nCLARITY: '));
+    assert.ok(promptOut.includes('\nIMPROVE_NEXT: '));
+    assert.ok(promptOut.includes('\nBETTER_ANSWER: '));
+    assert.ok(promptOut.includes('\nDRILL: '));
+
+    const geminiReport = `Optimal approach: Use slow (+1) and fast (+2) pointers from head in O(n) time and O(1) extra space.
+SCORE: 6/10 - Good intuition on counting length, but missed single-pass pointer technique and exact space analysis.
+WHAT_I_SAID: You said "I will loop through the linked list once to count N elements, then start another loop from head to N/2 and return that node." You also hesitated for four seconds when asked about even lengths. APPROACH: Correct two-pass logic returning the second middle on even length, though not optimal.
+COMPLEXITY: Claimed "probably O(n)"; actual is O(n) time (two passes) and O(1) space.
+MISSED:
+- Single-node and empty list guard
+- Fast/slow pointer single-pass invariant CLARITY: Clear high-level idea, but said "like basically node thing" twice during pointer movement.
+IMPROVE_NEXT:
+- Replace vague "node thing" wording with slow and fast pointer names
+- State the O(n) time and O(1) space complexity before coding
+- Verify both 4-node and 5-node lists on a dry run BETTER_ANSWER: To find the middle in one pass, initialize two pointers, slow and fast, at head. Move slow by one step and fast by two steps while fast and fast.next are non-null. When fast reaches the end, slow points to the middle node (the second middle for even lengths). This runs in O(n) time and O(1) auxiliary space.
+DRILL: LeetCode #19 Remove Nth Node From End of List (reinforces fixed-offset fast/slow pointers).`;
+
+    const pGemini = mod.parseDsaAiReport(geminiReport);
+    assert.equal(pGemini.found, true);
+    assert.equal(pGemini.aiScore, 6);
+    assert.equal(pGemini.drillSummary, '#19');
+    assert.equal(pGemini.improveItems.length, 3);
+    assert.deepEqual(
+      pGemini.improveItems.map((i) => i.text),
+      [
+        'Replace vague "node thing" wording with slow and fast pointer names',
+        'State the O(n) time and O(1) space complexity before coding',
+        'Verify both 4-node and 5-node lists on a dry run',
+      ]
+    );
+    assert.ok(!pGemini.improveNext.includes('BETTER_ANSWER'));
+    assert.ok(!pGemini.improveNext.includes('WHAT_I_SAID'));
+
+    const geminiSections = mod.splitDsaReportSections(geminiReport);
+    assert.equal('WHAT_I_SAID' in geminiSections, false);
+    assert.equal('BETTER_ANSWER' in geminiSections, false);
+    assert.ok(geminiSections.SCORE?.startsWith('6/10'));
 
     // Empty string case (no NaN, no crash)
     const pEmptyExact = mod.parseDsaAiReport('');

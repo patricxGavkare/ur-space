@@ -115,26 +115,67 @@ export type DsaReportSectionKey =
 
 export type DsaReportSections = Partial<Record<DsaReportSectionKey, string>>;
 
-function normalizeHeaderKey(rawKey: string): DsaReportSectionKey {
+const KNOWN_REPORT_HEADERS = new Set<DsaReportSectionKey>([
+  'SCORE',
+  'APPROACH',
+  'COMPLEXITY',
+  'MISSED',
+  'CLARITY',
+  'IMPROVE_NEXT',
+  'DRILL',
+]);
+
+function normalizeHeaderKey(rawKey: string): DsaReportSectionKey | null {
   const upper = rawKey.trim().toUpperCase().replace(/\s+/g, '_');
-  if (upper === 'IMPROVE_NEXT') return 'IMPROVE_NEXT';
-  return upper as DsaReportSectionKey;
+  if (KNOWN_REPORT_HEADERS.has(upper as DsaReportSectionKey)) {
+    return upper as DsaReportSectionKey;
+  }
+  return null;
+}
+
+/**
+ * Generates the standardized interviewer critique prompt copied from the DSA card.
+ */
+export function buildDsaAiPrompt(
+  entry: Pick<DsaProblemEntry, 'lcNumber' | 'title' | 'attemptType'>
+): string {
+  const numStr = entry.lcNumber !== undefined ? String(entry.lcNumber) : '?';
+  const titleStr = entry.title.trim() || 'Untitled';
+  const attemptLabel = entry.attemptType === 'revision' ? 'Revision' : 'First solve';
+  return [
+    `I attached an audio recording of me explaining my solution to LeetCode #${numStr} ${titleStr} (${attemptLabel}), spoken like in a coding interview. Do these steps in order:`,
+    '1) If you cannot hear or process the audio, say so and stop. Do not invent anything.',
+    '2) First write one line: the optimal approach for this problem with its time and space.',
+    '3) Then judge me as a strict but fair interviewer. When you point out a mistake, quote my exact words.',
+    'Reply in plain text only (no bold, tables or LaTeX), each section on its own line starting with the name in capitals:',
+    'SCORE: <1-10> and one line why',
+    'WHAT_I_SAID: <3-5 lines>',
+    'APPROACH: <correct? optimal? what is wrong or missing>',
+    'COMPLEXITY: <claimed vs actual>',
+    'MISSED: <edge cases specific to this problem, bullets>',
+    'CLARITY: <structure, pace, filler words, long pauses, with examples>',
+    'IMPROVE_NEXT: then 3 bullet lines tied to what I said',
+    'BETTER_ANSWER: <how a strong candidate would explain it in 4-5 sentences>',
+    'DRILL: <one similar problem with number and why>',
+    'Be specific to what I said. Do not give generic advice.',
+  ].join('\n');
 }
 
 /**
  * Finds structured DSA critique headers (`SCORE`, `APPROACH`, `COMPLEXITY`,
  * `MISSED`, `CLARITY`, `IMPROVE_NEXT`, `DRILL`) anywhere in text—including
- * mid-line or wrapped in markdown emphasis—and splits text into sections.
+ * mid-line or wrapped in markdown emphasis—while treating unknown headers like
+ * `WHAT_I_SAID` or `BETTER_ANSWER` as section boundaries and ignoring their bodies.
  */
 export function splitDsaReportSections(reportText: string): DsaReportSections {
   const sections: DsaReportSections = {};
   if (!reportText || !reportText.trim()) return sections;
 
   const headerRe =
-    /(?:(?<=^|\r?\n)[ \t]*(?:#{1,6}[ \t]+|[-*+•][ \t]+)?|(?<=[\s.,;!?)(\]]))[ \t]*[*_`"]*(?:(SCORE)[*_`"]*(?:[ \t]*:[*_`"]*|[ \t]*[-–—][ \t]*(?=[*_`"]*\d)|(?=[ \t]*(?:\r?\n|$)))|(APPROACH|COMPLEXITY|MISSED|CLARITY|IMPROVE(?:_|\s+)NEXT|DRILL)[*_`"]*(?:[ \t]*:[*_`"]*|(?=[ \t]*(?:\r?\n|$))))/gi;
+    /(?:(?<=^|\r?\n)[ \t]*(?:#{1,6}[ \t]+|[-*+•][ \t]+)?|(?<=[\s.,;!?)(\]]))[ \t]*[*_`"]*(?:(SCORE)[*_`"]*(?:[ \t]*:[*_`"]*|[ \t]*[-–—][ \t]*(?=[*_`"]*\d)|(?=[ \t]*(?:\r?\n|$)))|(APPROACH|COMPLEXITY|MISSED|CLARITY|IMPROVE(?:_|\s+)NEXT|DRILL|WHAT(?:_|\s+)I(?:_|\s+)SAID|BETTER(?:_|\s+)ANSWER|OPTIMAL(?:_|\s+)APPROACH|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)[*_`"]*(?:[ \t]*:[*_`"]*|(?=[ \t]*(?:\r?\n|$))))/gi;
 
   const matches: Array<{
-    key: DsaReportSectionKey;
+    key: DsaReportSectionKey | null;
     start: number;
     contentStart: number;
   }> = [];
@@ -151,6 +192,7 @@ export function splitDsaReportSections(reportText: string): DsaReportSections {
 
   for (let i = 0; i < matches.length; i++) {
     const cur = matches[i];
+    if (!cur.key) continue;
     const nextStart = i + 1 < matches.length ? matches[i + 1].start : reportText.length;
     const rawBody = reportText.slice(cur.contentStart, nextStart).trim();
     if (sections[cur.key] === undefined) {

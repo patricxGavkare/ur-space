@@ -64,6 +64,7 @@ import {
   shiftDateKey,
 } from '../../utils/journalAnalytics';
 import {
+  buildDsaAiPrompt,
   computeDsaStatsSummary,
   computeDsaStreakAndGoal,
   computeDsaWeakTopics,
@@ -241,25 +242,6 @@ function renderInlineTokens(tokens: InlineMarkdownToken[]): React.ReactNode {
     }
     return <React.Fragment key={i}>{tok.text}</React.Fragment>;
   });
-}
-
-function buildDsaAiPrompt(entry: DsaProblemEntry): string {
-  const numStr = entry.lcNumber !== undefined ? String(entry.lcNumber) : '?';
-  const titleStr = entry.title.trim() || 'Untitled';
-  const attemptLabel = entry.attemptType === 'revision' ? 'Revision' : 'First solve';
-  return `I am attaching an audio recording of me explaining my solution to LeetCode #${numStr} ${titleStr} (${attemptLabel}). Analyse it like a strict but fair interviewer. Reply in EXACTLY this format:
-Put each section on its own line, start each line with the section name in capital letters, and use plain text with no bold, tables or LaTeX.
-SCORE: <1-10>
-APPROACH: <1-2 lines: the approach I described, and whether it is correct and optimal>
-COMPLEXITY: <time and space I claimed vs the actual>
-MISSED: <edge cases or ideas I missed, as bullets>
-CLARITY: <how clear my explanation was: structure, pace, filler words, long pauses>
-IMPROVE_NEXT:
-- <action 1>
-- <action 2>
-- <action 3>
-DRILL: <one similar problem to practise, with its number>
-If something in the audio was unclear, say so instead of guessing.`;
 }
 
 export const DsaNode: React.FC<NodeProps> = ({ id, data, selected }) => {
